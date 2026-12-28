@@ -2,6 +2,7 @@
 //! others.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::str;
 
 use quick_xml::Reader;
@@ -12,7 +13,7 @@ use super::time::{MAX_TIME_MS, parse_time_string};
 use super::trace::{Channel, Context, decode_trace, emu_per_unit, powerpoint_reads};
 use super::{
     InkBrush, InkEffect, InkRasterOp, InkTip, InkTrace, MAX_BRUSH_EMU, MAX_CHANNELS,
-    MAX_DEFINITIONS, MAX_INKML_BYTES, MAX_INKML_DEPTH, MAX_TRACES, TimedTrace,
+    MAX_DEFINITIONS, MAX_INKML_BYTES, MAX_INKML_DEPTH, MAX_NAME_BYTES, MAX_TRACES, TimedTrace,
 };
 
 /// The longest prefix of `bytes`, at most [`MAX_INKML_BYTES`] long, that is
@@ -49,7 +50,7 @@ struct OpenTrace {
 #[derive(Default)]
 struct State {
     contexts: BTreeMap<String, Context>,
-    formats: BTreeMap<String, Vec<Channel>>,
+    formats: BTreeMap<String, Rc<Vec<Channel>>>,
     sources: BTreeMap<String, Context>,
     brushes: BTreeMap<String, InkBrush>,
     /// The times of `<inkml:timestamp>` elements that name an id, in milliseconds.
@@ -65,11 +66,17 @@ fn reference(value: &str) -> &str {
 }
 
 fn attr(e: &BytesStart<'_>, local: &str) -> Option<String> {
-    e.attributes().flatten().find_map(|a| {
+    e.attributes().with_checks(false).flatten().find_map(|a| {
         (a.key.local_name().as_ref() == local)
             .then(|| attribute_value(&a).ok().map(|v| v.into_owned()))
             .flatten()
     })
+}
+
+/// The attribute `local` of `e` where it states an id, a channel's name or a unit: `None` for one
+/// longer than [`MAX_NAME_BYTES`].
+fn name(e: &BytesStart<'_>, local: &str) -> Option<String> {
+    attr(e, local).filter(|name| name.len() <= MAX_NAME_BYTES)
 }
 
 fn number(value: Option<&str>) -> Option<f64> {
@@ -151,43 +158,43 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
             let local = e.local_name().as_ref().to_owned();
             match local.as_str() {
                 "context" => {
-                    let mut ctx = attr(&e, "contextRef")
+                    let mut ctx = name(&e, "contextRef")
                         .and_then(|r| state.contexts.get(reference(&r)).cloned())
                         .unwrap_or_else(|| current.clone());
-                    if let Some(src) = attr(&e, "inkSourceRef")
+                    if let Some(src) = name(&e, "inkSourceRef")
                         .and_then(|r| state.sources.get(reference(&r)).cloned())
                     {
                         ctx.channels = src.channels;
                         ctx.resolution = src.resolution;
                     }
-                    if let Some(channels) = attr(&e, "traceFormatRef")
+                    if let Some(channels) = name(&e, "traceFormatRef")
                         .and_then(|r| state.formats.get(reference(&r)).cloned())
                     {
                         ctx.channels = channels;
                     }
-                    if let Some(b) = attr(&e, "brushRef") {
+                    if let Some(b) = name(&e, "brushRef") {
                         ctx.brush = Some(reference(&b).to_owned());
                     }
-                    if let Some(at) = attr(&e, "timestampRef")
+                    if let Some(at) = name(&e, "timestampRef")
                         .and_then(|r| state.timestamps.get(reference(&r)).copied())
                     {
                         ctx.start = Some(at);
                     }
-                    context = Some((attr(&e, "id"), ctx));
+                    context = Some((name(&e, "id"), ctx));
                     if empty {
                         close_context(&mut context, &mut state, &stack, &mut current);
                     }
                 }
                 "inkSource" => {
-                    source = Some((attr(&e, "id"), Context::default()));
+                    source = Some((name(&e, "id"), Context::default()));
                 }
                 "traceFormat" => {
                     if let Some(channels) =
-                        attr(&e, "href").and_then(|r| state.formats.get(reference(&r)).cloned())
+                        name(&e, "href").and_then(|r| state.formats.get(reference(&r)).cloned())
                     {
                         set_channels(&mut source, &mut context, channels);
                     }
-                    format = (!empty).then(|| (attr(&e, "id"), Vec::new()));
+                    format = (!empty).then(|| (name(&e, "id"), Vec::new()));
                 }
                 "channel" if stack.iter().any(|s| s == "intermittentChannels") => {}
                 "channel" => {
@@ -196,8 +203,8 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
                         .filter(|(_, channels)| channels.len() < MAX_CHANNELS)
                     {
                         channels.push(Channel {
-                            name: attr(&e, "name").unwrap_or_default(),
-                            units: attr(&e, "units"),
+                            name: name(&e, "name").unwrap_or_default(),
+                            units: name(&e, "units"),
                             min: number(attr(&e, "min").as_deref()),
                             max: number(attr(&e, "max").as_deref()),
                         });
@@ -205,22 +212,22 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
                 }
                 "channelProperty" => {
                     let is_resolution = attr(&e, "name").as_deref() == Some("resolution");
-                    let channel = attr(&e, "channel");
+                    let channel = name(&e, "channel");
                     let value = number(attr(&e, "value").as_deref());
                     if let (true, Some(channel), Some(value)) = (is_resolution, channel, value) {
-                        let entry = (value, attr(&e, "units"));
+                        let entry = (value, name(&e, "units"));
                         if let Some((_, src)) = source.as_mut() {
-                            insert_resolution(&mut src.resolution, channel, entry);
+                            insert_resolution(Rc::make_mut(&mut src.resolution), channel, entry);
                         } else if let Some((_, ctx)) = context.as_mut() {
-                            insert_resolution(&mut ctx.resolution, channel, entry);
+                            insert_resolution(Rc::make_mut(&mut ctx.resolution), channel, entry);
                         }
                     }
                 }
                 "brush" => {
-                    let base = attr(&e, "brushRef")
+                    let base = name(&e, "brushRef")
                         .and_then(|r| state.brushes.get(reference(&r)).cloned())
                         .unwrap_or_default();
-                    brush = Some((attr(&e, "id"), base));
+                    brush = Some((name(&e, "id"), base));
                     if empty {
                         close_brush(&mut brush, &mut state, &mut context);
                     }
@@ -232,7 +239,7 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
                 }
                 "timestamp" => {
                     let at = attr(&e, "timeString").and_then(|t| parse_time_string(&t));
-                    if let (Some(at), Some(id)) = (at, attr(&e, "id")) {
+                    if let (Some(at), Some(id)) = (at, name(&e, "id")) {
                         insert_capped(&mut state.timestamps, id, at);
                     }
                     if let (Some(at), Some((_, ctx))) = (at, context.as_mut()) {
@@ -240,13 +247,13 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
                     }
                 }
                 "traceGroup" if !empty => {
-                    groups.push((attr(&e, "contextRef"), attr(&e, "brushRef")));
+                    groups.push((name(&e, "contextRef"), name(&e, "brushRef")));
                 }
                 "trace" => {
                     trace = (!empty).then(|| OpenTrace {
                         start: before,
-                        context: attr(&e, "contextRef"),
-                        brush: attr(&e, "brushRef"),
+                        context: name(&e, "contextRef"),
+                        brush: name(&e, "brushRef"),
                         offset: number(attr(&e, "timeOffset").as_deref()),
                         text: String::new(),
                     });
@@ -285,14 +292,19 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
                             }
                             if let Some((_, ctx)) = context.as_mut() {
                                 ctx.channels = src.channels;
-                                for (channel, entry) in src.resolution {
-                                    insert_resolution(&mut ctx.resolution, channel, entry);
+                                for (channel, entry) in Rc::unwrap_or_clone(src.resolution) {
+                                    insert_resolution(
+                                        Rc::make_mut(&mut ctx.resolution),
+                                        channel,
+                                        entry,
+                                    );
                                 }
                             }
                         }
                     }
                     "traceFormat" => {
                         if let Some((id, channels)) = format.take() {
+                            let channels = Rc::new(channels);
                             if let Some(id) = id {
                                 insert_capped(&mut state.formats, id, channels.clone());
                             }
@@ -357,7 +369,7 @@ fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)
 fn set_channels(
     source: &mut Option<(Option<String>, Context)>,
     context: &mut Option<(Option<String>, Context)>,
-    channels: Vec<Channel>,
+    channels: Rc<Vec<Channel>>,
 ) {
     if let Some((_, src)) = source.as_mut() {
         src.channels = channels;

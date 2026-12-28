@@ -45,7 +45,9 @@ fn a_gradient_is_painted_with_a_bounded_number_of_stops() {
 fn a_colour_applies_a_bounded_number_of_transforms() {
     let resolved = |transforms: usize| {
         let shade = r#"<a:lumMod val="90000"/>"#.repeat(transforms);
-        let color = format!(r#"<a:solidFill {NS}><a:srgbClr val="FF8040">{shade}</a:srgbClr></a:solidFill>"#);
+        let color = format!(
+            r#"<a:solidFill {NS}><a:srgbClr val="FF8040">{shade}</a:srgbClr></a:solidFill>"#
+        );
         let fill: a::SolidColorFillProperties = read_fragment(color.as_bytes()).expect("a colour");
         palette().solid(&fill, None).expect("a resolved colour")
     };

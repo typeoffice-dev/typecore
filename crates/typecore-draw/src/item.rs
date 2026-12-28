@@ -260,6 +260,25 @@ impl Group {
         }
     }
 
+    /// This group drawing `items` in place of its own, which are not copied.
+    #[must_use]
+    pub fn drawing(&self, items: Vec<Item>) -> Self {
+        Self {
+            transform: self.transform,
+            opacity: self.opacity,
+            clip: self.clip.clone(),
+            mask: self.mask.clone(),
+            filter: self.filter.clone(),
+            key: self.key.clone(),
+            snap: self.snap.clone(),
+            link: self.link.clone(),
+            compose: self.compose,
+            hover: self.hover.clone(),
+            link_area: self.link_area,
+            items,
+        }
+    }
+
     /// True when the group changes nothing about how its items draw and
     /// carries nothing a backend must keep: no transform, clip, mask,
     /// filter, snap, key or link, full opacity, laid over its parent's drawing and adding none

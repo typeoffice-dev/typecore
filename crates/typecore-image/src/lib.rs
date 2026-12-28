@@ -72,6 +72,7 @@ use crate::reduce::Within;
 
 pub use gif_frames::{
     FRAME_OVERHEAD, GifAnimation, GifFrame, MAX_FRAMES, SHORT_DELAY, gif_animation,
+    gif_animation_size,
 };
 pub use header::{Header, tiff_header, webp_header};
 pub use picture_work::PictureWork;

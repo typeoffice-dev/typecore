@@ -56,6 +56,10 @@ pub const MAX_CHANNELS: usize = 32;
 /// cost per trace as well as a size.
 pub const MAX_DEFINITIONS: usize = 4_096;
 
+/// The longest id, channel name or unit the read keeps; a longer one is as if it were not
+/// stated. The definitions hold them, and one definition may be built from another.
+pub const MAX_NAME_BYTES: usize = 128;
+
 /// The largest brush dimension kept, in EMU: the width of the widest slide
 /// PowerPoint makes (56 in). A pen wider than any slide draws the same
 /// covered page.

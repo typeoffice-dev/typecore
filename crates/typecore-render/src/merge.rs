@@ -316,12 +316,8 @@ impl Names {
                 Item::Warp(w)
             }
             Item::Group(g) => {
-                let mut g = g.clone();
-                g.items = g
-                    .items
-                    .iter()
-                    .map(|i| self.item(i))
-                    .collect::<Result<_, _>>()?;
+                let items = g.items.iter().map(|i| self.item(i));
+                let mut g = g.drawing(items.collect::<Result<_, _>>()?);
                 if let Some(mask) = g.mask.as_mut() {
                     mask.items = mask
                         .items
@@ -404,8 +400,7 @@ pub fn prefixed(items: &[Item], prefix: &str) -> Result<Vec<Item>, DrawError> {
         .iter()
         .map(|item| match item {
             Item::Group(g) => {
-                let mut g = g.clone();
-                g.items = prefixed(&g.items, prefix)?;
+                let mut g = g.drawing(prefixed(&g.items, prefix)?);
                 if let Some(key) = g.key.as_ref() {
                     g.key = Some(NodeKey::new(format!("{prefix}{}", key.as_str()))?);
                 }
@@ -429,9 +424,14 @@ pub fn prefixed(items: &[Item], prefix: &str) -> Result<Vec<Item>, DrawError> {
 mod tests {
     use typecore_color::{ResolvedColor, Rgb};
     use typecore_draw::{FillRule, Path, PathItem, Rect};
+    use typecore_ooxml::MAX_NESTED;
 
     use super::*;
     use crate::text::Faces;
+
+    // The bytes one test below reads are those of the whole process.
+    #[global_allocator]
+    static ALLOCATOR: typecore_alloc_count::Counting = typecore_alloc_count::Counting;
 
     /// A box of `side` px at `x`, the group keyed `key`.
     fn element(key: &str, x: f64, side: f64) -> Item {
@@ -499,6 +499,33 @@ mod tests {
         let before = into.list.items.clone();
         assert!(!put_instead(&mut into, &drawn, &["s/9"]).unwrap());
         assert_eq!(into.list.items, before, "the page holds no such element");
+    }
+
+    /// What `work` asks of the memory for one element inside `depth` groups.
+    fn asked(depth: usize, work: impl Fn(&[Item])) -> usize {
+        let many = Group::new(vec![element("s/0", 0.0, 10.0); 2_000]);
+        let nested = (1..depth).fold(many, |inner, _| Group::new(vec![Item::Group(inner)]));
+        let items = [Item::Group(nested)];
+        let _held = typecore_alloc_count::measuring();
+        let before = typecore_alloc_count::bytes_asked();
+        work(&items);
+        typecore_alloc_count::bytes_asked() - before
+    }
+
+    #[test]
+    fn an_item_is_copied_once_however_many_groups_it_stands_in() {
+        let moved = |items: &[Item]| {
+            let from = page(items.to_vec()).list;
+            let mut into = page(Vec::new()).list;
+            absorb(&mut into, &mut Vec::new(), &from, &[], Some("from/")).expect("moved");
+        };
+        let (few, many) = (asked(2, moved), asked(MAX_NESTED, moved));
+        assert!(many < 2 * few, "{few} {many}");
+        let renamed = |items: &[Item]| {
+            prefixed(items, "beside/").expect("renamed");
+        };
+        let (few, many) = (asked(2, renamed), asked(MAX_NESTED, renamed));
+        assert!(many < 2 * few, "{few} {many}");
     }
 
     #[test]

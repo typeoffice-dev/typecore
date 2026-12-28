@@ -2,6 +2,7 @@
 //! the trace grammar's three value forms.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::{InkPoint, MAX_CHANNELS};
 
@@ -40,12 +41,13 @@ pub(super) struct Channel {
     pub max: Option<f64>,
 }
 
-/// A trace format and the resolutions stated for its channels.
+/// A trace format and the resolutions stated for its channels. The contexts built from one
+/// another, and every trace drawn under one, share the lists.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Context {
-    pub channels: Vec<Channel>,
+    pub channels: Rc<Vec<Channel>>,
     /// Channel name to `(value, units)` of its `resolution` property.
-    pub resolution: BTreeMap<String, (f64, Option<String>)>,
+    pub resolution: Rc<BTreeMap<String, (f64, Option<String>)>>,
     pub brush: Option<String>,
     /// The context's timestamp, in milliseconds since the Unix epoch.
     pub start: Option<f64>,
@@ -55,15 +57,17 @@ impl Context {
     /// The default trace format of InkML §4.1: `X` and `Y`, with no units.
     pub(super) fn default_format() -> Self {
         Self {
-            channels: ["X", "Y"]
-                .into_iter()
-                .map(|name| Channel {
-                    name: name.to_owned(),
-                    units: None,
-                    min: None,
-                    max: None,
-                })
-                .collect(),
+            channels: Rc::new(
+                ["X", "Y"]
+                    .into_iter()
+                    .map(|name| Channel {
+                        name: name.to_owned(),
+                        units: None,
+                        min: None,
+                        max: None,
+                    })
+                    .collect(),
+            ),
             ..Self::default()
         }
     }

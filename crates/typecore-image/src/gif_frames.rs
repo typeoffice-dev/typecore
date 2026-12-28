@@ -85,42 +85,75 @@ impl GifAnimation {
 /// when that is 0, the delay ImageIO clamps (0.1 s for a 0 delay).
 pub const SHORT_DELAY: u32 = 100;
 
-/// The animation of the GIF `bytes`; `None` for a still GIF, one whose frames would hold more
-/// than `budget` bytes (pixels and [`FRAME_OVERHEAD`] each) or one of more than [`MAX_FRAMES`]
-/// frames, which is drawn still. A frame larger than the screen it is cut to counts by its own
-/// size, which is what reading it takes.
+fn malformed(e: gif::DecodingError) -> ImageError {
+    ImageError::Malformed(e.to_string())
+}
+
+fn options() -> DecodeOptions {
+    let mut options = DecodeOptions::new();
+    options.set_color_output(ColorOutput::RGBA);
+    if let Some(limit) = NonZeroU64::new(MAX_PIXELS * 4) {
+        options.set_memory_limit(MemoryLimit::Bytes(limit));
+    }
+    options
+}
+
+/// What reading the animation of the GIF `bytes` takes, in bytes: each frame's pixels and its
+/// [`FRAME_OVERHEAD`], as the frames' headers state them, with no pixel of the file decoded. A
+/// frame larger than the screen it is cut to counts by its own size. `None` for a still GIF and one
+/// of more than [`MAX_FRAMES`] frames, which is drawn still.
+///
+/// # Errors
+///
+/// [`ImageError::Malformed`] when the headers do not read, [`ImageError::TooLarge`] for a screen
+/// or a frame past the pixel budget.
+pub fn gif_animation_size(bytes: &[u8]) -> Result<Option<usize>, ImageError> {
+    let mut options = options();
+    options.skip_frame_decoding(true);
+    let mut decoder = options.read_info(bytes).map_err(malformed)?;
+    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    check_size(width, height)?;
+    let screen = width as usize * height as usize * 4;
+    let (mut frames, mut takes) = (0, 0usize);
+    while let Some(frame) = decoder.next_frame_info().map_err(malformed)? {
+        let place = Place::of(frame);
+        place.check(MAX_PIXELS)?;
+        frames += 1;
+        if frames > MAX_FRAMES {
+            return Ok(None);
+        }
+        takes = takes
+            .saturating_add(screen.max(place.width * place.height * 4))
+            .saturating_add(FRAME_OVERHEAD);
+    }
+    Ok((frames > 1).then_some(takes))
+}
+
+/// The animation of the GIF `bytes`; `None` for one that is drawn still: a GIF
+/// [`gif_animation_size`] gives no size for, and one that takes more than `budget` bytes. No pixel
+/// of such a file is decoded.
 ///
 /// # Errors
 ///
 /// [`ImageError::Malformed`] when the file does not read, [`ImageError::TooLarge`] for a screen
 /// or a frame past the pixel budget.
 pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>, ImageError> {
-    let malformed = |e: gif::DecodingError| ImageError::Malformed(e.to_string());
-    let mut options = DecodeOptions::new();
-    options.set_color_output(ColorOutput::RGBA);
-    if let Some(limit) = NonZeroU64::new(MAX_PIXELS * 4) {
-        options.set_memory_limit(MemoryLimit::Bytes(limit));
+    if gif_animation_size(bytes)?.is_none_or(|takes| takes > budget) {
+        return Ok(None);
     }
-    let mut decoder = options.read_info(bytes).map_err(malformed)?;
+    let mut decoder = options().read_info(bytes).map_err(malformed)?;
     let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
     check_size(width, height)?;
     let stride = width as usize * 4;
     let size = stride * height as usize;
     let mut canvas = vec![0u8; size];
     let mut frames: Vec<GifFrame> = Vec::new();
-    let mut held = 0usize;
     let mut pixels: Vec<u8> = Vec::new();
     while let Some(frame) = decoder.next_frame_info().map_err(malformed)? {
         let place = Place::of(frame);
         let (stated_delay, dispose) = (frame.delay, frame.dispose);
         place.check(MAX_PIXELS)?;
         let frame_size = place.width * place.height * 4;
-        held = held
-            .saturating_add(size.max(frame_size))
-            .saturating_add(FRAME_OVERHEAD);
-        if held > budget || frames.len() >= MAX_FRAMES {
-            return Ok(None);
-        }
         // Emptied first: an index past the palette leaves its pixel as it is.
         pixels.clear();
         pixels.resize(frame_size, 0);
@@ -167,9 +200,6 @@ pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>
             }
             DisposalMethod::Any | DisposalMethod::Keep => {}
         }
-    }
-    if frames.len() < 2 {
-        return Ok(None);
     }
     let plays = match decoder.repeat() {
         Repeat::Infinite => None,
@@ -281,6 +311,25 @@ mod tests {
         assert_eq!(animation.held_bytes(), fits);
         assert_eq!(animation.plays, None);
         assert!(animation.at(10_000_000).1.is_some(), "plays without end");
+    }
+
+    /// What a file takes is known from its headers alone: one whose pixels do not decode is told
+    /// before one is read.
+    #[test]
+    fn what_a_gif_takes_is_read_from_its_headers() {
+        let frame = (0, 1, 20, DisposalMethod::Keep);
+        let bytes = gif(&[frame, frame, frame], Some(Repeat::Infinite));
+        let takes = 3 * (8 + FRAME_OVERHEAD);
+        assert_eq!(gif_animation_size(&bytes), Ok(Some(takes)));
+        assert_eq!(gif_animation_size(&gif(&[frame], None)), Ok(None));
+        // The last frame's pixels begin with a code no table holds: ten bytes of the frame's
+        // descriptor, the code size and the length of the block stand before them.
+        let mut broken = bytes.clone();
+        let descriptor = broken.iter().rposition(|b| *b == 0x2C).expect("a frame");
+        broken[descriptor + 12] = 0xFF;
+        assert_eq!(gif_animation_size(&broken), Ok(Some(takes)));
+        assert!(gif_animation(&broken, takes).is_err());
+        assert_eq!(gif_animation(&broken, takes - 1), Ok(None));
     }
 
     /// A crafted file of tiny frames: its pixels fit any budget, but its frames' own bytes and

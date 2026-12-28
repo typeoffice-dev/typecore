@@ -457,6 +457,11 @@ impl ElementGeometry {
         Some(e)
     }
 
+    /// What a test of a point against the element goes through: the points of its outline.
+    pub(super) fn points(&self) -> usize {
+        1 + self.outline.iter().map(|o| o.points.len()).sum::<usize>()
+    }
+
     /// Which part of the element the page point `p` is on under `rule`, the line first;
     /// `None` where it is on none.
     #[must_use]

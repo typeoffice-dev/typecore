@@ -294,6 +294,18 @@ impl<'a> Part<'a> {
     }
 }
 
+/// What is left of what a page may take, and the picture files it has read
+/// ([`Renderer::left`]).
+#[derive(Clone)]
+pub struct PageLeft {
+    pictures: Rc<PagePictures>,
+    parts: PageWork,
+    words: PageWork,
+    points: PageWork,
+    models: PageWork,
+    solids: PageWork,
+}
+
 /// The state of one page being drawn.
 pub struct Renderer<'a> {
     /// The document's files and DrawingML parts the drawers read.
@@ -386,6 +398,31 @@ pub struct Renderer<'a> {
 }
 
 impl<'a> Renderer<'a> {
+    /// What is left for the rest of the page, which another renderer may go on with
+    /// ([`Renderer::go_on_from`]).
+    #[must_use]
+    pub fn left(&self) -> PageLeft {
+        PageLeft {
+            pictures: Rc::clone(&self.pictures),
+            parts: self.parts,
+            words: self.words,
+            points: self.points,
+            models: self.models,
+            solids: self.solids,
+        }
+    }
+
+    /// Draws out of what is `left` of the page's amounts: elements of one page drawn by a renderer
+    /// each take together what one page may.
+    pub fn go_on_from(&mut self, left: PageLeft) {
+        self.pictures = left.pictures;
+        self.parts = left.parts;
+        self.words = left.words;
+        self.points = left.points;
+        self.models = left.models;
+        self.solids = left.solids;
+    }
+
     /// The style the element keyed `key` is drawn in ([`Renderer::style`]); `None` for one
     /// drawn as the document states it.
     pub(crate) fn style_of(&self, key: &str) -> Option<&'a ElementStyle<'a>> {

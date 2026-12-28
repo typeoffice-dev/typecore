@@ -36,3 +36,5 @@ png = { workspace = true, optional = true }
 png.workspace = true
 # The PowerPoint probe readings the chart layout tests compare against.
 serde_json.workspace = true
+# Checks that two drawings are joined with each item copied once (`merge.rs`).
+typecore-alloc-count = { path = "../../testing/alloc-count" }

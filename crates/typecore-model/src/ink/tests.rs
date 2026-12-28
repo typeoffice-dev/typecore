@@ -574,3 +574,31 @@ fn written_times_read_back_the_same() {
         write_inkml(&[traces[1].trace.clone()])
     );
 }
+
+#[test]
+fn an_id_longer_than_the_bound_names_nothing() {
+    let read = |id: &str| {
+        let xml = format!(
+            r##"<ink xmlns="http://www.w3.org/2003/InkML"><definitions><context xml:id="{id}"><inkSource><traceFormat><channel name="X" units="cm"/><channel name="Y" units="cm"/></traceFormat></inkSource></context></definitions><trace contextRef="#{id}">1 2</trace></ink>"##
+        );
+        let point = read_inkml(xml.as_bytes(), 10)[0].points[0];
+        (point.x, point.y)
+    };
+    // One of the bound's length less the reference's `#` is found, and its channels count in
+    // centimetres.
+    assert_eq!(
+        read(&"c".repeat(MAX_NAME_BYTES - 1)),
+        (360_000.0, 720_000.0)
+    );
+    // A longer one is as if neither the context nor the trace had stated it: himetric, the
+    // default format's.
+    assert_eq!(read(&"c".repeat(MAX_NAME_BYTES + 1)), (360.0, 720.0));
+}
+
+#[test]
+fn a_context_built_on_another_leaves_it_as_it_was() {
+    let xml = r##"<ink xmlns="http://www.w3.org/2003/InkML"><definitions><context xml:id="a"><inkSource><traceFormat><channel name="X" units="cm"/><channel name="Y" units="cm"/></traceFormat></inkSource></context><context xml:id="b" contextRef="#a"><channelProperties><channelProperty channel="X" name="resolution" value="10" units="1/cm"/></channelProperties></context></definitions><trace contextRef="#a">1 1</trace><trace contextRef="#b">1 1</trace></ink>"##;
+    let traces = read_inkml(xml.as_bytes(), 10);
+    let x: Vec<f64> = traces.iter().map(|t| t.points[0].x).collect();
+    assert_eq!(x, [360_000.0, 36_000.0]);
+}

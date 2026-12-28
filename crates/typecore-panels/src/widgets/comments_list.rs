@@ -457,7 +457,9 @@ fn thread_card(
                     if edits.is_some() {
                         places.reply_actions.push(more_at(row));
                     }
-                    let body = RichText::new(shown(text, SHOWN_PASSAGE)).size(CARD_TEXT).color(p.ink);
+                    let body = RichText::new(shown(text, SHOWN_PASSAGE))
+                        .size(CARD_TEXT)
+                        .color(p.ink);
                     ui.add(EguiLabel::new(body).selectable(false).wrap());
                 });
             }

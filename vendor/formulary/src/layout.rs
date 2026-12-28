@@ -163,7 +163,11 @@ impl Item {
 /// Size multiplier for a script level, from the font's scale-down percents.
 fn script_factor(font: &MathFont, script_level: u8) -> f32 {
     let percent = |v: i16, fallback: f32| {
-        if v > 0 { v as f32 / 100.0 } else { fallback }
+        if v > 0 {
+            v as f32 / 100.0
+        } else {
+            fallback
+        }
     };
     let consts = font.constants();
     match script_level {

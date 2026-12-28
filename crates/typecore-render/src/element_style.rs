@@ -2,6 +2,9 @@
 //! and text, in another text format, or with its words or its crop as edits not built yet leave
 //! them. Each is one element's overrides, keyed by its element key.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_font::text_model::{Paragraph, RunProperties, TextBody, UnderlineType};
 use typecore_model::resolve::AppliedLine;
@@ -157,14 +160,15 @@ impl ElementStyle<'_> {
         for run in body.paragraphs.iter_mut().flat_map(|p| p.runs.iter_mut()) {
             whole.apply(&mut run.properties);
         }
-        for (index, paragraph) in body.paragraphs.iter_mut().enumerate() {
-            let parts: Vec<&FormatPart<'_>> =
-                self.parts.iter().filter(|p| p.paragraph == index).collect();
-            if parts.is_empty() {
+        let mut parts: BTreeMap<usize, Vec<&FormatPart<'_>>> = BTreeMap::new();
+        for part in self.parts {
+            parts.entry(part.paragraph).or_default().push(part);
+        }
+        for (index, parts) in &parts {
+            let Some(paragraph) = body.paragraphs.get_mut(*index) else {
                 continue;
-            }
-            let paint = paints.get_mut(index);
-            split_runs(paragraph, paint, &parts);
+            };
+            split_runs(paragraph, paints.get_mut(*index), parts);
         }
     }
 }
@@ -196,9 +200,61 @@ impl TextFormat<'_> {
     }
 }
 
+/// How many of the sizes that parts one over another give a run it is made in, the last ones.
+const MOST_SIZES: usize = 64;
+
+/// The parts of a paragraph that cover a piece of its text, by their place among all parts, for
+/// each field of a format those that state it: the last one of a field counts, and every size.
+#[derive(Default)]
+struct Covering {
+    bold: BTreeSet<usize>,
+    italic: BTreeSet<usize>,
+    underline: BTreeSet<usize>,
+    size: BTreeSet<usize>,
+    family: BTreeSet<usize>,
+}
+
+impl Covering {
+    /// The fields `format` states, each with the parts that state it.
+    fn stated(&mut self, format: &TextFormat<'_>) -> impl Iterator<Item = &mut BTreeSet<usize>> {
+        [
+            (format.bold.is_some(), &mut self.bold),
+            (format.italic.is_some(), &mut self.italic),
+            (format.underline.is_some(), &mut self.underline),
+            (format.size.is_some(), &mut self.size),
+            (format.family.is_some(), &mut self.family),
+        ]
+        .into_iter()
+        .filter_map(|(stated, parts)| stated.then_some(parts))
+    }
+
+    /// Puts `props` in the formats of the parts, each over those before it.
+    fn apply(&self, parts: &[&FormatPart<'_>], props: &mut RunProperties) {
+        let last = |field: &BTreeSet<usize>| field.last().map(|part| parts[*part].format);
+        TextFormat {
+            bold: last(&self.bold).and_then(|f| f.bold),
+            italic: last(&self.italic).and_then(|f| f.italic),
+            underline: last(&self.underline).and_then(|f| f.underline),
+            size: None,
+            family: last(&self.family).and_then(|f| f.family),
+        }
+        .apply(props);
+        let sizes = self.size.len().saturating_sub(MOST_SIZES);
+        for part in self.size.iter().skip(sizes) {
+            let size = TextFormat {
+                size: parts[*part].format.size,
+                ..TextFormat::default()
+            };
+            size.apply(props);
+        }
+    }
+}
+
 /// `paragraph`'s runs split where a part of `parts` starts or ends inside one, each run inside
 /// a part in its format, and `paint`'s runs split alike. A field's run is not split: it takes a
 /// part's format when the part covers it whole.
+///
+/// The text and the parts are gone through once, in order of their characters.
 fn split_runs(
     paragraph: &mut Paragraph,
     mut paint: Option<&mut ParagraphPaint<'_>>,
@@ -207,26 +263,46 @@ fn split_runs(
     let mut cuts: Vec<usize> = parts.iter().flat_map(|p| [p.chars.0, p.chars.1]).collect();
     cuts.sort_unstable();
     cuts.dedup();
+    let by = |place: fn(&FormatPart<'_>) -> usize| {
+        let mut order: Vec<usize> = (0..parts.len()).collect();
+        order.sort_by_key(|part| place(parts[*part]));
+        order.into_iter().peekable()
+    };
+    let (mut starting, mut ending) = (by(|p| p.chars.0), by(|p| p.chars.1));
+    let mut covering = Covering::default();
     let mut runs = Vec::with_capacity(paragraph.runs.len());
     let mut run_paints = Vec::new();
     let mut start = 0;
-    for (r, run) in paragraph.runs.drain(..).enumerate() {
-        let chars: Vec<char> = run.text.chars().collect();
-        let end = start + chars.len();
+    for (r, mut run) in paragraph.runs.drain(..).enumerate() {
+        // The run is copied for each piece, its text is not.
+        let text: Vec<char> = mem::take(&mut run.text).chars().collect();
+        let end = start + text.len();
         let run_paint = paint.as_ref().and_then(|p| p.runs.get(r).cloned());
         let mut pieces = vec![start];
         if run.field_type.is_none() {
-            pieces.extend(cuts.iter().copied().filter(|&c| c > start && c < end));
+            let inside = cuts.partition_point(|&c| c <= start)..cuts.partition_point(|&c| c < end);
+            pieces.extend(cuts.get(inside).unwrap_or_default());
         }
         pieces.push(end);
         for pair in pieces.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let mut piece = run.clone();
-            piece.text = chars[a - start..b - start].iter().collect();
-            for part in parts {
-                if part.chars.0 <= a && b <= part.chars.1 && a < b {
-                    part.format.apply(&mut piece.properties);
+            piece.text = text[a - start..b - start].iter().collect();
+            if a < b {
+                // A part that ends before a piece does covers none after it.
+                while let Some(part) = starting.next_if(|part| parts[*part].chars.0 <= a) {
+                    if parts[part].chars.1 >= b {
+                        for field in covering.stated(&parts[part].format) {
+                            field.insert(part);
+                        }
+                    }
                 }
+                while let Some(part) = ending.next_if(|part| parts[*part].chars.1 < b) {
+                    for field in covering.stated(&parts[part].format) {
+                        field.remove(&part);
+                    }
+                }
+                covering.apply(parts, &mut piece.properties);
             }
             runs.push(piece);
             if let Some(p) = &run_paint {
@@ -281,4 +357,137 @@ pub struct Composing<'a> {
     /// The frame and the crop a picture is drawn with in place of the document's; `None` for
     /// an element drawn in its own.
     pub crop: Option<CropShown>,
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_font::text_model::{ParagraphProperties, TextRun};
+
+    use super::*;
+
+    fn run(text: &str, size: Option<f64>) -> TextRun {
+        TextRun {
+            text: text.to_owned(),
+            properties: RunProperties {
+                font_size: size.map(Pt),
+                ..RunProperties::default()
+            },
+            field_type: None,
+        }
+    }
+
+    fn part<'a>(chars: (usize, usize), format: TextFormat<'a>) -> FormatPart<'a> {
+        FormatPart {
+            paragraph: 0,
+            chars,
+            format,
+        }
+    }
+
+    /// Each character of `runs` drawn with `parts` and the properties it is set in, the parts
+    /// that cover it applied one after another.
+    fn one_by_one(runs: &[TextRun], parts: &[FormatPart<'_>]) -> Vec<(char, RunProperties)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for run in runs {
+            let end = at + run.text.chars().count();
+            for (place, c) in (at..).zip(run.text.chars()) {
+                let mut properties = run.properties.clone();
+                let (first, last) = match run.field_type {
+                    Some(_) => (at, end),
+                    None => (place, place + 1),
+                };
+                for part in parts {
+                    if part.chars.0 <= first && last <= part.chars.1 {
+                        part.format.apply(&mut properties);
+                    }
+                }
+                out.push((c, properties));
+            }
+            at = end;
+        }
+        out
+    }
+
+    fn split(runs: Vec<TextRun>, parts: &[FormatPart<'_>]) -> Vec<TextRun> {
+        let mut paragraph = Paragraph {
+            runs,
+            properties: ParagraphProperties::default(),
+            end_para_run_properties: None,
+        };
+        split_runs(&mut paragraph, None, &parts.iter().collect::<Vec<_>>());
+        paragraph.runs
+    }
+
+    #[test]
+    fn each_piece_takes_the_formats_that_cover_it_the_later_over_the_earlier() {
+        let bold = |on: bool| TextFormat {
+            bold: Some(on),
+            ..TextFormat::default()
+        };
+        let size = |by: f64| TextFormat {
+            size: Some(by),
+            ..TextFormat::default()
+        };
+        let family = |family: &'static str| TextFormat {
+            family: Some(family),
+            underline: Some(true),
+            ..TextFormat::default()
+        };
+        let mut field = run("2026", None);
+        field.field_type = Some("datetime1".to_owned());
+        let runs = vec![
+            run("one two", Some(20.0)),
+            field,
+            run("", None),
+            run("three four", None),
+        ];
+        let parts = [
+            part((0, usize::MAX), bold(true)),
+            part((2, 5), bold(false)),
+            part((2, 9), size(1.5)),
+            part((3, 4), size(0.5)),
+            part((8, 13), family("Arial")),
+            part((7, 11), family("Calibri")),
+            part((4, 4), bold(false)),
+            part((12, 40), size(f64::NAN)),
+            part((15, 16), size(1.0e9)),
+        ];
+        let drawn = split(runs.clone(), &parts);
+        let letters: Vec<(char, RunProperties)> = drawn
+            .iter()
+            .flat_map(|run| run.text.chars().map(|c| (c, run.properties.clone())))
+            .collect();
+        assert_eq!(letters, one_by_one(&runs, &parts));
+        assert_eq!(drawn.iter().filter(|r| r.field_type.is_some()).count(), 1);
+    }
+
+    /// Every letter in a format of its own under one that covers them all: the letters are looked
+    /// at once, and a run's text is not copied for each of its pieces.
+    #[test]
+    fn a_long_text_is_split_into_its_letters() {
+        const LETTERS: usize = 50_000;
+        let text = "a".repeat(LETTERS);
+        let mut parts = vec![part(
+            (0, LETTERS),
+            TextFormat {
+                italic: Some(true),
+                ..TextFormat::default()
+            },
+        )];
+        parts.extend((0..LETTERS).map(|letter| {
+            let format = TextFormat {
+                bold: Some(letter % 2 == 0),
+                ..TextFormat::default()
+            };
+            part((letter, letter + 1), format)
+        }));
+        let drawn = split(vec![run(&text, None)], &parts);
+        assert_eq!(drawn.len(), LETTERS);
+        for (letter, run) in drawn.iter().enumerate() {
+            assert_eq!(run.text, "a");
+            assert_eq!(run.properties.bold, Some(letter % 2 == 0), "{letter}");
+            assert_eq!(run.properties.italic, Some(true));
+        }
+    }
 }

@@ -312,7 +312,13 @@ impl Palette {
     ) -> Result<Vec<GradientStop>, ColorError> {
         let stated = fill.gs_lst.as_deref().map_or(&[][..], |l| &l.gs[..]);
         let taken = stated.len().min(MOST_STOPS);
-        let at = |i: usize| if taken == stated.len() { i } else { i * (stated.len() - 1) / (taken - 1) };
+        let at = |i: usize| {
+            if taken == stated.len() {
+                i
+            } else {
+                i * (stated.len() - 1) / (taken - 1)
+            }
+        };
         (0..taken)
             .map(|i| {
                 let gs = &stated[at(i)];

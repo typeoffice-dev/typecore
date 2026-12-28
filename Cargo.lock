@@ -6308,6 +6308,7 @@ dependencies = [
  "png",
  "roxmltree",
  "serde_json",
+ "typecore-alloc-count",
  "typecore-color",
  "typecore-draw",
  "typecore-emf",
