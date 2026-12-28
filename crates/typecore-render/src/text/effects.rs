@@ -3,9 +3,9 @@
 //! (SlideGlance 1's `text/glow.rs` and `text/shadow.rs`).
 //!
 //! Each layer is the run's drawing again inside a group whose filter keeps
-//! only the layer. The blur and the offset are the shape shadows' own
-//! ([`crate::effects`]), so a run's shadow and a shape's shadow of the same
-//! values agree.
+//! only the layer. A shadow's blur is the shape shadows' own share of its
+//! radius ([`crate::effects`]), and its blur and offset are drawn smaller on
+//! smaller letters ([`text_shadow_scale`]).
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{
@@ -30,6 +30,17 @@ pub(crate) const TEXT_GLOW: GlowSpread = GlowSpread {
 /// seven measured pairs fit one radius scaled by `(size / 96 pt) ^ 0.65`.
 pub(crate) fn text_glow_radius_px(radius_px: f64, size_pt: f64) -> f64 {
     radius_px * libm::pow(size_pt.max(1.0) / 96.0, 0.65)
+}
+
+/// The size, in points, of the letters whose shadow lies as far and is as soft as it states.
+const SHADOW_AS_STATED_PT: f64 = 90.0;
+
+/// How much of its stated offset and blur a run's outer shadow is drawn with on letters of `size_pt`. In
+/// PowerPoint 16.114's PDFs hard shadows stood at 0.37, 0.39, 0.67 and 0.73 of their distance on letters
+/// of 12, 14, 40 and 48 pt, and blurred ones at 0.44 and 0.67 of it on 18 and 40 pt with their blur
+/// smaller by the same: the root of the size over 90 pt.
+pub(crate) fn text_shadow_scale(size_pt: f64) -> f64 {
+    libm::sqrt(size_pt.max(1.0) / SHADOW_AS_STATED_PT)
 }
 
 /// The offset `distance` px along `direction` degrees (0 right, 90 down).
@@ -96,12 +107,14 @@ pub(crate) fn around(
     let mut out = Vec::new();
     if let Some(shadow) = &effects.outer_shadow {
         let e = shadow.effect;
-        let (dx, dy) = offset(emu_px(e.dist), degrees(e.dir));
+        let scale = text_shadow_scale(size_pt);
+        let (dx, dy) = offset(emu_px(e.dist) * scale, degrees(e.dir));
+        let blur = emu_px(e.blur_rad) * scale * OUTER_SHADOW_BLUR_SHARE;
         let mut p = vec![
             Primitive::GaussianBlur {
                 input: Input::SourceAlpha,
-                std_dev_x: emu_px(e.blur_rad) * OUTER_SHADOW_BLUR_SHARE,
-                std_dev_y: emu_px(e.blur_rad) * OUTER_SHADOW_BLUR_SHARE,
+                std_dev_x: blur,
+                std_dev_y: blur,
             },
             Primitive::Offset {
                 input: Input::Result(0),

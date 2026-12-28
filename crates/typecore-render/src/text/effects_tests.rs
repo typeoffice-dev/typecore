@@ -9,7 +9,7 @@ use typecore_draw::{
 use typecore_model::schema::a;
 use typecore_text::applied::{Glow, InnerShadow, OuterShadow, RunEffects};
 
-use super::effects::around;
+use super::effects::{around, text_shadow_scale};
 use super::paint::solid;
 use crate::test_support::xml;
 
@@ -101,8 +101,17 @@ fn a_glow_grows_with_the_glyphs_it_surrounds() -> Result<(), DrawError> {
     Ok(())
 }
 
+/// The shadow of small letters lies nearer to them than that of large ones.
+#[test]
+fn a_shadow_grows_with_the_root_of_the_size() {
+    for (size, share) in [(12.0, 0.365), (14.0, 0.394), (40.0, 0.667), (48.0, 0.730)] {
+        assert!((text_shadow_scale(size) - share).abs() < 1e-3, "{size}");
+    }
+}
+
 /// An outer shadow blurs by a third of its radius and falls along its
-/// direction, under the run; an inner shadow moves the outside of the glyphs
+/// direction, under the run, both by the share the size of the letters leaves
+/// them; an inner shadow moves the outside of the glyphs
 /// against its direction and keeps it where the glyphs are, over the run.
 #[test]
 fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), DrawError> {
@@ -132,17 +141,18 @@ fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), Dra
     )?;
     assert_eq!(out.len(), 3);
     assert!(matches!(out[1], Item::Path(_)));
+    let share = (24.0_f64 / 90.0).sqrt();
     let o = layer(&out[0])
         .filter
         .as_deref()
         .expect("a filter")
         .primitives();
     assert!(
-        matches!(o[0], Primitive::GaussianBlur { input: Input::SourceAlpha, std_dev_x, .. } if (std_dev_x - 4.0 / 3.0).abs() < 1e-9)
+        matches!(o[0], Primitive::GaussianBlur { input: Input::SourceAlpha, std_dev_x, .. } if (std_dev_x - 4.0 / 3.0 * share).abs() < 1e-9)
     );
     match o[1] {
         Primitive::Offset { dx, dy, .. } => {
-            let d = 4.0 / 2.0_f64.sqrt();
+            let d = 4.0 / 2.0_f64.sqrt() * share;
             assert!((dx - d).abs() < 1e-9 && (dy - d).abs() < 1e-9, "{dx} {dy}");
         }
         _ => panic!("an offset"),
