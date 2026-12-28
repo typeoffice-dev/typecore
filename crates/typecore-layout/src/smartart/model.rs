@@ -30,12 +30,18 @@ pub struct Words {
     pub size: Option<u32>,
 }
 
+/// What a paragraph drawn takes beside its text, in bytes, however short it is.
+const PARAGRAPH_BYTES: usize = 1024;
+
 /// One point of the data model.
 #[derive(Debug, Clone)]
 pub struct Point<'a> {
     pub id: String,
     pub kind: Kind,
     pub text: Vec<Words>,
+    /// What a node showing it takes: the bytes of its text, and [`PARAGRAPH_BYTES`] for each
+    /// of its paragraphs.
+    pub text_bytes: usize,
     pub set: Option<&'a dgm::ElemPropSet>,
 }
 
@@ -53,6 +59,21 @@ pub struct Model<'a> {
     order: Vec<usize>,
     /// Each point's place in `order`; `None` for a point the doc point does not reach.
     rank: Vec<Option<usize>>,
+    /// Each point's place among its parent's children.
+    place: Vec<usize>,
+    /// How deep each point is below the doc point.
+    depth: Vec<i64>,
+    /// How many node levels lie under each point.
+    below: Vec<i64>,
+    /// The last sibling transition among each point's children.
+    last_transition: Vec<Option<usize>>,
+    /// The first node among each point's children.
+    first_node: Vec<Option<usize>>,
+    /// The nearest node before each point among its parent's children, and the nearest after
+    /// it.
+    beside: Vec<(Option<usize>, Option<usize>)>,
+    /// The presentation point of each point and layout node name.
+    presented: HashMap<(&'a str, &'a str), usize>,
 }
 
 fn kind_of(t: Option<&dgm::PtType>) -> Kind {
@@ -118,11 +139,15 @@ impl<'a> Model<'a> {
             .unwrap_or_default();
         let points: Vec<Point<'a>> = pts
             .iter()
-            .map(|p| Point {
-                id: p.model_id.clone().unwrap_or_default(),
-                kind: kind_of(p.type_.as_ref()),
-                text: words(p.t.as_deref()),
-                set: p.pr_set.as_deref(),
+            .map(|p| {
+                let text = words(p.t.as_deref());
+                Point {
+                    id: p.model_id.clone().unwrap_or_default(),
+                    kind: kind_of(p.type_.as_ref()),
+                    text_bytes: text.iter().map(|w| PARAGRAPH_BYTES + w.text.len()).sum(),
+                    text,
+                    set: p.pr_set.as_deref(),
+                }
             })
             .collect();
         let index: HashMap<&str, usize> = points
@@ -186,6 +211,52 @@ impl<'a> Model<'a> {
         for (i, at) in order.iter().enumerate() {
             rank[*at] = Some(i);
         }
+        let node = |at: usize| matches!(points[at].kind, Kind::Node | Kind::Asst);
+        let mut place = vec![0; points.len()];
+        let mut depth = vec![0; points.len()];
+        let mut last_transition = vec![None; points.len()];
+        let mut first_node = vec![None; points.len()];
+        let mut beside = vec![(None, None); points.len()];
+        for at in &order {
+            let mut before = None;
+            for (i, c) in children[*at].iter().enumerate() {
+                place[*c] = i;
+                depth[*c] = depth[*at] + i64::from(node(*c));
+                if points[*c].kind == Kind::SibTrans {
+                    last_transition[*at] = Some(*c);
+                }
+                beside[*c].0 = before;
+                if node(*c) {
+                    before = Some(*c);
+                    first_node[*at].get_or_insert(*c);
+                }
+            }
+            let mut after = None;
+            for c in children[*at].iter().rev() {
+                beside[*c].1 = after;
+                if node(*c) {
+                    after = Some(*c);
+                }
+            }
+        }
+        let mut below = vec![0; points.len()];
+        for at in order.iter().rev() {
+            if let Some(up) = parent[*at]
+                && node(*at)
+            {
+                below[up] = below[up].max(below[*at] + 1);
+            }
+        }
+        let mut presented = HashMap::new();
+        for (i, p) in points.iter().enumerate() {
+            if p.kind == Kind::Pres
+                && let Some(set) = p.set
+                && let (Some(of), Some(name)) =
+                    (set.pres_assoc_id.as_deref(), set.pres_name.as_deref())
+            {
+                presented.entry((of, name)).or_insert(i);
+            }
+        }
         Some(Model {
             points,
             doc,
@@ -193,6 +264,13 @@ impl<'a> Model<'a> {
             parent,
             order,
             rank,
+            place,
+            depth,
+            below,
+            last_transition,
+            first_node,
+            beside,
+            presented,
         })
     }
 
@@ -204,50 +282,38 @@ impl<'a> Model<'a> {
         self.parent[at]
     }
 
-    /// The node children of `at`, transitions left out.
-    pub fn node_children(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
-        self.children[at]
-            .iter()
-            .copied()
-            .filter(|c| matches!(self.kind(*c), Kind::Node | Kind::Asst))
+    /// The points the transition `at` joins: a parent transition its parent and the point after
+    /// it, a sibling transition the node before it and the node after that one, the first of all
+    /// after the last.
+    pub fn joined(&self, at: usize) -> Option<(usize, usize)> {
+        let parent = self.parent(at)?;
+        match self.kind(at) {
+            Kind::ParTrans => {
+                let after = self.children[parent].get(self.place[at] + 1)?;
+                Some((parent, *after))
+            }
+            Kind::SibTrans => {
+                let (before, after) = self.beside[at];
+                Some((before?, after.or(self.first_node[parent])?))
+            }
+            _ => None,
+        }
     }
 
     /// How deep `at` is below the doc point (the doc point is 0).
     pub fn depth(&self, at: usize) -> i64 {
-        let mut d = 0;
-        let mut p = at;
-        while let Some(up) = self.parent(p) {
-            if matches!(self.kind(p), Kind::Node | Kind::Asst) {
-                d += 1;
-            }
-            p = up;
-        }
-        d
+        self.depth[at]
     }
 
     /// The deepest level of nodes under `at`, counted from `at`.
     pub fn max_depth(&self, at: usize) -> i64 {
-        let mut deepest = 0;
-        let mut stack = vec![(at, 0)];
-        while let Some((p, d)) = stack.pop() {
-            deepest = deepest.max(d);
-            stack.extend(self.node_children(p).map(|c| (c, d + 1)));
-        }
-        deepest
+        self.below[at]
     }
 
     /// Whether `at` is the last sibling transition of its parent.
     pub fn last_transition(&self, at: usize) -> bool {
-        if self.kind(at) != Kind::SibTrans {
-            return false;
-        }
-        self.parent(at).is_some_and(|p| {
-            self.children[p]
-                .iter()
-                .rev()
-                .find(|c| self.kind(**c) == Kind::SibTrans)
-                == Some(&at)
-        })
+        self.parent(at)
+            .is_some_and(|p| self.last_transition[p] == Some(at))
     }
 
     /// The points under `at` in document order.
@@ -295,9 +361,7 @@ impl<'a> Model<'a> {
                     return Vec::new();
                 };
                 let list = &self.children[p];
-                let Some(i) = list.iter().position(|c| *c == at) else {
-                    return Vec::new();
-                };
+                let i = self.place[at];
                 if *axis == X::FollowSib {
                     list[i + 1..].to_vec()
                 } else {
@@ -339,12 +403,8 @@ impl<'a> Model<'a> {
     /// The presentation point PowerPoint made for `at` under the layout node `name`, when
     /// the data model carries one.
     pub fn pres_point(&self, at: usize, name: &str) -> Option<usize> {
-        let id = self.points[at].id.as_str();
-        self.points.iter().position(|p| {
-            p.kind == Kind::Pres
-                && p.set.is_some_and(|s| {
-                    s.pres_assoc_id.as_deref() == Some(id) && s.pres_name.as_deref() == Some(name)
-                })
-        })
+        self.presented
+            .get(&(self.points[at].id.as_str(), name))
+            .copied()
     }
 }

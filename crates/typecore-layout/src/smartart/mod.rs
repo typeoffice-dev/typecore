@@ -31,11 +31,14 @@ pub use conn::PathCmd;
 pub use model::{Words, words};
 pub use tx::{Align, Anchor, Paragraph, Text, TextFit, TextNeed};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use typecore_model::schema::{a, dgm};
 
 use crate::Frame;
+
+/// The entries of a list moved on by one put before them that cost as much as touching one node.
+const MOVED: usize = 64;
 
 /// One shape of the drawing.
 #[derive(Debug, Clone, PartialEq)]
@@ -186,12 +189,31 @@ pub fn lay_out(
     }
     let mut e = engine::Engine::new(&tree, &model, fits);
     e.lay_out(0, width, height);
+    if e.given_up() {
+        return None;
+    }
     let mut routed = vec![conn::Routed::default(); tree.nodes.len()];
     conn::route(&mut e, &mut routed);
     let mut order: Vec<usize> = Vec::new();
     preorder(&tree, 0, &mut order);
     let merged = merges(&tree, &e);
+    if e.given_up() {
+        return None;
+    }
+    let carried: HashSet<usize> = merged.values().copied().collect();
+    // The first text node with a shape of its own of each point.
+    let mut shaped_text: HashMap<usize, usize> = HashMap::new();
+    for (m, node) in tree.nodes.iter().enumerate() {
+        if node.kind() == Some(dgm::AlgorithmType::Tx)
+            && node.shape.as_ref().is_some_and(|d| d.preset.is_some())
+        {
+            shaped_text.entry(node.point).or_insert(m);
+        }
+    }
     let mut texts = tx::texts(&e, &merged.values().copied().collect());
+    if e.given_up() {
+        return None;
+    }
     let mut shapes: Vec<(i64, usize, Option<Shape>, bool)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
@@ -206,7 +228,7 @@ pub fn lay_out(
         }
         // The words of a text node merged into another's shape keep their own place and
         // `zOrderOff` in the order shapes are moved by (built-in `cycle4`, `bprocess3`).
-        if merged.values().any(|t| *t == n) {
+        if carried.contains(&n) {
             shapes.push((z_off, rank, None, true));
             continue;
         }
@@ -280,17 +302,7 @@ pub fn lay_out(
         // that node's text stands (built-in `numbereddotshorizontal`: the line between two
         // numbered circles carries the circle's empty text rectangle).
         let sharer = (node.kind() == Some(dgm::AlgorithmType::Conn) && carrier.is_none())
-            .then(|| {
-                (0..tree.nodes.len()).find(|m| {
-                    *m != n
-                        && tree.nodes[*m].point == node.point
-                        && tree.nodes[*m].kind() == Some(dgm::AlgorithmType::Tx)
-                        && tree.nodes[*m]
-                            .shape
-                            .as_ref()
-                            .is_some_and(|d| d.preset.is_some())
-                })
-            })
+            .then(|| shaped_text.get(&node.point).copied())
             .flatten();
         let text_frame = match carrier {
             _ if sharer.is_some() => {
@@ -391,7 +403,13 @@ pub fn lay_out(
         if !counted {
             continue;
         }
-        let to = (ids.len() as i64 + (*z).min(0)).clamp(0, ids.len() as i64) as usize;
+        let to = (ids.len() as i64)
+            .saturating_add((*z).min(0))
+            .clamp(0, ids.len() as i64) as usize;
+        e.weigh((ids.len() - to) / MOVED);
+        if e.given_up() {
+            return None;
+        }
         ids.insert(to, i);
     }
     // Forward moves count every node of the tree: the nodes that hold no shape stay where
@@ -407,11 +425,15 @@ pub fn lay_out(
         if !counted || *z <= 0 {
             continue;
         }
+        e.scan(all.len());
+        if e.given_up() {
+            return None;
+        }
         let Some(at) = all.iter().position(|k| *k == i) else {
             continue;
         };
         all.remove(at);
-        let to = (at as i64 + *z).clamp(0, all.len() as i64) as usize;
+        let to = (at as i64).saturating_add(*z).clamp(0, all.len() as i64) as usize;
         all.insert(to, i);
     }
     let ids = all;
@@ -553,7 +575,6 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usi
             continue;
         }
         let Some(parent) = node.parent else { continue };
-        let points: Vec<usize> = node.shown.iter().map(|(p, _)| *p).collect();
         // The node it moves with (`moveWith`, `numberedtitlelist`: the text of a point and its
         // children on the rectangle showing the point), else the one showing the same points.
         // Searched among the parent's descendants in document order (built-in
@@ -561,6 +582,19 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usi
         // block its sibling holds).
         let mut under = Vec::new();
         preorder(tree, parent, &mut under);
+        let compared = node.move_with.as_deref().map_or(1, engine::name_cost);
+        e.charge(under.len().saturating_mul(compared));
+        if e.given_up() {
+            break;
+        }
+        // Showing the same points is told from many of them only where as many are shown.
+        let same_points = |n: &tree::LNode| {
+            n.shown.len() == node.shown.len() && {
+                e.charge(n.shown.len());
+                let points = |n: &tree::LNode| n.shown.iter().map(|(p, _)| *p).collect::<Vec<_>>();
+                !e.given_up() && points(n) == points(node)
+            }
+        };
         let target = under.into_iter().find(|g| {
             // The node holding the text is the connector's own child: the connector's shape
             // carries its text (built-in `bprocess3`: `connectorText` under a bent line).
@@ -569,11 +603,8 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usi
             }
             let n = &tree.nodes[*g];
             let shows = match &node.move_with {
-                Some(name) => n.name == *name && n.point == node.point,
-                None => {
-                    n.kind() != Some(A::Tx)
-                        && n.shown.iter().map(|(p, _)| *p).collect::<Vec<_>>() == points
-                }
+                Some(name) => n.point == node.point && n.name == *name,
+                None => n.kind() != Some(A::Tx) && same_points(n),
             };
             *g != t
                 && shows
@@ -596,6 +627,9 @@ fn preorder(tree: &tree::Tree, n: usize, out: &mut Vec<usize>) {
         preorder(tree, *c, out);
     }
 }
+
+#[cfg(test)]
+mod bounds_tests;
 
 #[cfg(test)]
 mod tests {

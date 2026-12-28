@@ -6,10 +6,12 @@
 //! `dgm:else`), and the algorithm, shape, `presOf`, constraints, rules and variables met on
 //! the way belong to the layout node they are written in.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::ptr;
 
 use typecore_model::schema::{a, dgm};
-use typecore_ooxml::Value;
+use typecore_ooxml::{Element, Value, write_fragment};
 
 use super::model::{Kind, Model};
 
@@ -26,6 +28,17 @@ const MAX_STEPS: usize = 16;
 const MAX_REACHED: usize = 10_000;
 /// The most points one step of a walk looks at over all the points it steps from.
 const MAX_EXAMINED: usize = 1_000_000;
+/// The most points all the walks of one diagram look at and reach: each of many nodes showing
+/// all of many points multiplies where neither the nodes nor the points of one walk are many.
+const MAX_WALKED: usize = 10_000_000;
+/// The most bytes one diagram's nodes take of the definition and of the points: every pass over
+/// a definition item holds what the item writes and [`ELEMENT_BYTES`] for each of its elements,
+/// and every node showing a point that point's text.
+const MAX_COPIED: usize = 64 << 20;
+/// What an element of the definition takes in memory beside the text it writes, however short
+/// it is.
+const ELEMENT_BYTES: usize = 320;
+const _: () = assert!(size_of::<Constr>() <= ELEMENT_BYTES);
 
 /// A layout node's algorithm and the parameters written for it, as written.
 #[derive(Debug, Clone, PartialEq)]
@@ -155,7 +168,7 @@ impl Vars {
     }
 
     /// The value a variable takes when nothing sets it (§21.4.5).
-    fn default_of(v: dgm::VariableType) -> &'static str {
+    fn default_of(v: &dgm::VariableType) -> &'static str {
         use dgm::VariableType as V;
         match v {
             V::OrgChart | V::BulEnabled => "false",
@@ -216,7 +229,7 @@ impl Tree {
             }
             at = self.nodes[n].parent;
         }
-        Vars::default_of(v).to_string()
+        Vars::default_of(&v).to_string()
     }
 }
 
@@ -231,6 +244,8 @@ enum Item<'a> {
     ForEach(&'a dgm::ForEach),
     Node(&'a dgm::LayoutNode),
     Choose(&'a dgm::Choose),
+    /// What makes nothing (`dgm:extLst`), which a pass still goes over.
+    Other,
 }
 
 macro_rules! items_of {
@@ -238,17 +253,17 @@ macro_rules! items_of {
         fn $name(list: &[$ty]) -> Vec<Item<'_>> {
             use $ty as C;
             list.iter()
-                .filter_map(|c| match c {
-                    C::Alg(x) => Some(Item::Alg(x)),
-                    C::Shape(x) => Some(Item::Shape(x)),
-                    C::PresOf(x) => Some(Item::PresOf(x)),
-                    C::ConstrLst(x) => Some(Item::Constr(x)),
-                    C::RuleLst(x) => Some(Item::Rules(x)),
-                    C::ForEach(x) => Some(Item::ForEach(x)),
-                    C::LayoutNode(x) => Some(Item::Node(x)),
-                    C::Choose(x) => Some(Item::Choose(x)),
+                .map(|c| match c {
+                    C::Alg(x) => Item::Alg(x),
+                    C::Shape(x) => Item::Shape(x),
+                    C::PresOf(x) => Item::PresOf(x),
+                    C::ConstrLst(x) => Item::Constr(x),
+                    C::RuleLst(x) => Item::Rules(x),
+                    C::ForEach(x) => Item::ForEach(x),
+                    C::LayoutNode(x) => Item::Node(x),
+                    C::Choose(x) => Item::Choose(x),
                     #[allow(unreachable_patterns)]
-                    _ => None,
+                    _ => Item::Other,
                 })
                 .collect()
         }
@@ -262,43 +277,43 @@ items_of!(otherwise_items, dgm::OtherwiseChoiceChoice);
 fn node_items(list: &[dgm::LayoutNodeChoiceChoice]) -> Vec<Item<'_>> {
     use dgm::LayoutNodeChoiceChoice as C;
     list.iter()
-        .filter_map(|c| match c {
-            C::Alg(x) => Some(Item::Alg(x)),
-            C::Shape(x) => Some(Item::Shape(x)),
-            C::PresOf(x) => Some(Item::PresOf(x)),
-            C::ConstrLst(x) => Some(Item::Constr(x)),
-            C::RuleLst(x) => Some(Item::Rules(x)),
-            C::VarLst(x) => Some(Item::Vars(x)),
-            C::ForEach(x) => Some(Item::ForEach(x)),
-            C::LayoutNode(x) => Some(Item::Node(x)),
-            C::Choose(x) => Some(Item::Choose(x)),
-            C::ExtLst(_) => None,
+        .map(|c| match c {
+            C::Alg(x) => Item::Alg(x),
+            C::Shape(x) => Item::Shape(x),
+            C::PresOf(x) => Item::PresOf(x),
+            C::ConstrLst(x) => Item::Constr(x),
+            C::RuleLst(x) => Item::Rules(x),
+            C::VarLst(x) => Item::Vars(x),
+            C::ForEach(x) => Item::ForEach(x),
+            C::LayoutNode(x) => Item::Node(x),
+            C::Choose(x) => Item::Choose(x),
+            C::ExtLst(_) => Item::Other,
         })
         .collect()
 }
 
-/// The integers of a space-separated list attribute.
-fn ints(s: Option<&str>) -> Vec<i64> {
+/// The entries of a space-separated list attribute a walk's steps read, as `read` takes them.
+fn entries<T>(s: Option<&str>, read: impl Fn(&str) -> Option<T>) -> Vec<T> {
     s.map(|s| {
         s.split_whitespace()
-            .filter_map(|t| t.parse().ok())
+            .take(MAX_STEPS)
+            .filter_map(read)
             .collect()
     })
     .unwrap_or_default()
+}
+
+fn ints(s: Option<&str>) -> Vec<i64> {
+    entries(s, |t| t.parse().ok())
 }
 
 fn bools(s: Option<&str>) -> Vec<bool> {
-    s.map(|s| {
-        s.split_whitespace()
-            .map(|t| matches!(t, "true" | "1"))
-            .collect()
-    })
-    .unwrap_or_default()
+    entries(s, |t| Some(matches!(t, "true" | "1")))
 }
 
 /// The `i`th entry of a per-step list, the last one standing for the steps after it.
-fn nth<T: Clone>(list: &[T], i: usize) -> Option<T> {
-    list.get(i).or(list.last()).cloned()
+fn nth<T>(list: &[T], i: usize) -> Option<&T> {
+    list.get(i).or(list.last())
 }
 
 /// An axis walk as `forEach`, `presOf` and `if` write it.
@@ -312,16 +327,21 @@ struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
+    /// `lists` holds the starts, counts, steps and hidden transitions of the steps, as
+    /// written; of a walk [`Walk::run`] refuses for its axes they are not read.
     fn new(
         axis: Option<&'a dgm::AxisTypes>,
         pt_type: Option<&'a dgm::ElementTypes>,
-        st: Option<&str>,
-        cnt: Option<&str>,
-        step: Option<&str>,
-        hide_last: Option<&str>,
+        lists: [Option<&str>; 4],
     ) -> Self {
+        let axis = axis.map(|a| a.0.as_slice()).unwrap_or_default();
+        let [st, cnt, step, hide_last] = if axis.len() > MAX_STEPS {
+            [None; 4]
+        } else {
+            lists
+        };
         Walk {
-            axis: axis.map(|a| a.0.as_slice()).unwrap_or_default(),
+            axis,
             pt_type: pt_type.map(|a| a.0.as_slice()).unwrap_or_default(),
             st: ints(st),
             cnt: ints(cnt),
@@ -335,35 +355,42 @@ impl<'a> Walk<'a> {
     /// none for an axis list longer than [`MAX_STEPS`]. `chMax` and `chPref` bound what may be
     /// added to the data, not what a walk reaches (`squareaccentlist`: four children drawn
     /// under a node with `chMax="0"`).
-    fn run(&self, model: &Model<'_>, from: usize) -> Vec<usize> {
+    ///
+    /// The points looked at are counted in `walked`; past [`MAX_WALKED`] of them nothing is
+    /// reached any more.
+    fn run(&self, model: &Model<'_>, from: usize, walked: &Cell<usize>) -> Vec<usize> {
         let mut here = vec![from];
         if self.axis.is_empty() || self.axis.len() > MAX_STEPS {
             return Vec::new();
         }
         for (i, axis) in self.axis.iter().enumerate() {
-            let t = nth(self.pt_type, i).unwrap_or(dgm::ElementType::All);
-            let hide = nth(&self.hide_last, i).unwrap_or(true);
+            let t = nth(self.pt_type, i).unwrap_or(&dgm::ElementType::All);
+            let hide = nth(&self.hide_last, i).copied().unwrap_or(true);
             let mut next = Vec::new();
             let mut reached = HashSet::new();
             let mut examined = 0;
             for at in &here {
+                if walked.get() > MAX_WALKED {
+                    return Vec::new();
+                }
                 let along = model.axis(*at, axis);
                 examined += along.len();
+                walked.set(walked.get() + 1 + along.len());
                 let mut found: Vec<usize> = along
                     .into_iter()
-                    .filter(|p| model.is(*p, &t))
-                    .filter(|p| model.kind(*p) != Kind::Pres || t == dgm::ElementType::Pres)
+                    .filter(|p| model.is(*p, t))
+                    .filter(|p| model.kind(*p) != Kind::Pres || *t == dgm::ElementType::Pres)
                     .collect();
                 // The last transition is hidden from a step that moves (`hexagoncluster`: a
                 // reference over `self` standing on the last sibling transition draws it).
-                if hide && t != dgm::ElementType::Pres && *axis != dgm::AxisType::SelfValue {
+                if hide && *t != dgm::ElementType::Pres && *axis != dgm::AxisType::SelfValue {
                     found.retain(|p| !model.last_transition(*p));
                 }
                 let picked = select(
                     &found,
-                    nth(&self.st, i).unwrap_or(1),
-                    nth(&self.cnt, i).unwrap_or(0),
-                    nth(&self.step, i).unwrap_or(1),
+                    nth(&self.st, i).copied().unwrap_or(1),
+                    nth(&self.cnt, i).copied().unwrap_or(0),
+                    nth(&self.step, i).copied().unwrap_or(1),
                 );
                 next.extend(picked.into_iter().filter(|p| reached.insert(*p)));
                 if next.len() >= MAX_REACHED || examined >= MAX_EXAMINED {
@@ -390,7 +417,7 @@ fn select(found: &[usize], st: i64, cnt: i64, step: i64) -> Vec<usize> {
         if cnt > 0 && out.len() as i64 >= cnt {
             break;
         }
-        i += step;
+        i = i.saturating_add(step);
     }
     out
 }
@@ -403,13 +430,29 @@ fn finite(v: Option<typecore_ooxml::value::XsdDouble>) -> Option<f64> {
     v.map(|v| v.0).filter(|v| v.is_finite())
 }
 
+/// Whether a constraint or rule of type `t` sets anything: one of a type the schema does not
+/// list is read by nothing.
+fn sets(t: Option<&dgm::ConstraintType>) -> bool {
+    !matches!(t, Some(dgm::ConstraintType::Unknown(_)))
+}
+
+/// The type a constraint reads, without the word of one the schema does not list: no node holds
+/// a value of it, and every reading would go over the word.
+fn read_type(t: Option<&dgm::ConstraintType>) -> dgm::ConstraintType {
+    match t {
+        None => dgm::ConstraintType::None,
+        Some(dgm::ConstraintType::Unknown(_)) => dgm::ConstraintType::Unknown(String::new()),
+        Some(t) => t.clone(),
+    }
+}
+
 fn constr(c: &dgm::Constraint) -> Constr {
     Constr {
         kind: c.type_.clone().unwrap_or(dgm::ConstraintType::None),
         for_: relationship(c.for_.clone()),
         for_name: c.for_name.clone(),
         pt_type: c.pt_type.clone().unwrap_or(dgm::ElementType::All),
-        ref_kind: c.ref_type.clone().unwrap_or(dgm::ConstraintType::None),
+        ref_kind: read_type(c.ref_type.as_ref()),
         ref_for: relationship(c.ref_for.clone()),
         ref_for_name: c.ref_for_name.clone(),
         ref_pt_type: c.ref_pt_type.clone().unwrap_or(dgm::ElementType::All),
@@ -478,7 +521,13 @@ struct Builder<'m, 'a> {
     open: Vec<(*const dgm::ForEach, usize)>,
     /// Definition items visited so far.
     visits: usize,
-    /// Set when the walk passed [`MAX_NODES`] or [`MAX_VISITS`].
+    /// Points its walks looked at so far.
+    walked: Cell<usize>,
+    /// Bytes its nodes took so far, against [`MAX_COPIED`].
+    copied: Cell<usize>,
+    /// The bytes each definition item takes ([`MAX_COPIED`]), by its address.
+    sizes: RefCell<HashMap<*const (), usize>>,
+    /// Set when the walk passed one of the bounds above.
     over: bool,
 }
 
@@ -514,6 +563,45 @@ fn collect_named<'a>(items: Vec<Item<'a>>, out: &mut HashMap<String, &'a dgm::Fo
 }
 
 impl<'a> Builder<'_, 'a> {
+    /// Counts `bytes` copied.
+    fn copy(&self, bytes: usize) {
+        self.copied.set(self.copied.get().saturating_add(bytes));
+    }
+
+    /// Counts what `item` writes and its elements take as copied.
+    fn copy_item<T: Element>(&self, item: &'a T) {
+        let bytes = *self
+            .sizes
+            .borrow_mut()
+            .entry(ptr::from_ref(item).cast())
+            .or_insert_with(|| {
+                let written = write_fragment(item, "item");
+                let elements = written.matches('<').count() - written.matches("</").count();
+                written.len() + elements * ELEMENT_BYTES
+            });
+        self.copy(bytes);
+    }
+
+    /// The walk of an item that writes `axis`, `pt_type` and `lists` ([`Walk::new`]), the lists
+    /// counted as copied.
+    fn walk<'w>(
+        &self,
+        axis: Option<&'w dgm::AxisTypes>,
+        pt_type: Option<&'w dgm::ElementTypes>,
+        lists: [Option<&str>; 4],
+    ) -> Walk<'w> {
+        self.copy(lists.iter().flatten().map(|s| s.len()).sum());
+        Walk::new(axis, pt_type, lists)
+    }
+
+    /// Whether the walk may go on.
+    fn within(&mut self) -> bool {
+        self.over |= self.visits > MAX_VISITS
+            || self.walked.get() > MAX_WALKED
+            || self.copied.get() > MAX_COPIED;
+        !self.over
+    }
+
     fn layout_node(
         &mut self,
         def: &'a dgm::LayoutNode,
@@ -525,6 +613,10 @@ impl<'a> Builder<'_, 'a> {
         if id >= MAX_NODES {
             self.over = true;
         }
+        // The names it is given, and the names of the points its shape is told by.
+        let named = [&def.name, &def.style_lbl, &def.move_with];
+        self.copy(named.into_iter().flatten().map(String::len).sum());
+        self.copy(self.model.points[at.point].id.len());
         self.nodes.push(LNode {
             name: def.name.clone().unwrap_or_default(),
             style_lbl: def.style_lbl.clone(),
@@ -545,15 +637,16 @@ impl<'a> Builder<'_, 'a> {
         // The variables PowerPoint keeps on the presentation point override the definition's.
         let items = node_items(&def.choice);
         self.content(items, id, at, depth);
-        let name = self.nodes[id].name.clone();
-        if let Some(set) = self
-            .model
-            .pres_point(at.point, &name)
-            .and_then(|p| self.model.points[p].set)
-            .and_then(|s| s.pres_layout_vars.as_deref())
-        {
-            let over = Vars::read(set);
-            self.nodes[id].vars.0.extend(over.0);
+        if !self.within() {
+            return id;
+        }
+        if let Some(p) = self.model.pres_point(at.point, &self.nodes[id].name) {
+            let point = &self.model.points[p];
+            self.copy(point.id.len());
+            if let Some(set) = point.set.and_then(|s| s.pres_layout_vars.as_deref()) {
+                self.copy_item(set);
+                self.nodes[id].vars.0.extend(Vars::read(set).0);
+            }
         }
         id
     }
@@ -563,37 +656,59 @@ impl<'a> Builder<'_, 'a> {
             return;
         }
         for item in items {
-            self.visits += 1;
-            if self.visits > MAX_VISITS {
-                self.over = true;
-            }
-            if self.over {
+            self.visits += match &item {
+                Item::Choose(c) => 1 + c.if_.len(),
+                _ => 1,
+            };
+            if !self.within() {
                 return;
             }
             match item {
+                Item::Other => {}
                 Item::Alg(a) => {
+                    self.copy_item(a);
+                    if !self.within() {
+                        return;
+                    }
                     let mut params = HashMap::new();
                     for p in &a.param {
                         if let (Some(t), Some(v)) = (p.type_.clone(), &p.val) {
                             params.insert(t, v.format());
                         }
                     }
-                    self.nodes[node].alg = Some(Alg {
-                        kind: a.type_.clone().unwrap_or(dgm::AlgorithmType::Composite),
-                        params,
-                    });
+                    // The word of a type the schema does not list is not kept: the type is
+                    // asked for at every step of the layout.
+                    let kind = match &a.type_ {
+                        None => dgm::AlgorithmType::Composite,
+                        Some(dgm::AlgorithmType::Unknown(_)) => {
+                            dgm::AlgorithmType::Unknown(String::new())
+                        }
+                        Some(t) => t.clone(),
+                    };
+                    self.nodes[node].alg = Some(Alg { kind, params });
                 }
-                Item::Shape(s) => self.nodes[node].shape = Some(shape(s)),
+                Item::Shape(s) => {
+                    self.copy_item(s);
+                    if !self.within() {
+                        return;
+                    }
+                    self.nodes[node].shape = Some(shape(s));
+                }
                 Item::PresOf(p) => {
-                    let walk = Walk::new(
+                    let walk = self.walk(
                         p.axis.as_ref(),
                         p.pt_type.as_ref(),
-                        p.st.as_deref(),
-                        p.cnt.as_deref(),
-                        p.step.as_deref(),
-                        p.hide_last_trans.as_deref(),
+                        [
+                            p.st.as_deref(),
+                            p.cnt.as_deref(),
+                            p.step.as_deref(),
+                            p.hide_last_trans.as_deref(),
+                        ],
                     );
-                    let found = walk.run(self.model, at.point);
+                    let found = walk.run(self.model, at.point, &self.walked);
+                    let shown =
+                        |p: &usize| self.model.points[*p].text_bytes + size_of::<(usize, usize)>();
+                    self.copy(found.iter().map(shown).sum());
                     let top = found
                         .iter()
                         .map(|p| self.model.depth(*p))
@@ -605,30 +720,46 @@ impl<'a> Builder<'_, 'a> {
                         .collect();
                 }
                 Item::Constr(c) => {
-                    let list = c.constr.iter().map(constr);
+                    self.copy_item(c);
+                    if !self.within() {
+                        return;
+                    }
+                    let set = |c: &&dgm::Constraint| sets(c.type_.as_ref());
+                    let list = c.constr.iter().filter(set).map(constr);
                     self.nodes[node].constraints.extend(list);
                 }
                 Item::Rules(r) => {
-                    let list = r.rule.iter().map(rule);
+                    self.copy_item(r);
+                    if !self.within() {
+                        return;
+                    }
+                    let set = |r: &&dgm::NumericRule| sets(r.type_.as_ref());
+                    let list = r.rule.iter().filter(set).map(rule);
                     self.nodes[node].rules.extend(list);
                 }
-                Item::Vars(v) => self.nodes[node].vars.0.extend(Vars::read(v).0),
+                Item::Vars(v) => {
+                    self.copy_item(v);
+                    self.nodes[node].vars.0.extend(Vars::read(v).0);
+                }
                 Item::Node(n) => {
                     self.layout_node(n, at, Some(node), depth + 1);
                 }
                 Item::ForEach(f) => {
+                    self.copy(f.ref_.as_ref().map_or(0, String::len));
                     let f = f
                         .ref_
                         .as_ref()
                         .and_then(|r| self.named.get(r).copied())
                         .unwrap_or(f);
-                    let walk = Walk::new(
+                    let walk = self.walk(
                         f.axis.as_ref(),
                         f.pt_type.as_ref(),
-                        f.st.as_deref(),
-                        f.cnt.as_deref(),
-                        f.step.as_deref(),
-                        f.hide_last_trans.as_deref(),
+                        [
+                            f.st.as_deref(),
+                            f.cnt.as_deref(),
+                            f.step.as_deref(),
+                            f.hide_last_trans.as_deref(),
+                        ],
                     );
                     // A pass that comes back to itself on the point it started from (a
                     // reference over `self`) would repeat without end; a reference that walks
@@ -637,10 +768,13 @@ impl<'a> Builder<'_, 'a> {
                     if self.open.contains(&key) {
                         continue;
                     }
-                    let found = walk.run(self.model, at.point);
+                    let found = walk.run(self.model, at.point, &self.walked);
                     let cnt = found.len();
                     self.open.push(key);
                     for (i, p) in found.into_iter().enumerate() {
+                        if !self.within() {
+                            break;
+                        }
                         let here = At {
                             point: p,
                             pos: i + 1,
@@ -652,6 +786,9 @@ impl<'a> Builder<'_, 'a> {
                 }
                 Item::Choose(c) => {
                     let picked = c.if_.iter().find(|w| self.holds(w, node, at));
+                    if !self.within() {
+                        return;
+                    }
                     match picked {
                         Some(w) => self.content(when_items(&w.choice), node, at, depth + 1),
                         None => {
@@ -665,20 +802,26 @@ impl<'a> Builder<'_, 'a> {
         }
     }
 
-    fn var(&self, node: usize, v: dgm::VariableType, point: usize) -> String {
+    fn var(&self, node: usize, v: &dgm::VariableType, point: usize) -> String {
+        if matches!(v, dgm::VariableType::Unknown(_)) {
+            return Vars::default_of(v).to_string();
+        }
         let name = &self.nodes[node].name;
+        self.copy(self.model.points[point].id.len() + name.len());
         if let Some(set) = self
             .model
             .pres_point(point, name)
             .and_then(|p| self.model.points[p].set)
             .and_then(|s| s.pres_layout_vars.as_deref())
-            && let Some(val) = Vars::read(set).0.get(&v)
         {
-            return val.clone();
+            self.copy_item(set);
+            if let Some(val) = Vars::read(set).0.remove(v) {
+                return val;
+            }
         }
         let mut at = Some(node);
         while let Some(n) = at {
-            if let Some(val) = self.nodes[n].vars.0.get(&v) {
+            if let Some(val) = self.nodes[n].vars.0.get(v) {
                 return val.clone();
             }
             at = self.nodes[n].parent;
@@ -688,23 +831,27 @@ impl<'a> Builder<'_, 'a> {
 
     /// Whether the test of `w` holds where the walk stands.
     fn holds(&self, w: &dgm::When, node: usize, at: At) -> bool {
-        let Some(func) = w.func.clone() else {
+        let Some(func) = &w.func else {
             return false;
         };
         let want = w.val.as_ref().map(|v| v.format()).unwrap_or_default();
-        let op = w.op.clone().unwrap_or(dgm::FunctionOperator::Equ);
+        let op = w.op.as_ref().unwrap_or(&dgm::FunctionOperator::Equ);
         use dgm::FunctionType as F;
         let got: String = match func {
             F::Cnt => {
-                let walk = Walk::new(
+                let walk = self.walk(
                     w.axis.as_ref(),
                     w.pt_type.as_ref(),
-                    w.st.as_deref(),
-                    w.cnt.as_deref(),
-                    w.step.as_deref(),
-                    w.hide_last_trans.as_deref(),
+                    [
+                        w.st.as_deref(),
+                        w.cnt.as_deref(),
+                        w.step.as_deref(),
+                        w.hide_last_trans.as_deref(),
+                    ],
                 );
-                walk.run(self.model, at.point).len().to_string()
+                walk.run(self.model, at.point, &self.walked)
+                    .len()
+                    .to_string()
             }
             F::Pos => at.pos.to_string(),
             F::RevPos => (at.cnt + 1).saturating_sub(at.pos).to_string(),
@@ -735,17 +882,19 @@ impl<'a> Builder<'_, 'a> {
                         step: Vec::new(),
                         hide_last: Vec::new(),
                     }
-                    .run(self.model, at.point)
+                    .run(self.model, at.point, &self.walked)
                 };
-                let t = nth(types, axes.len() - 1).unwrap_or(dgm::ElementType::All);
+                let t = nth(types, axes.len() - 1).unwrap_or(&dgm::ElementType::All);
                 bases
                     .iter()
+                    .take_while(|_| self.walked.get() <= MAX_WALKED)
                     .flat_map(|b| {
                         let from = self.model.depth(*b);
-                        self.model
-                            .axis(*b, last)
+                        let along = self.model.axis(*b, last);
+                        self.walked.set(self.walked.get() + 1 + along.len());
+                        along
                             .into_iter()
-                            .filter(|p| self.model.is(*p, &t))
+                            .filter(|p| self.model.is(*p, t))
                             .map(move |p| self.model.depth(p) - from)
                             .collect::<Vec<_>>()
                     })
@@ -756,18 +905,19 @@ impl<'a> Builder<'_, 'a> {
             F::MaxDepth => self.model.max_depth(at.point).to_string(),
             F::Unknown(_) => return false,
             F::Var => {
-                let Some(dgm::FunctionArgument::VariableType(v)) = w.arg.clone() else {
+                let Some(dgm::FunctionArgument::VariableType(v)) = &w.arg else {
                     return false;
                 };
                 self.var(node, v, at.point)
             }
         };
+        self.copy(got.len() + want.len());
         compare(&got, op, &want)
     }
 }
 
 /// `got op want`, as numbers when both read as numbers or booleans, otherwise as words.
-fn compare(got: &str, op: dgm::FunctionOperator, want: &str) -> bool {
+fn compare(got: &str, op: &dgm::FunctionOperator, want: &str) -> bool {
     let num = |s: &str| match s {
         "true" => Some(1.0),
         "false" => Some(0.0),
@@ -793,7 +943,7 @@ fn compare(got: &str, op: dgm::FunctionOperator, want: &str) -> bool {
 }
 
 /// The layout tree `def` makes of `model`, or `None` when the definition has no root or
-/// its walk passes [`MAX_NODES`] or [`MAX_VISITS`]: such a diagram keeps the drawing it was
+/// its walk passes [`MAX_NODES`], [`MAX_VISITS`], [`MAX_WALKED`] or [`MAX_COPIED`]: such a diagram keeps the drawing it was
 /// read with, and without one it is reported as not drawn.
 pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
     let root = def.layout_node.as_deref()?;
@@ -805,6 +955,9 @@ pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
         named,
         open: Vec::new(),
         visits: 0,
+        walked: Cell::new(0),
+        copied: Cell::new(0),
+        sizes: RefCell::new(HashMap::new()),
         over: false,
     };
     b.layout_node(
@@ -817,7 +970,7 @@ pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
         None,
         0,
     );
-    (!b.over).then_some(Tree { nodes: b.nodes })
+    b.within().then_some(Tree { nodes: b.nodes })
 }
 
 #[cfg(test)]
@@ -868,24 +1021,28 @@ mod tests {
         let data = fan(MAX_REACHED + 500);
         let model = Model::new(&data).unwrap();
         let ch = [X::Ch];
-        assert_eq!(walk(&ch).run(&model, model.doc).len(), MAX_REACHED);
+        let walked = Cell::new(0);
+        assert_eq!(walk(&ch).run(&model, model.doc, &walked).len(), MAX_REACHED);
         let long = vec![X::SelfValue; MAX_STEPS + 1];
-        assert!(walk(&long).run(&model, model.doc).is_empty());
+        assert!(walk(&long).run(&model, model.doc, &walked).is_empty());
         let most = vec![X::SelfValue; MAX_STEPS];
-        assert_eq!(walk(&most).run(&model, model.doc), vec![model.doc]);
+        assert_eq!(walk(&most).run(&model, model.doc, &walked), vec![model.doc]);
         // Every point after each point after the doc point: each reached once.
         let small = fan(50);
         let model = Model::new(&small).unwrap();
         let follow = [X::Follow, X::Follow];
-        assert_eq!(walk(&follow).run(&model, model.doc).len(), 49);
+        assert_eq!(walk(&follow).run(&model, model.doc, &walked).len(), 49);
+        // Past what all walks may look at, one reaches nothing.
+        walked.set(MAX_WALKED + 1);
+        assert!(walk(&ch).run(&model, model.doc, &walked).is_empty());
     }
 
     #[test]
     fn tests_compare_numbers_and_words() {
         use dgm::FunctionOperator as O;
-        assert!(compare("3", O::Gte, "2"));
-        assert!(compare("true", O::Equ, "1"));
-        assert!(compare("rev", O::Equ, "rev"));
-        assert!(!compare("norm", O::Gt, "rev"));
+        assert!(compare("3", &O::Gte, "2"));
+        assert!(compare("true", &O::Equ, "1"));
+        assert!(compare("rev", &O::Equ, "rev"));
+        assert!(!compare("norm", &O::Gt, "rev"));
     }
 }

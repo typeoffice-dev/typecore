@@ -10,7 +10,7 @@
 
 use typecore_model::schema::{dgm::ConstraintType as C, dgm::ParameterId as P};
 
-use super::engine::{EPS, Engine};
+use super::engine::{EPS, Engine, name_cost};
 use super::place::param;
 
 /// One level of the pyramid: the node it lays out in (the level's composite, or the level
@@ -26,8 +26,9 @@ fn named(e: &Engine<'_, '_, '_, '_>, n: usize, name: &str) -> Option<usize> {
     if name.is_empty() {
         return None;
     }
-    e.tree.nodes[n]
-        .children
+    let children = &e.tree.nodes[n].children;
+    e.weigh(children.len().saturating_mul(name_cost(name)));
+    children
         .iter()
         .copied()
         .find(|c| e.tree.nodes[*c].name == name)
@@ -38,7 +39,12 @@ fn rows(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<Row> {
     let level = param(e, n, P::PyraLvlNode, "").to_string();
     let back = param(e, n, P::PyraAcctBkgdNode, "").to_string();
     let text = param(e, n, P::PyraAcctTxNode, "").to_string();
-    let children = e.tree.nodes[n].children.clone();
+    let children = &e.tree.nodes[n].children;
+    let compared = name_cost(&level) + name_cost(&back) + name_cost(&text);
+    e.weigh(children.len().saturating_mul(compared));
+    if e.given_up() {
+        return Vec::new();
+    }
     // Levels inside a composite per level.
     let nested: Vec<Row> = children
         .iter()
@@ -54,20 +60,16 @@ fn rows(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<Row> {
     if !nested.is_empty() {
         return nested;
     }
-    let pick = |name: &str| -> Vec<usize> {
-        children
-            .iter()
-            .copied()
-            .filter(|c| !name.is_empty() && e.tree.nodes[*c].name == name)
-            .collect()
-    };
+    let is = |c: usize, name: &str| !name.is_empty() && e.tree.nodes[c].name == name;
+    let pick =
+        |name: &str| -> Vec<usize> { children.iter().copied().filter(|c| is(*c, name)).collect() };
     let (backs, texts) = (pick(&back), pick(&text));
     children
         .iter()
         .copied()
         .filter(|c| {
             let name = &e.tree.nodes[*c].name;
-            (level.is_empty() && !backs.contains(c) && !texts.contains(c)) || *name == level
+            (level.is_empty() && !is(*c, &back) && !is(*c, &text)) || *name == level
         })
         .enumerate()
         .map(|(i, c)| Row {

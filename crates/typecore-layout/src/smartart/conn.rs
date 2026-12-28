@@ -13,14 +13,14 @@
 //! on the built-in `cycle1`, and the other constants wait for measurement.
 
 use typecore_model::schema::{
-    dgm::AlgorithmType as A, dgm::AxisType as X, dgm::ConstraintType as C, dgm::ParameterId as P,
+    dgm::AlgorithmType as A, dgm::ConstraintType as C, dgm::ParameterId as P,
 };
 
 use std::collections::HashMap;
 
-use super::engine::{EPS, Engine, convert};
-use super::model::Kind;
+use super::engine::{EPS, Engine, convert, name_cost};
 use super::place::param;
+use super::tree::Tree;
 
 /// One step of a one-dimensional connector's path, in EMU from its box's top left.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,57 +64,53 @@ const DEFAULT_THICKNESS: f64 = 0.6;
 /// (PowerPoint 16.114 measured: 206265 sixty-thousandths of a degree on every ring).
 const START_TURN: f64 = 0.06;
 
-/// The points a connector node joins.
-fn ends(e: &Engine<'_, '_, '_, '_>, c: usize) -> Option<(usize, usize)> {
-    let m = e.model;
-    let p = e.tree.nodes[c].point;
-    let parent = m.parent(p)?;
-    match m.kind(p) {
-        Kind::ParTrans => {
-            // The node whose connection this transition belongs to follows it.
-            let dest = m.axis(p, &X::FollowSib).into_iter().next()?;
-            Some((parent, dest))
-        }
-        Kind::SibTrans => {
-            let before = m
-                .axis(p, &X::PrecedSib)
-                .into_iter()
-                .rev()
-                .find(|q| matches!(m.kind(*q), Kind::Node | Kind::Asst))?;
-            let nodes: Vec<usize> = m.node_children(parent).collect();
-            let i = nodes.iter().position(|q| *q == before)?;
-            let next = *nodes.get(i + 1).or(nodes.first())?;
-            Some((before, next))
-        }
-        _ => None,
-    }
+/// The nodes a connector can end on, which are all but the connectors, in the tree's order.
+struct Ends<'t> {
+    of_point: HashMap<usize, Vec<usize>>,
+    named: HashMap<&'t str, Vec<usize>>,
 }
 
-/// The drawn layout node for point `p`, named `name` when one is given.
-fn drawn(e: &Engine<'_, '_, '_, '_>, p: usize, name: &str) -> Option<usize> {
-    let at = e.tree.nodes.iter().enumerate().position(|(i, n)| {
-        n.point == p
-            && e.kind(i) != Some(A::Conn)
-            && if name.is_empty() {
+impl<'t> Ends<'t> {
+    fn of(tree: &'t Tree) -> Self {
+        let mut of_point: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut named: HashMap<&'t str, Vec<usize>> = HashMap::new();
+        for (i, node) in tree.nodes.iter().enumerate() {
+            if node.kind() != Some(A::Conn) {
+                of_point.entry(node.point).or_default().push(i);
+                named.entry(node.name.as_str()).or_default().push(i);
+            }
+        }
+        Self { of_point, named }
+    }
+
+    /// The nodes named `name`.
+    fn named(&self, e: &Engine<'_, '_, '_, '_>, name: &str) -> &[usize] {
+        e.weigh(name_cost(name));
+        self.named.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// The drawn layout node for point `p`, named `name` when one is given.
+    fn drawn(&self, e: &Engine<'_, '_, '_, '_>, p: usize, name: &str) -> Option<usize> {
+        let of_point = self.of_point.get(&p).map_or(&[][..], Vec::as_slice);
+        e.charge(of_point.len().saturating_mul(name_cost(name)));
+        let at = of_point.iter().find(|i| {
+            let n = &e.tree.nodes[**i];
+            if name.is_empty() {
                 n.shape.as_ref().is_some_and(|s| s.preset.is_some())
             } else {
                 n.name == name
             }
-    });
-    // A node named for the connector that no layout node of the point carries is the one
-    // of that name wherever it stands (built-in `cycle8`: `dummy1b`, a mark made under the
-    // first node, is the end of the connector that follows it).
-    at.or_else(|| {
-        (!name.is_empty())
-            .then(|| {
-                e.tree
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .position(|(i, n)| n.name == name && e.kind(i) != Some(A::Conn))
-            })
-            .flatten()
-    })
+        });
+        // A node named for the connector that no layout node of the point carries is the one
+        // of that name wherever it stands (built-in `cycle8`: `dummy1b`, a mark made under the
+        // first node, is the end of the connector that follows it).
+        at.or_else(|| {
+            (!name.is_empty())
+                .then(|| self.named(e, name).first())
+                .flatten()
+        })
+        .copied()
+    }
 }
 
 /// A named point of a box (`ST_ConnectorPoint`), or `None` for `auto`.
@@ -179,6 +175,7 @@ type Rect4 = (f64, f64, f64, f64);
 fn ring_circle(e: &Engine<'_, '_, '_, '_>, ring: usize) -> Option<((f64, f64), f64)> {
     // The first node of a ring that puts one in its middle (`ctrShpMap="fNode"`) is not on it.
     let skip = usize::from(param(e, ring, P::CtrShpMap, "none") == "fNode");
+    e.charge(e.tree.nodes[ring].children.len());
     let members: Vec<(f64, f64)> = e.tree.nodes[ring]
         .children
         .iter()
@@ -444,10 +441,14 @@ fn arc_shape(
 
 /// Routes every connector of the tree, filling `routed` by node.
 pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
+    let joinable = Ends::of(e.tree);
     #[allow(clippy::needless_range_loop)]
     for c in 0..e.tree.nodes.len() {
         if e.kind(c) != Some(A::Conn) {
             continue;
+        }
+        if e.given_up() {
+            return;
         }
         let parent = e.tree.nodes[c].parent;
         let dim = param(e, c, P::Dim, "2D").to_string();
@@ -507,17 +508,18 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         let dst_name = param(e, c, P::DstNode, "").to_string();
         // A connector that stands on the document point joins the nodes its `srcNode` and
         // `dstNode` name (built-in `verticalcurvedlist`: the arc between two marks).
-        let found = ends(e, c)
-            .and_then(|(s, d)| Some((drawn(e, s, &src_name)?, drawn(e, d, &dst_name)?)))
+        let found = e
+            .model
+            .joined(e.tree.nodes[c].point)
+            .and_then(|(s, d)| {
+                Some((
+                    joinable.drawn(e, s, &src_name)?,
+                    joinable.drawn(e, d, &dst_name)?,
+                ))
+            })
             .or_else(|| {
                 (!src_name.is_empty() && !dst_name.is_empty()).then(|| {
-                    let by = |name: &str| {
-                        e.tree
-                            .nodes
-                            .iter()
-                            .enumerate()
-                            .position(|(i, n)| n.name == name && e.kind(i) != Some(A::Conn))
-                    };
+                    let by = |name: &str| joinable.named(e, name).first().copied();
                     Some((by(&src_name)?, by(&dst_name)?))
                 })?
             });
@@ -528,13 +530,10 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
             if s != d || src_name != dst_name || src_name.is_empty() {
                 return (s, d);
             }
-            let marks: Vec<usize> = (0..e.tree.nodes.len())
-                .filter(|i| e.tree.nodes[*i].name == src_name && e.kind(*i) != Some(A::Conn))
-                .collect();
-            let before = marks.iter().rev().find(|i| **i < c).copied();
-            let after = marks.iter().find(|i| **i > c).copied();
-            match (before, after) {
-                (Some(b), Some(a)) => (b, a),
+            let marks = joinable.named(e, &src_name);
+            let (before, after) = marks.split_at(marks.partition_point(|i| *i < c));
+            match (before.last(), after.first()) {
+                (Some(b), Some(a)) => (*b, *a),
                 _ => (s, d),
             }
         });

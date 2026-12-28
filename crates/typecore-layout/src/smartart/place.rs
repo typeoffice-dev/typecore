@@ -7,8 +7,11 @@ use typecore_model::schema::{
     dgm::AlgorithmType as A, dgm::ConstraintType as C, dgm::ParameterId as P,
 };
 
-use super::engine::{EPS, Engine};
+use super::engine::{EPS, Engine, NAME_BYTES};
 use super::model::Kind;
+
+/// The pairs of boxes compared that cost as much as touching one node.
+const PAIRS: usize = 8;
 
 /// A parameter of `n`'s algorithm, or `default` (the value PowerPoint takes for a parameter
 /// the definition leaves out).
@@ -18,19 +21,16 @@ pub(crate) fn param<'e>(
     id: P,
     default: &'e str,
 ) -> &'e str {
-    e.tree.nodes[n]
-        .alg
-        .as_ref()
-        .and_then(|a| a.param(id))
-        .unwrap_or(default)
+    let written = e.tree.nodes[n].alg.as_ref().and_then(|a| a.param(id));
+    e.weigh(written.map_or(0, |v| v.len() / NAME_BYTES));
+    written.unwrap_or(default)
 }
 
 pub(crate) fn number(e: &Engine<'_, '_, '_, '_>, n: usize, id: P, default: f64) -> f64 {
-    e.tree.nodes[n]
-        .alg
-        .as_ref()
-        .and_then(|a| a.number(id))
-        .unwrap_or(default)
+    let alg = e.tree.nodes[n].alg.as_ref();
+    let written = alg.and_then(|a| a.param(id.clone()));
+    e.weigh(written.map_or(0, |v| v.len() / NAME_BYTES));
+    alg.and_then(|a| a.number(id)).unwrap_or(default)
 }
 
 /// Places the children of `n` in its box `w` by `h`; false when the algorithm cannot.
@@ -367,6 +367,9 @@ fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let (fw, fh) = first.map(|c| (e.st[c].w, e.st[c].h)).unwrap_or((0.0, 0.0));
     let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (i, c) in children.iter().enumerate() {
+        if e.given_up() {
+            return true;
+        }
         let (cw, ch) = (e.st[*c].w, e.st[*c].h);
         let cross = if horizontal {
             if ch_align == "b" { fh - ch } else { 0.0 }
@@ -384,6 +387,7 @@ fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
         if i > 0 {
             // The shift that keeps every facing pair of boxes `sibSp` apart.
             let mut need = f64::MIN;
+            e.weigh(boxes.len().saturating_mul(placed.len()) / PAIRS);
             for b in &boxes {
                 let (b0, b1, bc0, bc1) = if horizontal {
                     (b.0, b.2, b.1 + cross, b.3 + cross)
@@ -466,6 +470,10 @@ fn assistant_group(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
 fn first_point(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<usize> {
     let node = &e.tree.nodes[n];
     for c in &node.children {
+        e.weigh(1);
+        if e.given_up() {
+            return None;
+        }
         let p = e.tree.nodes[*c].point;
         if matches!(e.model.kind(p), Kind::Node | Kind::Asst) {
             return Some(p);

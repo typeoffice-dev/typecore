@@ -16,7 +16,7 @@ use typecore_model::schema::{
 };
 
 use super::Rect;
-use super::engine::{EMU_PER_PT, EPS, Engine, from_number, rule_target};
+use super::engine::{EMU_PER_PT, EPS, Engine, TEXT_BYTES_PER_WORK, from_number, rule_target};
 use super::place::{number, param};
 use super::tree::Constr;
 use crate::Frame;
@@ -31,6 +31,10 @@ const DEFAULT_MARGIN: f64 = 0.56;
 /// a font-size constraint or rule outside them is taken at the nearer end.
 const MIN_PT: f64 = 1.0;
 const MAX_PT: f64 = 4000.0;
+/// How far a size held at most at another node's follows the sizes that one is held at in turn:
+/// past it the sizes are taken as if nothing held them. A definition holds a text at the size of
+/// the text over it, one step.
+const MAX_CAPS: usize = 64;
 
 /// `pt` within the sizes a run may state; a value that is no number takes `default`.
 fn run_size(pt: f64, default: f64) -> f64 {
@@ -162,8 +166,9 @@ pub(crate) fn adjusts(
         .unwrap_or_default();
     let mut by_index: BTreeMap<usize, f64> = BTreeMap::new();
     if let Some(def) = &e.tree.nodes[n].shape {
+        e.scan(def.adj.len());
         for (idx, val) in &def.adj {
-            if *idx >= 1 {
+            if (1..=names.len() as i64).contains(idx) {
                 by_index.insert(*idx as usize - 1, (val * 100_000.0).round());
             }
         }
@@ -210,13 +215,15 @@ pub(crate) fn text_frame(preset_name: &str, frame: Frame, adjust: &BTreeMap<Stri
 }
 
 /// What one node's text needs before its size is chosen.
-struct Node {
+struct Node<'m> {
     id: usize,
     /// The font constraint the fit moves: `primFontSz`, or `secFontSz` when the primary
     /// size refers to it.
     var: C,
-    /// The points and levels it shows, each point's paragraphs.
-    lines: Vec<(usize, String, Option<u32>)>,
+    /// The paragraphs of the points it shows, each with its point's level, and the bytes of
+    /// their text.
+    lines: Vec<(usize, &'m str, Option<u32>)>,
+    bytes: usize,
     preset: String,
     group: Option<(usize, usize)>,
     start: f64,
@@ -232,8 +239,9 @@ struct Node {
 /// `text-bullet1`): it is set at the secondary size, written one level deeper per level
 /// past that point, with a bullet's margin per written level, and its node's text hangs
 /// from the top and aligns as `shpTxLTRAlignCh` says.
-fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragraph> {
+fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node<'_>, size_pt: f64) -> Vec<Paragraph> {
     let n = node.id;
+    e.weigh(node.lines.len() + node.bytes / TEXT_BYTES_PER_WORK);
     let v = e.values_with(n, &[(node.var.clone(), size_pt)]);
     let prim = v.get(&C::PrimFontSz).copied().unwrap_or(size_pt);
     let sec = v
@@ -274,7 +282,7 @@ fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Para
             Paragraph {
                 level: written,
                 size,
-                text: text.clone(),
+                text: (*text).to_string(),
                 margin: if deep {
                     (bullet_margin(f64::from(size) / 100.0) * written as f64).round() as i64
                 } else {
@@ -309,6 +317,7 @@ fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Para
 /// rule of its own, `secFontSz` when its primary size refers to it, otherwise `primFontSz`.
 fn font_var(e: &Engine<'_, '_, '_, '_>, n: usize) -> C {
     let node = &e.tree.nodes[n];
+    e.scan(node.rules.len() + node.constraints.len());
     let rules = |k: C| {
         node.rules
             .iter()
@@ -328,18 +337,20 @@ fn font_var(e: &Engine<'_, '_, '_, '_>, n: usize) -> C {
 
 /// What the text of the `tx` node `id` needs before its size is chosen; `merged` when
 /// its text is laid out on another node's shape.
-fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
+fn node_of<'m>(e: &Engine<'_, 'm, '_, '_>, id: usize, merged: bool) -> Node<'m> {
     let node = &e.tree.nodes[id];
+    let model = e.model;
     let mut lines = Vec::new();
     let mut fixed = None;
     for (p, level) in &node.shown {
-        for w in &e.model.points[*p].text {
+        for w in &model.points[*p].text {
             if fixed.is_none() && *level == 0 {
                 fixed = w.size.map(|s| f64::from(s) / 100.0);
             }
-            lines.push((*level, w.text.clone(), w.size));
+            lines.push((*level, w.text.as_str(), w.size));
         }
     }
+    e.weigh(node.shown.len() + lines.len());
     let var = font_var(e, id);
     let v = e.values(id);
     let start = run_size(v.get(&var).copied().unwrap_or(DEFAULT_PT), DEFAULT_PT);
@@ -360,6 +371,7 @@ fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
             e.st[id].groups.get(&var).copied()
         },
         var,
+        bytes: lines.iter().map(|(_, text, _)| text.len()).sum(),
         lines,
         preset,
         start,
@@ -391,8 +403,9 @@ pub(crate) fn upright_text(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
 
 /// Whether `n` has a rule letting its `k` grow without bound (`rule type="h" val="INF"`).
 pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
-    e.tree.nodes[n]
-        .rules
+    let rules = &e.tree.nodes[n].rules;
+    e.scan(rules.len());
+    rules
         .iter()
         .any(|r| r.unbounded && r.kind == *k && r.for_ == R::SelfValue)
 }
@@ -434,9 +447,10 @@ pub(crate) fn sizes_by_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
 /// Whether `n` has a rule of its own that moves its width or height toward a factor or a
 /// value (`rule type="h" fact="1.5"`, `rule type="w" fact="1"`).
 fn growing_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    let rules = &e.tree.nodes[n].rules;
+    e.scan(rules.len());
     !on_connector(e, n)
-        && e.tree.nodes[n]
-            .rules
+        && rules
             .iter()
             .any(|r| matches!(r.kind, C::H | C::W) && r.for_ == R::SelfValue && !r.unbounded)
 }
@@ -501,7 +515,7 @@ fn sequence(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) 
     e.sequenced(key, || run_sequence(e, &node, w, h))
 }
 
-fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64, f64) {
+fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node<'_>, w: f64, h: f64) -> (f64, f64) {
     let n = node.id;
     let Some(mut size) = node.fixed.is_none().then_some(node.start.floor()) else {
         return (w, h);
@@ -532,12 +546,15 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
         .iter()
         .filter(|r| r.for_ == R::SelfValue)
     {
+        if e.given_up() {
+            return (cw, ch);
+        }
         if r.kind == node.var {
             let Some(target) = rule_target(r, Some(size)) else {
                 continue;
             };
             let target = run_size(target, MIN_PT);
-            while size - 1.0 >= target - EPS {
+            while size - 1.0 >= target - EPS && !e.given_up() {
                 size -= 1.0;
                 if fits(size, cw, ch) {
                     fitted = true;
@@ -596,6 +613,9 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
         return (cw, ch);
     }
     for (kind, from, goal) in at_goal {
+        if e.given_up() {
+            return (cw, ch);
+        }
         let tall = kind == C::H;
         let probe = |held: f64| {
             if tall {
@@ -652,7 +672,7 @@ enum Grow {
 /// `growcap-890-320`). It stops where the node's own bound does, where no height can hold the
 /// text (a word wider than the column, a text the measurement could not set), and before the
 /// longest length a drawing states ([`MAX_LENGTH`]).
-fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
+fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node<'_>, w: f64, h: f64, size: f64) -> f64 {
     if h < 1.0 {
         return h;
     }
@@ -743,7 +763,7 @@ fn first_bullet(e: &Engine<'_, '_, '_, '_>, n: usize) -> usize {
     number(e, n, P::StBulletLvl, 2.0).max(1.0) as usize
 }
 
-fn has_bullets(node: &Node, first: usize) -> bool {
+fn has_bullets(node: &Node<'_>, first: usize) -> bool {
     node.lines.iter().any(|(level, _, _)| *level + 1 >= first)
 }
 
@@ -766,6 +786,7 @@ fn insets_from(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64, fitted: f64) 
     let v = e.values_with(n, &[(var.clone(), size_pt)]);
     let before = (fitted != size_pt).then(|| e.values_with(n, &[(var, fitted)]));
     let margins = [C::LMarg, C::TMarg, C::RMarg, C::BMarg];
+    e.scan(margins.len() * e.tree.nodes[n].constraints.len());
     let m = |k: C| {
         let refers = e.tree.nodes[n]
             .constraints
@@ -783,7 +804,7 @@ fn insets_from(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64, fitted: f64) 
 }
 
 /// The room of `node`'s text at `size_pt`.
-fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
+fn room(e: &Engine<'_, '_, '_, '_>, node: &Node<'_>, size_pt: f64) -> (f64, f64) {
     let s = &e.st[node.id];
     room_in(e, node, (s.w, s.h), s.unscaled, size_pt)
 }
@@ -792,7 +813,7 @@ fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
 /// it `unscaled`.
 fn room_in(
     e: &Engine<'_, '_, '_, '_>,
-    node: &Node,
+    node: &Node<'_>,
     size: (f64, f64),
     unscaled: (f64, f64),
     size_pt: f64,
@@ -840,35 +861,74 @@ fn room_in(
     (r.cx - l - rr, r.cy - t - b)
 }
 
+/// Where the choice of a text node's size stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Open,
+    /// Its group's size is being chosen.
+    Choosing,
+    Chosen,
+}
+
+/// The text nodes of a diagram while their sizes are chosen.
+struct Fitting<'n, 'm> {
+    nodes: &'n [Node<'m>],
+    /// Each one's place in `nodes`, by its place in the tree.
+    at: HashMap<usize, usize>,
+    /// The places in `nodes` of the nodes of each group, in order.
+    groups: HashMap<(usize, usize), Vec<usize>>,
+    state: Vec<Choice>,
+    /// The sizes chosen, by place in the tree, whole and before rounding.
+    sizes: HashMap<usize, f64>,
+    reals: HashMap<usize, f64>,
+}
+
+impl<'n, 'm> Fitting<'n, 'm> {
+    fn of(nodes: &'n [Node<'m>]) -> Self {
+        let mut groups: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        for (i, node) in nodes.iter().enumerate() {
+            if let Some(g) = node.group {
+                groups.entry(g).or_default().push(i);
+            }
+        }
+        Fitting {
+            nodes,
+            at: nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect(),
+            groups,
+            state: vec![Choice::Open; nodes.len()],
+            sizes: HashMap::new(),
+            reals: HashMap::new(),
+        }
+    }
+
+    /// The nodes of the group of node `i` from it on, or it alone without a group.
+    fn members(&self, i: usize) -> Vec<usize> {
+        match self.nodes[i].group.and_then(|g| self.groups.get(&g)) {
+            Some(all) => all[all.partition_point(|j| *j < i)..].to_vec(),
+            None => vec![i],
+        }
+    }
+}
+
 /// Chooses the text size of the group node `i` belongs to, after the groups of the nodes its
 /// size is capped by (`op="lte"` against their size: built-in `pieprocess`, a child text no
-/// larger than the size its parent text was fitted to). `state` is 0 for a group not met,
-/// 1 while it is being chosen and 2 once chosen.
-fn fit_group(
-    e: &Engine<'_, '_, '_, '_>,
-    nodes: &[Node],
-    i: usize,
-    sizes: &mut HashMap<usize, f64>,
-    reals: &mut HashMap<usize, f64>,
-    state: &mut [u8],
-) {
-    if state[i] != 0 {
+/// larger than the size its parent text was fitted to), `depth` such steps from the first and
+/// at most [`MAX_CAPS`].
+fn fit_group(e: &Engine<'_, '_, '_, '_>, f: &mut Fitting<'_, '_>, i: usize, depth: usize) {
+    if f.state[i] != Choice::Open {
         return;
     }
-    let members: Vec<usize> = match nodes[i].group {
-        Some(g) => (i..nodes.len())
-            .filter(|j| nodes[*j].group == Some(g))
-            .collect(),
-        None => vec![i],
-    };
+    let nodes = f.nodes;
+    let members = f.members(i);
+    e.weigh(members.len());
     for m in &members {
-        state[*m] = 1;
+        f.state[*m] = Choice::Choosing;
     }
-    if let Some(f) = nodes[i].fixed {
-        sizes.insert(nodes[i].id, f);
-        reals.insert(nodes[i].id, f);
+    if let Some(size) = nodes[i].fixed {
+        f.sizes.insert(nodes[i].id, size);
+        f.reals.insert(nodes[i].id, size);
         for m in &members {
-            state[*m] = 2;
+            f.state[*m] = Choice::Chosen;
         }
         return;
     }
@@ -878,11 +938,15 @@ fn fit_group(
         let Some((r, fact)) = e.st[nodes[*m].id].caps.get(&nodes[*m].var) else {
             continue;
         };
-        if let Some(j) = nodes.iter().position(|n| n.id == *r)
-            && state[j] != 1
+        if let Some(j) = f.at.get(r).copied()
+            && f.state[j] != Choice::Choosing
         {
-            fit_group(e, nodes, j, sizes, reals, state);
-            if let Some(size) = sizes.get(r) {
+            if depth < MAX_CAPS {
+                fit_group(e, f, j, depth + 1);
+            } else if f.state[j] == Choice::Open {
+                e.cut_short();
+            }
+            if let Some(size) = f.sizes.get(r) {
                 cap = cap.min(fact * size);
             }
         }
@@ -940,9 +1004,9 @@ fn fit_group(
     let size = if spent { floor } else { size };
     let size = size.max(floor.min(start));
     for m in members {
-        sizes.insert(nodes[m].id, size);
-        reals.insert(nodes[m].id, real);
-        state[m] = 2;
+        f.sizes.insert(nodes[m].id, size);
+        f.reals.insert(nodes[m].id, real);
+        f.state[m] = Choice::Chosen;
     }
 }
 
@@ -1031,14 +1095,16 @@ pub(crate) fn texts(e: &Engine<'_, '_, '_, '_>, merged: &BTreeSet<usize>) -> Has
         }
         nodes.push(node_of(e, id, merged.contains(&id)));
     }
-    let mut sizes: HashMap<usize, f64> = HashMap::new();
-    let mut reals: HashMap<usize, f64> = HashMap::new();
-    let mut state = vec![0u8; nodes.len()];
+    let mut fitting = Fitting::of(&nodes);
     for i in 0..nodes.len() {
-        fit_group(e, &nodes, i, &mut sizes, &mut reals, &mut state);
+        fit_group(e, &mut fitting, i, 0);
     }
+    let Fitting { sizes, reals, .. } = fitting;
     let mut out = HashMap::new();
     for node in &nodes {
+        if e.given_up() {
+            break;
+        }
         let size = sizes.get(&node.id).copied().unwrap_or(node.start);
         let anchor = |s: &str| match s {
             "t" => Anchor::T,

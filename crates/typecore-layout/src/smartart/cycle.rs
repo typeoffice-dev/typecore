@@ -18,6 +18,10 @@ use super::place::{number, param};
 /// The most ring members whose sizes are compared two by two; a larger ring is fitted
 /// by its largest member.
 const MAX_PAIRWISE: usize = 64;
+/// The most sizes the search for the nodes' size tries, each fitted along both sides, and the
+/// members or pairs of them gone over that cost as much as touching one node.
+const MAX_SIZES: usize = 60;
+const MEMBERS: usize = 4;
 /// Below this a span of sines or cosines is zero: two nodes stand on one vertical line.
 const FLAT: f64 = 1e-9;
 
@@ -291,7 +295,7 @@ fn shrink(
     }
     let (mut lo, mut hi) = (0.0, 1.0);
     let (mut range, mut kept) = (start, 0.0);
-    for _ in 0..60 {
+    for _ in 0..MAX_SIZES {
         let mid = (lo + hi) / 2.0;
         let d = mid * full;
         let r = radius(range, fit(d));
@@ -390,6 +394,15 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) 
         if sizes.iter().any(|z| *z != r.aspect) {
             r.sizes = sizes;
         }
+    }
+    let pairs = if r.sizes.is_empty() || members.len() > MAX_PAIRWISE {
+        members.len()
+    } else {
+        members.len() * members.len()
+    };
+    e.weigh(pairs * MAX_SIZES / MEMBERS);
+    if e.given_up() {
+        return;
     }
     let (d, rects) = ring(&r, w, h, full);
     let s = d / full;

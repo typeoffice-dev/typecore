@@ -45,6 +45,21 @@ const MAX_RULE_WORK: usize = 2_000_000;
 /// reference asks the nodes it refers through, so a crafted chain multiplies at every level,
 /// and the rules' budget above is not what ends it. Four times the rules' budget.
 const MAX_REF_WORK: usize = 4 * MAX_RULE_WORK;
+/// The cost past which nothing is laid out any more and the diagram is not drawn: the lists
+/// themselves multiply, each of many constraints reaching each of many nodes, before any rule
+/// steps. Twenty-five times the rules' budget. It counts the work and, beside it, what the
+/// layout goes over without touching a node ([`Engine::weigh`]).
+const MAX_WORK: usize = 25 * MAX_RULE_WORK;
+/// The most bytes the nodes' states take, by the values they hold: each of many constraint types
+/// set on each of many nodes, and a subtree laid out to be read put aside meanwhile.
+const MAX_HELD: usize = 128 << 20;
+/// What one value of a node's state takes, its share of the table's empty places included.
+const VALUE_BYTES: usize = 64;
+/// The bytes of a name compared with a node's, or gone over in a parameter, that count as one
+/// node touched.
+pub(crate) const NAME_BYTES: usize = 64;
+/// The entries of a list looked through for one of a kind that count as one node touched.
+const SCANNED: usize = 8;
 /// The tolerance every fit test compares with.
 pub(crate) const EPS: f64 = 1e-9;
 
@@ -141,7 +156,15 @@ pub(crate) const MAX_MEASURED_TEXT: usize = 200_000;
 const MAX_TIED_HEIGHTS: usize = 256;
 
 /// Bytes of text one unit of the work budget pays for in a measurement.
-const TEXT_BYTES_PER_WORK: usize = 16;
+pub(crate) const TEXT_BYTES_PER_WORK: usize = 16;
+
+/// What setting one paragraph costs beside its text, in bytes of text.
+const PARAGRAPH_WORK: usize = 64;
+
+/// What comparing with `name`, or looking it up, costs in nodes touched.
+pub(crate) fn name_cost(name: &str) -> usize {
+    1 + name.len() / NAME_BYTES
+}
 
 /// A node's state as the driver lays it out.
 #[derive(Debug, Clone)]
@@ -199,6 +222,30 @@ pub(crate) struct Laid {
     /// The factors this node's own search scaled what its list wrote by: width, height and
     /// spacing.
     pub child_scale: (f64, f64, f64),
+    /// The most values it has been counted for against [`MAX_HELD`].
+    counted: usize,
+}
+
+impl Laid {
+    /// How many values the state holds.
+    fn values(&self) -> usize {
+        [
+            self.assigned.len(),
+            self.groups.len(),
+            self.lower.len(),
+            self.shaped.len(),
+            self.upper.len(),
+            self.floor.len(),
+            self.ruled.len(),
+            self.fixed.len(),
+            self.by.len(),
+            self.caps.len(),
+            self.refs.len(),
+            self.adj.len(),
+        ]
+        .into_iter()
+        .sum()
+    }
 }
 
 impl Default for Laid {
@@ -230,6 +277,7 @@ impl Default for Laid {
             caps: HashMap::new(),
             refs: HashMap::new(),
             child_scale: (1.0, 1.0, 1.0),
+            counted: 0,
         }
     }
 }
@@ -248,6 +296,11 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     measured: RefCell<HashMap<MeasureKey, TextNeed>>,
     /// Nodes touched so far, against [`MAX_RULE_WORK`].
     work: Cell<usize>,
+    /// The work and what was gone over beside it, against [`MAX_WORK`]. A count of its own,
+    /// since the work ends the rules' steps and with them says what sizes a diagram takes.
+    cost: Cell<usize>,
+    /// The bytes the nodes' states take, against [`MAX_HELD`].
+    held: Cell<usize>,
     /// Set when a rule stopped stepping because the work was spent.
     cut: Cell<bool>,
     /// How deep values read again by reference are being worked out.
@@ -283,6 +336,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             trials: Cell::new(0),
             measured: RefCell::new(HashMap::new()),
             work: Cell::new(0),
+            cost: Cell::new(0),
+            held: Cell::new(tree.nodes.len() * size_of::<Laid>()),
             cut: Cell::new(false),
             depth: Cell::new(0),
             sequenced: RefCell::new(HashMap::new()),
@@ -299,6 +354,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// would otherwise measure its text thousands of times.
     pub fn measure(&self, fit: &TextFit<'_>) -> Option<TextNeed> {
         let bytes: usize = fit.paragraphs.iter().map(|p| p.text.len()).sum();
+        // Asking goes over the text, whether its answer is kept or not.
+        self.weigh(1 + fit.paragraphs.len() + bytes / TEXT_BYTES_PER_WORK);
+        if self.given_up() {
+            return None;
+        }
         if bytes > MAX_MEASURED_TEXT {
             self.cut.set(true);
             return None;
@@ -319,26 +379,33 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             return None;
         }
         self.trials.set(n + 1);
-        // A long text costs more than a short one against the diagram's work.
+        // A long text costs more than a short one against the diagram's work, and setting it
+        // more than going over it.
         self.charge(bytes / TEXT_BYTES_PER_WORK);
+        self.weigh(bytes + fit.paragraphs.len() * PARAGRAPH_WORK);
         let need = (self.measure.borrow_mut())(fit);
         self.measured.borrow_mut().insert(key, need);
         Some(need)
     }
 
     /// The width and height `run` gives a text node for the box and start size `key` names (node,
-    /// width, height and size, as bits), kept for the next time the same is asked for.
+    /// width, height and size, as bits), kept for the next time the same is asked for; as many
+    /// are kept as the text is measured times.
     pub fn sequenced(&self, key: SequenceKey, run: impl FnOnce() -> Extent) -> Extent {
         if let Some(v) = self.sequenced.borrow().get(&key) {
             return *v;
         }
         let v = run();
-        self.sequenced.borrow_mut().insert(key, v);
+        let mut kept = self.sequenced.borrow_mut();
+        if kept.len() < MAX_FIT_TRIALS {
+            kept.insert(key, v);
+        }
         v
     }
 
     /// Whether `c` holds nothing but spaces, or nothing at all.
     pub fn holds_only_spaces(&self, c: usize) -> bool {
+        self.scan(self.tree.nodes[c].children.len());
         // A space that draws a shape is a node (built-in `hprocess7`: the triangle between two
         // items, an `sp` node in a column of spaces).
         self.tree.nodes[c].children.iter().all(|k| {
@@ -356,8 +423,48 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// Counts `nodes` touched against the diagram's work budget.
-    fn charge(&self, nodes: usize) {
+    pub fn charge(&self, nodes: usize) {
         self.work.set(self.work.get().saturating_add(nodes));
+        self.weigh(nodes);
+    }
+
+    /// Counts what costs as much as touching `nodes` nodes and touches none: values, names and
+    /// texts gone over. It ends the layout ([`Engine::given_up`]) and no rule before it.
+    pub fn weigh(&self, nodes: usize) {
+        self.cost.set(self.cost.get().saturating_add(nodes));
+    }
+
+    /// Counts a list of `len` entries looked through for one of a kind.
+    pub fn scan(&self, len: usize) {
+        self.weigh(1 + len / SCANNED);
+    }
+
+    /// Counts a step of the layout that may take further ones under it; true when it must take
+    /// none: a step repeats the ones under it, so each asks before it begins.
+    fn ended(&self) -> bool {
+        self.weigh(1);
+        self.given_up()
+    }
+
+    /// Counts `bytes` more of the nodes' states.
+    fn hold(&self, bytes: usize) {
+        self.held.set(self.held.get().saturating_add(bytes));
+    }
+
+    /// Counts what the values of `n` take beyond the most it was counted for.
+    fn count_values(&mut self, n: usize) {
+        let s = &mut self.st[n];
+        let now = s.values();
+        if now > s.counted {
+            let more = now - s.counted;
+            s.counted = now;
+            self.hold(more * VALUE_BYTES);
+        }
+    }
+
+    /// Records that the diagram's rules were cut short.
+    pub fn cut_short(&self) {
+        self.cut.set(true);
     }
 
     /// Whether the diagram has spent [`MAX_RULE_WORK`]: its rules step no further. A rule
@@ -381,6 +488,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         spent
     }
 
+    /// Whether the diagram has spent [`MAX_WORK`] or holds more than [`MAX_HELD`]: what is laid
+    /// out from there on is empty, and the diagram has no layout.
+    pub fn given_up(&self) -> bool {
+        self.cost.get() > MAX_WORK || self.held.get() > MAX_HELD
+    }
+
     /// Whether a rule stopped stepping because the diagram's work was spent.
     pub fn cut(&self) -> bool {
         self.cut.get()
@@ -396,7 +509,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     fn matches(&self, n: usize, name: &Option<String>, t: &ElementType) -> bool {
         let node = &self.tree.nodes[n];
         let point = node.shown.first().map_or(node.point, |(p, _)| *p);
-        name.as_ref().is_none_or(|want| *want == node.name) && self.model.is(point, t)
+        self.model.is(point, t) && name.as_ref().is_none_or(|want| *want == node.name)
     }
 
     fn descendants(&self, n: usize, out: &mut Vec<usize>) {
@@ -409,10 +522,19 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// The nodes a constraint written on `owner` for `rel` reaches.
     fn targets(&self, owner: usize, rel: &R, name: &Option<String>, t: &ElementType) -> Vec<usize> {
         self.charge(1);
+        if self.given_up() {
+            return Vec::new();
+        }
+        let compared = name.as_deref().map_or(1, name_cost);
         match rel {
             R::SelfValue => vec![owner],
             R::Ch => {
-                self.charge(self.tree.nodes[owner].children.len());
+                self.charge(
+                    self.tree.nodes[owner]
+                        .children
+                        .len()
+                        .saturating_mul(compared),
+                );
                 self.tree.nodes[owner]
                     .children
                     .iter()
@@ -423,7 +545,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             R::Des => {
                 let mut all = Vec::new();
                 self.descendants(owner, &mut all);
-                self.charge(all.len());
+                self.charge(all.len().saturating_mul(compared));
                 all.retain(|c| self.matches(*c, name, t));
                 all
             }
@@ -454,12 +576,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // before the bound the node's own constraints put on its box (built-in `process3`: the
         // shape behind a heading is held to 1.5 times the height its list gave the heading,
         // not to 1.5 times the 0.4 of its width its box is held to).
+        let bounded = || {
+            let list = &self.tree.nodes[n].constraints;
+            self.scan(list.len());
+            list.iter()
+                .any(|c| c.kind == C::H && c.op == BoolOperator::Lte && c.for_ == R::SelfValue)
+        };
         if *k == C::H
             && self.listed_read.get()
-            && self.tree.nodes[n]
-                .constraints
-                .iter()
-                .any(|c| c.kind == C::H && c.op == BoolOperator::Lte && c.for_ == R::SelfValue)
+            && bounded()
             && let Some(x) = self.st[n].assigned.get(k)
         {
             return Some(self.st[n].ruled.get(k).copied().unwrap_or(*x) * self.st[n].scale.1);
@@ -525,6 +650,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             return None;
         }
         let list = &self.tree.nodes[owner].constraints;
+        let compared = c.ref_for_name.as_deref().map_or(1, name_cost);
+        self.charge(list.len().saturating_mul(compared));
+        if self.given_up() {
+            return None;
+        }
         let d = list.iter().rev().find(|d| {
             d.kind == c.ref_kind && d.for_ == c.ref_for && d.for_name == c.ref_for_name
         })?;
@@ -556,7 +686,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// [`Engine::values`] with `overrides` set before its own list is evaluated.
     pub fn values_with(&self, n: usize, overrides: &[(C, f64)]) -> HashMap<C, f64> {
         self.charge(1 + self.tree.nodes[n].constraints.len());
+        if self.given_up() {
+            return HashMap::new();
+        }
         let s = &self.st[n];
+        self.weigh(s.values());
         let parent = self.tree.nodes[n].parent;
         let mut v: HashMap<C, f64> = s
             .assigned
@@ -682,10 +816,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Evaluates the list of `owner`, laid out `w` by `h`, into its children and
     /// descendants.
     fn resolve(&mut self, owner: usize, w: f64, h: f64) {
+        if self.ended() {
+            return;
+        }
         let mut own = self.values(owner);
         own.insert(C::W, w);
         own.insert(C::H, h);
-        let list = self.tree.nodes[owner].constraints.clone();
+        let tree = self.tree;
+        let list = &tree.nodes[owner].constraints;
         // A constraint may read a value the list sets after it (measurement `hier-two-roots`:
         // a `sibSp` from the boxes' width, written before that width), so the list is
         // evaluated twice and the second reading stands.
@@ -700,6 +838,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             for (i, c) in list.iter().enumerate() {
                 if c.for_ == R::SelfValue || c.kind == C::None {
                     continue;
+                }
+                if self.given_up() {
+                    return;
                 }
                 if c.unbounded && matches!(c.kind, C::W | C::H) {
                     for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
@@ -724,6 +865,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     if c.op == BoolOperator::Equ {
                         for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                             self.st[t].groups.insert(c.kind.clone(), (owner, i));
+                            self.count_values(t);
                         }
                     }
                     continue;
@@ -755,6 +897,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 })
                 .flatten();
                 for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                    self.scan(self.st[t].shaped.len());
                     let s = &mut self.st[t];
                     if ref_source == Some(t) {
                         let shaped = (c.kind.clone(), c.ref_kind.clone(), c.fact.unwrap_or(1.0));
@@ -795,16 +938,20 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         }
                         _ => {}
                     }
+                    self.count_values(t);
                 }
             }
         }
-        let rules = self.tree.nodes[owner].rules.clone();
-        for r in &rules {
+        for r in &tree.nodes[owner].rules {
+            if self.given_up() {
+                return;
+            }
             for t in self.targets(owner, &r.for_, &r.for_name, &r.pt_type) {
                 let current = self.values(t).get(&r.kind).copied();
                 if let Some(target) = rule_target(r, current) {
                     let f = self.st[t].floor.entry(r.kind.clone()).or_insert(target);
                     *f = f.min(target);
+                    self.count_values(t);
                 }
             }
         }
@@ -927,6 +1074,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         for o in chain.into_iter().rev() {
             self.charge(1 + self.tree.nodes[o].constraints.len());
             for c in &self.tree.nodes[o].constraints {
+                if self.given_up() {
+                    return out;
+                }
                 if c.kind != C::H
                     || c.for_ == R::SelfValue
                     || c.op != BoolOperator::None
@@ -1028,6 +1178,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // reach lowers the other side instead (built-in `circularpicturecallout`: a width of at
         // least twice the height, in a frame less than twice as wide as tall, takes the height
         // down to half the width).
+        self.scan(self.st[c].shaped.len());
         for (kind, read, fact) in &self.st[c].shaped {
             if *fact <= 0.0 {
                 continue;
@@ -1076,7 +1227,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     pub fn scale_under(&mut self, n: usize, sx: f64, sy: f64, space: f64) {
         self.st[n].space_scale = space;
         self.st[n].child_scale = (sx, sy, space);
-        for c in self.tree.nodes[n].children.clone() {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
+            if self.ended() {
+                return;
+            }
             self.st[c].scale = (sx, sy);
             self.st[c].space_scale = space;
             if self.auto_sized(c) {
@@ -1117,15 +1272,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// Lays out `n` in a box `w` by `h` (the root at the frame), and everything under it.
     pub fn lay_out(&mut self, n: usize, w: f64, h: f64) {
+        self.charge(1);
+        if self.given_up() {
+            return;
+        }
         self.st[n].w = w;
         self.st[n].h = h;
         if self.auto_sized(n) {
-            self.resolve(n, w, h);
-            let children = self.tree.nodes[n].children.clone();
-            for c in &children {
-                let (cw, ch) = self.size_of(*c, w, h);
-                self.st[*c].unscaled = (cw, ch);
-            }
+            self.resize(n, w, h);
             self.arrange(n, w, h);
         } else {
             self.lay_fixed(n, w, h);
@@ -1153,17 +1307,16 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Resolves the list of a node whose box is `w` by `h`, sizes its children and fits them
     /// in its box, centred in it when its aspect box is smaller.
     fn lay_fixed(&mut self, n: usize, w: f64, h: f64) {
-        let (bw, bh) = self.aspect_box(n, w, h);
-        self.resolve(n, bw, bh);
-        let children = self.tree.nodes[n].children.clone();
-        for c in &children {
-            let (cw, ch) = self.size_of(*c, bw, bh);
-            self.st[*c].unscaled = (cw, ch);
+        if self.ended() {
+            return;
         }
+        let (bw, bh) = self.aspect_box(n, w, h);
+        self.resize(n, bw, bh);
         self.fit(n, bw, bh);
         let (dx, dy) = ((w - bw) / 2.0, (h - bh) / 2.0);
         if dx != 0.0 || dy != 0.0 {
-            for c in &children {
+            let tree = self.tree;
+            for c in &tree.nodes[n].children {
                 self.st[*c].x += dx;
                 self.st[*c].y += dy;
             }
@@ -1173,7 +1326,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Lays out the children of `n` that size themselves from their constraints, now that
     /// the children's boxes are final.
     fn finish(&mut self, n: usize) {
-        let children = self.tree.nodes[n].children.clone();
+        if self.ended() {
+            return;
+        }
         // Text nodes tied on their height stand as tall as the tallest of them, so the lists
         // that size them are all evaluated before any is laid out.
         let tied = !self.equalising.get() && !self.spent() && self.holds_equal_heights(n);
@@ -1182,7 +1337,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             self.tallest.borrow_mut().clear();
             self.equalising.set(true);
         }
-        self.finish_children(children);
+        self.finish_children(n);
         if tied {
             self.equalising.set(false);
         }
@@ -1190,7 +1345,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// Evaluates the list of every node under `n` that has one and a box of its own.
     fn resolve_below(&mut self, n: usize) {
-        for c in self.tree.nodes[n].children.clone() {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
+            if self.ended() {
+                return;
+            }
             if self.auto_sized(c) || self.tree.nodes[c].children.is_empty() {
                 continue;
             }
@@ -1202,8 +1361,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         }
     }
 
-    fn finish_children(&mut self, children: Vec<usize>) {
-        for c in children {
+    fn finish_children(&mut self, n: usize) {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
+            if self.ended() {
+                return;
+            }
             if self.auto_sized(c) {
                 self.finish(c);
             } else {
@@ -1215,8 +1378,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// Places the children of `n` once, sizing each first; true when the algorithm placed
-    /// them all. A child that sizes itself is laid out first, bottom up.
+    /// them all, and once the layout has ended. A child that sizes itself is laid out first,
+    /// bottom up.
     pub fn arrange(&mut self, n: usize, w: f64, h: f64) -> bool {
+        if self.ended() {
+            return true;
+        }
         self.size_children(n, w, h);
         // Text nodes `op="equ"` ties on their height stand as tall as the tallest, which is
         // known once every one of them has been sized: the children are sized again with that
@@ -1262,9 +1429,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Sizes the children of `n` before they are placed. A child that sizes itself is laid
     /// out first, bottom up.
     fn size_children(&mut self, n: usize, w: f64, h: f64) {
-        let children = self.tree.nodes[n].children.clone();
+        let tree = self.tree;
+        let children = &tree.nodes[n].children;
         self.charge(1 + children.len());
-        for c in &children {
+        for c in children {
+            if self.ended() {
+                return;
+            }
             if self.auto_sized(*c) {
                 self.resolve(*c, 0.0, 0.0);
                 self.arrange(*c, 0.0, 0.0);
@@ -1296,12 +1467,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 }
                 if holds && (grows || open_w || open_h || union_w || union_h) {
                     self.settle_open(*c, cw, ch);
-                    self.resolve(*c, cw, ch);
-                    let grand = self.tree.nodes[*c].children.clone();
-                    for g in &grand {
-                        let (gw, gh) = self.size_of(*g, cw, ch);
-                        self.st[*g].unscaled = (gw, gh);
-                    }
+                    self.resize(*c, cw, ch);
                     self.arrange(*c, cw, ch);
                     if let Some((x0, y0, x1, y1)) = self.extent(*c) {
                         if open_h {
@@ -1329,7 +1495,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// reading that size finds the content's (`hierarchy4`: a text box at least as wide as
     /// the row of boxes beside it).
     fn settle_open(&mut self, c: usize, w: f64, h: f64) {
-        for g in self.tree.nodes[c].children.clone() {
+        let tree = self.tree;
+        for &g in &tree.nodes[c].children {
+            if self.ended() {
+                return;
+            }
             let ow = super::tx::unbounded(self, g, &C::W);
             let oh = super::tx::unbounded(self, g, &C::H);
             if (!ow && !oh) || self.tree.nodes[g].children.is_empty() || self.auto_sized(g) {
@@ -1337,11 +1507,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             }
             let (gw, gh) = self.size_of(g, w, h);
             self.settle_open(g, gw, gh);
-            self.resolve(g, gw, gh);
-            for k in self.tree.nodes[g].children.clone() {
-                let (kw, kh) = self.size_of(k, gw, gh);
-                self.st[k].unscaled = (kw, kh);
-            }
+            self.resize(g, gw, gh);
             self.arrange(g, gw, gh);
             if let Some((x0, y0, x1, y1)) = self.extent(g) {
                 if ow {
@@ -1393,8 +1559,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let Some((x0, y0, x1, y1)) = self.extent(n) else {
             return (0.0, 0.0);
         };
-        let children = self.tree.nodes[n].children.clone();
-        for c in children {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
             self.st[c].x -= x0;
             self.st[c].y -= y0;
         }
@@ -1443,6 +1609,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Places the children of `n` in its box `w` by `h`: whole when they fit, otherwise
     /// after its rules and then the shared search have shrunk them.
     fn fit(&mut self, n: usize, w: f64, h: f64) {
+        if self.ended() {
+            return;
+        }
         match self.kind(n) {
             Some(A::Cycle) => {
                 super::cycle::lay_out(self, n, w, h);
@@ -1565,8 +1734,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// `readings-fitx`, `over-nested`: a text inside a composite of the flow leaves the flow
     /// 1023/1024 as tall as one directly in it).
     fn text_passes_under(&mut self, n: usize) -> usize {
+        let tree = self.tree;
         let mut passes = 0;
-        for c in self.tree.nodes[n].children.clone() {
+        for &c in &tree.nodes[n].children {
+            if self.ended() {
+                return passes;
+            }
             let asked = match self.kind(c) {
                 Some(A::Tx) => self.text_passes(c),
                 Some(A::Composite) if !self.auto_sized(c) => {
@@ -1574,6 +1747,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     // is put back, so the flow's own layout goes on as it stood.
                     let mut under = vec![c];
                     self.descendants(c, &mut under);
+                    let values: usize = under.iter().map(|d| self.st[*d].values()).sum();
+                    let aside = under.len() * size_of::<Laid>() + values * VALUE_BYTES;
+                    self.weigh(aside / VALUE_BYTES + self.tallest.borrow().len());
+                    self.hold(aside);
+                    if self.given_up() {
+                        return passes;
+                    }
                     let saved: Vec<Laid> = under.iter().map(|d| self.st[*d].clone()).collect();
                     let tallest = self.tallest.borrow().clone();
                     let (w, h) = (self.st[c].w, self.st[c].h);
@@ -1589,9 +1769,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         .map(|g| self.text_passes(g))
                         .max()
                         .unwrap_or(0);
-                    for (d, laid) in under.into_iter().zip(saved) {
+                    for (d, mut laid) in under.into_iter().zip(saved) {
+                        laid.counted = self.st[d].counted;
                         self.st[d] = laid;
                     }
+                    self.held.set(self.held.get().saturating_sub(aside));
                     *self.tallest.borrow_mut() = tallest;
                     asked
                 }
@@ -1637,9 +1819,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Moves each rule of `n` toward its target while the children overflow;
     /// true once they fit.
     fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
-        let rules = self.tree.nodes[n].rules.clone();
-        for r in &rules {
-            if self.spent() {
+        let tree = self.tree;
+        for r in &tree.nodes[n].rules {
+            if self.spent() || self.ended() {
                 return false;
             }
             let targets = self.targets(n, &r.for_, &r.for_name, &r.pt_type);
@@ -1692,7 +1874,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 // font is not what the children's boxes depend on. A grown height keeps its
                 // value over a few sizes (the search that sets it moves in steps), so a
                 // run of them is waited out.
-                while size >= bottom && !self.spent() {
+                while size >= bottom && !self.spent() && !self.given_up() {
                     for (t, _) in &starts {
                         self.st[*t].fixed.insert(r.kind.clone(), size);
                     }
@@ -1761,15 +1943,17 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// Whether `n` has a rule that lowers a font size.
     fn has_font_rule(&self, n: usize) -> bool {
-        self.tree.nodes[n]
-            .rules
-            .iter()
-            .any(|r| unit(&r.kind) == Unit::Font)
+        let rules = &self.tree.nodes[n].rules;
+        self.scan(rules.len());
+        rules.iter().any(|r| unit(&r.kind) == Unit::Font)
     }
 
     /// How many text nodes under `n` do not fit their boxes as the children stand laid out
     /// at the sizes now held.
     fn texts_over(&mut self, n: usize) -> usize {
+        if self.ended() {
+            return 0;
+        }
         self.finish(n);
         let mut all = Vec::new();
         self.descendants(n, &mut all);
@@ -1789,7 +1973,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         self.st[c].fixed.insert(C::ConnDist, dist);
         let (w, h) = (self.st[c].w, self.st[c].h);
         self.resolve(c, w, h);
-        for t in self.tree.nodes[c].children.clone() {
+        let tree = self.tree;
+        for &t in &tree.nodes[c].children {
+            if self.ended() {
+                return;
+            }
             if self.kind(t) != Some(A::Tx) {
                 continue;
             }
@@ -1807,7 +1995,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// a rule moved feeds the constraints that read it.
     fn resize(&mut self, n: usize, w: f64, h: f64) {
         self.resolve(n, w, h);
-        for c in self.tree.nodes[n].children.clone() {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
+            if self.ended() {
+                return;
+            }
             let (cw, ch) = self.size_of(c, w, h);
             self.st[c].unscaled = (cw, ch);
         }
@@ -1850,8 +2042,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             "b" => h - y1,
             _ => (h - (y1 - y0)) / 2.0 - y0,
         };
-        let children = self.tree.nodes[n].children.clone();
-        for c in children {
+        let tree = self.tree;
+        for &c in &tree.nodes[n].children {
             self.st[c].x += dx;
             self.st[c].y += dy;
         }
@@ -1962,6 +2154,9 @@ pub(crate) fn rule_target(r: &Constr, current: Option<f64>) -> Option<f64> {
         _ => Some(target),
     }
 }
+
+#[cfg(test)]
+mod bounds_tests;
 
 #[cfg(test)]
 mod tests {
