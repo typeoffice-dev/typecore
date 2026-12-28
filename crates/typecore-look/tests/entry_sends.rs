@@ -2,12 +2,21 @@
 //! that stood in it, and ⇧Return is a new line.
 #![cfg(not(target_arch = "wasm32"))]
 
-use egui::{Event, FontId, Id, ImeEvent, Key, Modifiers, Rect, pos2, vec2};
+use crate::common;
+
+use std::sync::Arc;
+
+use egui::{Event, FontId, Id, ImeEvent, Key, Modifiers, Rect, Role, WidgetInfo, pos2, vec2};
 use egui_kittest::Harness;
+use typecore_font::AppFonts;
+use typecore_l10n::Language;
+use typecore_look::Look;
 use typecore_look::widgets::TextEntry;
 
-#[derive(Default)]
 struct State {
+    look: Look,
+    app: Arc<AppFonts>,
+    ready: bool,
     value: String,
     /// What was sent, in order.
     sent: Vec<String>,
@@ -18,19 +27,32 @@ const ENTRY: &str = "message";
 /// An entry with the keyboard that holds `value`, its caret at the end.
 fn harness(value: &str) -> Harness<'static, State> {
     let state = State {
+        look: Look::new(),
+        app: common::app_fonts(),
+        ready: false,
         value: value.to_owned(),
-        ..State::default()
+        sent: Vec::new(),
     };
     let mut h = Harness::builder()
         .with_size(vec2(300.0, 120.0))
         .build_ui_state(
             |ui, s: &mut State| {
+                if !s.ready {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                    s.look.apply(ui.ctx());
+                    s.ready = true;
+                    return;
+                }
                 let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(240.0, 60.0));
                 let entered =
                     TextEntry::new(Id::unique(ENTRY), &s.value, FontId::proportional(12.0))
                         .multiline(3)
                         .sends()
                         .show(ui, rect);
+                // The owner of an entry names it.
+                let info = || WidgetInfo::labeled(Role::MultilineTextInput, true, ENTRY);
+                entered.response.widget_info(info);
                 s.value = entered.value;
                 if entered.returned {
                     s.sent.push(s.value.clone());
