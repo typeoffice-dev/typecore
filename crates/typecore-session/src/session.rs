@@ -1200,7 +1200,9 @@ impl Session {
     /// folder and the history as they were; the reason is returned. A kept change is written
     /// and recorded, and `Ok(None)` returned. The builds are the fast path's: the changes'
     /// modules, and those importing them, once forward and, when refused, once back. An open
-    /// draft is kept first, a step of its own that a refusal leaves ([`Session::draft`]).
+    /// draft of a file the changes write is kept first, a step of its own that a refusal leaves
+    /// ([`Session::draft`]), and so is one made over changes supposed ([`Session::suppose`]),
+    /// which this step takes in; a draft of another file stays open.
     ///
     /// # Errors
     ///
@@ -1233,7 +1235,9 @@ impl Session {
         if changes.is_empty() {
             return Ok(None);
         }
-        if changes.iter().any(|change| self.drafts_file(change.file())) {
+        // A draft of another file stays open beside the step. Changes supposed are taken into it,
+        // and a draft is made over those.
+        if self.supposes() || changes.iter().any(|change| self.drafts_file(change.file())) {
             self.settle_draft()?;
         }
         let entry = Entry {
@@ -1244,7 +1248,6 @@ impl Session {
             parts,
             mark: None,
         };
-        self.settle_draft()?;
         let back = entry.apply(&mut self.files)?;
         let touched = self.with_supposed(entry.files());
         self.mark(touched.clone());

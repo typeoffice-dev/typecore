@@ -145,12 +145,15 @@ impl Session {
     }
 
     /// Takes back the changes supposed: the files hold what they held before them, and the
-    /// document is built again. `Ok(false)` when none are.
+    /// document is built again. `Ok(false)` when none are, and a draft stays open then.
     ///
     /// # Errors
     ///
     /// [`SessionError`] when a draft open over them cannot be kept or a file cannot be put back.
     pub fn forget_supposed(&mut self) -> Result<bool, SessionError> {
+        if !self.supposes() {
+            return Ok(false);
+        }
         self.settle_draft()?;
         let forgotten = self.take_supposed_back()?;
         if forgotten {

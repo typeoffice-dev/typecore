@@ -10,8 +10,8 @@
 //! builds again. Any other change of the session keeps an open draft first, so the history
 //! never holds an edit made over a draft it does not know; writes the folder refused
 //! ([`Session::refuse_writes`]) take it back with them. An agent's edit
-//! ([`Session::agent_changes`]) keeps only a draft of a file it writes: a value the person drags in
-//! another file stays theirs to let go of.
+//! ([`Session::agent_changes`]) keeps only a draft of a file it writes or one made over changes
+//! supposed: a value the person drags in another file stays theirs to let go of.
 //!
 //! One frame of a drag costs what one edit costs: its patches, one build of the parts they
 //! touch. Releasing costs the writes of the touched files and no build.
