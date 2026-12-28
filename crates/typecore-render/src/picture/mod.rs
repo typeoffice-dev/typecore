@@ -224,10 +224,6 @@ pub(crate) fn body(
     let (w, h) = (input.frame.w, input.frame.h);
     let mut items = match input.spec {
         FillSpec::Picture(pic) => picture_items(pic, input, list, notes)?,
-        FillSpec::Unsupported(what) => {
-            notes.push(what);
-            Vec::new()
-        }
         _ => Vec::new(),
     };
     // The picture is cut to the outline `p:spPr` states, or to its frame

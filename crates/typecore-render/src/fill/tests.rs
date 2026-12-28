@@ -96,21 +96,6 @@ fn solid_with_alpha_keeps_its_alpha() {
 }
 
 #[test]
-fn an_unsupported_fill_paints_nothing_and_says_so() {
-    let mut notes = Notes::new();
-    let drawn = paint(
-        &FillSpec::Unsupported("x"),
-        &square(10.0),
-        Placement::default(),
-        &mut list(),
-        &mut notes,
-    )
-    .expect("no error");
-    assert_eq!(drawn, None);
-    assert_eq!(notes, ["x"]);
-}
-
-#[test]
 fn gradient_linear_is_laid_over_the_paths_box() {
     let mut g = red_to_blue();
     g.angle = 90.0;

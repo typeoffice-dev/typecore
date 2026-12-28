@@ -270,9 +270,8 @@ pub fn draw<'a>(
         )?
     };
     let face = items.len();
-    let fills = !undrawn
-        && (use_background && background.is_some()
-            || !matches!(fill, FillSpec::None | FillSpec::Unsupported(_)));
+    let fills =
+        !undrawn && (use_background && background.is_some() || !matches!(fill, FillSpec::None));
     let paints = fills || (!undrawn && outline.is_some());
     r.record_element(
         Record {
@@ -517,8 +516,8 @@ pub(crate) fn body(
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
     let (w, h) = (input.frame.w, input.frame.h);
-    let paints_fill = input.use_background && input.background.is_some()
-        || !matches!(input.fill, FillSpec::None | FillSpec::Unsupported(_));
+    let paints_fill =
+        input.use_background && input.background.is_some() || !matches!(input.fill, FillSpec::None);
     let solid_body = input.three_d.is_some_and(ThreeD::is_solid);
     let whole_line = input.outline.filter(|_| solid_body).map(three_d::whole);
     let outline = whole_line.as_ref().or(input.outline);

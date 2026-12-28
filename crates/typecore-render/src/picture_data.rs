@@ -7,6 +7,7 @@
 //! truecolour picture is replaced by the one colour PowerPoint draws it as
 //! ([`crate::pixels::averaged`]).
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use typecore_draw::{ImageData, ImageFormat, SvgOrigin};
@@ -14,7 +15,7 @@ use typecore_emf::{detect_metafile_kind, extract_raster, to_svg_within};
 use typecore_image::{tiff_header, webp_header};
 
 use crate::page_work::PageWork;
-use crate::svg_picture::{as_powerpoint_draws, svg_size};
+use crate::svg_picture::SvgFile;
 
 /// The resolution PowerPoint 16.113.4 lays a picture at when its file states
 /// none: a 64 px PNG with no `pHYs` tiled at 75 % by 50 % made tiles 32 by
@@ -98,15 +99,24 @@ impl PictureData {
         }
     }
 
-    /// An SVG document from `origin` as a picture, as PowerPoint draws it:
-    /// its gradients' focal radii dropped, at its intrinsic size in px (96
-    /// dots per inch). `None` for a document whose size cannot be read.
-    pub fn svg(bytes: &[u8], origin: SvgOrigin) -> Option<Self> {
-        let (width, height) = svg_size(bytes)?;
+    /// The SVG file `shared` from `origin` as a picture, as PowerPoint draws it ([`SvgFile`]), at
+    /// its intrinsic size in px (96 dots per inch). A file that is no markup is a picture that
+    /// cannot be shown ([`PictureData::unread`]); `None` for a document that is no SVG, of which
+    /// nothing is drawn.
+    pub fn svg(shared: &Arc<[u8]>, origin: SvgOrigin) -> Option<Self> {
+        let (source, (width, height)) = match SvgFile::read(shared) {
+            SvgFile::Document { source, size } => (source, size),
+            SvgFile::Unread => return Some(Self::unread(shared)),
+            SvgFile::Other => return None,
+        };
+        let bytes = match source {
+            Cow::Borrowed(_) => Arc::clone(shared),
+            Cow::Owned(rewritten) => Arc::from(rewritten),
+        };
         Some(Self {
             image: ImageData {
                 format: ImageFormat::Svg(origin),
-                bytes: Arc::from(as_powerpoint_draws(bytes).as_ref()),
+                bytes,
                 width,
                 height,
             },
@@ -127,7 +137,7 @@ impl PictureData {
         work.take(work.left() - left);
         if let Some(played) = svg
             .ok()
-            .and_then(|svg| Self::svg(&svg, SvgOrigin::Metafile))
+            .and_then(|svg| Self::svg(&Arc::from(svg), SvgOrigin::Metafile))
         {
             return Some(played);
         }

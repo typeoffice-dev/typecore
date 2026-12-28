@@ -79,7 +79,7 @@ impl RaisedTones {
             FillSpec::Solid(color) => *color = self.fill.of(*color),
             FillSpec::Gradient(gradient) => self.fill.gradient(gradient),
             FillSpec::Pattern(pattern) => self.fill.pattern(pattern),
-            FillSpec::None | FillSpec::Unsupported(_) | FillSpec::Picture(_) => {}
+            FillSpec::None | FillSpec::Picture(_) => {}
         }
         fill
     }

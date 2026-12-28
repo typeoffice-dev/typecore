@@ -93,10 +93,6 @@ impl RunFills<'_> {
                     FillSpec::Picture(picture) if b.has_area() => {
                         picture_over(&picture, b, list, notes)
                     }
-                    FillSpec::Unsupported(what) => {
-                        notes.push(what);
-                        Ok(None)
-                    }
                     _ => Ok(None),
                 }
             }

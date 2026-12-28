@@ -17,8 +17,6 @@ use crate::units::{degrees, emu_px, fraction};
 #[derive(Clone, Debug, PartialEq)]
 pub enum FillSpec {
     None,
-    /// A fill the renderer does not draw yet, naming what it is.
-    Unsupported(&'static str),
     Solid(ResolvedColor),
     Gradient(GradientSpec),
     Picture(Box<PictureSpec>),
@@ -176,7 +174,7 @@ pub struct PictureSpec {
     pub effects: Option<Box<BlipEffects>>,
 }
 
-/// Why a picture is not drawn: its file is a metafile that neither plays
+/// Why a picture fill paints nothing: its file is a metafile that neither plays
 /// nor wraps a bitmap, or a format whose header the renderer does not read.
 pub const UNREAD_PICTURE: &str =
     "a picture whose file is an unreadable metafile or an unknown format";
@@ -217,13 +215,15 @@ impl Paints<'_> {
     }
 
     /// A picture fill whose bytes the part's relationships reach; none
-    /// where they reach no file, which draws nothing, and unsupported for a
-    /// file the renderer cannot place (a metafile that neither plays nor
-    /// wraps a bitmap, a format whose header it does not read).
+    /// where they reach no file, which draws nothing.
     ///
-    /// The picture is the blip's SVG original (`asvg:svgBlip`) where it has
-    /// one whose size reads, which draws crisp at any scale, else its file:
-    /// a raster, or an EMF or WMF played to SVG ([`PictureData::metafile`]).
+    /// The picture is the blip's SVG original (`asvg:svgBlip`) where it has one, which draws
+    /// crisp at any scale: PowerPoint 16.114 draws nothing in its place, not the raster beside
+    /// it, where the original does not read ([`PictureData::svg`]). Else it is the blip's file: a
+    /// raster, or an EMF or WMF played to SVG ([`PictureData::metafile`]). A file no reader
+    /// recognises (a metafile that neither plays nor wraps a bitmap, a format whose header the
+    /// renderer does not read) is still the picture's: it is drawn as a box marked as a picture
+    /// that cannot be shown.
     /// A colour change that is the first colour stage of the blip's chain is
     /// keyed on the picture's own pixels here, where they decode.
     pub fn picture(&self, fill: &a::BlipFillProperties) -> Result<FillSpec, RenderError> {
@@ -233,20 +233,17 @@ impl Paints<'_> {
         if self.broken_link(blip).is_some() {
             return Ok(FillSpec::None);
         }
-        let svg = self.svg_original(blip).and_then(Result::ok);
-        let raster = self.blip_file(blip).and_then(Result::ok);
-        if svg.is_none() && raster.is_none() {
-            return Ok(FillSpec::None);
-        }
         let read = self.pictures;
-        let data = svg.as_ref().and_then(|bytes| read.svg(bytes)).or_else(|| {
-            let bytes = raster.as_ref()?;
-            read.raster(bytes).or_else(|| read.metafile(bytes))
-        });
-        // A file no reader recognises is still the picture's: it is drawn as a box marked as
-        // a picture that cannot be shown.
-        let Some(mut data) = data.or_else(|| raster.as_ref().map(PictureData::unread)) else {
-            return Ok(FillSpec::Unsupported(UNREAD_PICTURE));
+        let data = if let Some(svg) = self.svg_original(blip).and_then(Result::ok) {
+            read.svg(&svg)
+        } else if let Some(file) = self.blip_file(blip).and_then(Result::ok) {
+            let data = read.raster(&file).or_else(|| read.metafile(&file));
+            Some(data.unwrap_or_else(|| PictureData::unread(&file)))
+        } else {
+            None
+        };
+        let Some(mut data) = data else {
+            return Ok(FillSpec::None);
         };
         let (mut effects, alpha) = self.blip_effects(blip)?;
         if let Some(change) = effects.source_keyed_change()

@@ -67,10 +67,6 @@ pub fn paint(
     let bbox = tight_bounds(path);
     match fill {
         FillSpec::None => Ok(None),
-        FillSpec::Unsupported(what) => {
-            notes.push(what);
-            Ok(None)
-        }
         // A shape's picture fill whose file no reader recognises paints nothing; a picture
         // element draws it as a box (`crate::picture`).
         FillSpec::Picture(p) if p.data.image.format == ImageFormat::Unread => {

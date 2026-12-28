@@ -99,7 +99,6 @@ impl ElementStyle<'_> {
             FillSpec::Gradient(g) => g.stops.first().map(|s| s.color),
             FillSpec::Pattern(p) => Some(p.foreground),
             FillSpec::Picture(_) | FillSpec::None => None,
-            FillSpec::Unsupported(_) => return fill,
         };
         match (self.fill, base) {
             (Some(recolour), Some(base)) => FillSpec::Solid(recolour(base)),
