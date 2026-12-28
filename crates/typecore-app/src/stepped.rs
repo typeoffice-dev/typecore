@@ -293,7 +293,7 @@ pub trait SteppedCore: AppHooks {
     /// thread replaced.
     fn free_replaced(&mut self, ctx: &Context) {
         if let Some(session) = &mut self.app_mut().session {
-            free_replaced(session, ctx);
+            free_replaced(ctx, |parts| session.free_replaced(parts));
         }
     }
 

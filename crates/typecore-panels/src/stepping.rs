@@ -18,7 +18,6 @@ use std::time::Instant;
 
 use egui::Context;
 use typecore_registry::steps::step;
-use typecore_session::Session;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
@@ -57,17 +56,18 @@ pub fn share(window: Option<Duration>, idle: bool) -> Duration {
     })
 }
 
-/// Frees what the builds of `session`, which lives on the window's thread, replaced
-/// ([`Session::free_replaced`]): for a millisecond of a frame while the window gets input, for
-/// [`STEP_BUDGET`] otherwise. It asks for the next frame where more is left to free; what
-/// something still shows is looked at again in a frame that comes anyway.
-pub fn free_replaced(session: &mut Session, ctx: &Context) {
+/// Frees what the builds of a session that lives on the window's thread replaced, by the owner's
+/// `free`, which frees at most as many of its parts as it is given and answers how many it freed:
+/// for a millisecond of a frame while the window gets input, for [`STEP_BUDGET`] otherwise. It
+/// asks for the next frame where more is left to free; what something still shows is looked at
+/// again in a frame that comes anyway.
+pub fn free_replaced(ctx: &Context, mut free: impl FnMut(usize) -> usize) {
     let budget = match idle(ctx) {
         true => STEP_BUDGET,
         false => FREEING_BUDGET,
     };
     let until = Instant::now() + budget;
-    while session.free_replaced(FREED_AT_ONCE) > 0 {
+    while free(FREED_AT_ONCE) > 0 {
         if Instant::now() >= until {
             ctx.request_repaint();
             return;
