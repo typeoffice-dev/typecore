@@ -17,6 +17,9 @@
 //! the header offers to take them; a view of the product's own that ends takes them too, unless
 //! the setting is off or the document is an imported file.
 //!
+//! **A document gone** is read again when it is back where it was, as it was opened, whether
+//! changes wait to be asked for or not; a view of the product's own ends first.
+//!
 //! Bound: one thread for the document shown and one for a document being opened, which
 //! a later open replaces; one snapshot shown.
 
@@ -100,6 +103,13 @@ impl App {
     #[must_use]
     pub fn refresh_waiting(&self) -> bool {
         self.refresh.waiting
+    }
+
+    /// Whether the document shown, gone from where it was opened, is back there and waits to be
+    /// read again.
+    fn returned(&self) -> bool {
+        let gone = self.shown.as_ref().map(|shown| shown.source()) == Some(SourceState::Gone);
+        gone && self.refresh.waiting
     }
 
     /// Whether the header says a change from outside was just taken.
@@ -203,7 +213,10 @@ pub trait FollowingCore: AppHooks {
                     // An imported file that could not be imported again keeps the pages imported
                     // last and says nothing on a bar: the app's log tells why.
                     let unreadable = snapshot.reimport.is_some();
-                    if !gone {
+                    if gone {
+                        // What waited went with the document.
+                        self.app_mut().refresh.waiting = false;
+                    } else {
                         self.app_mut().gone_closed = false;
                     }
                     self.before_rebuild();
@@ -239,6 +252,11 @@ pub trait FollowingCore: AppHooks {
                 // A thread reports its opening once, to the pending open.
                 Event::Opened(_) => {}
             }
+        }
+        // The thread tells a return as a change it holds; it is the window that takes it (viewer.md
+        // 「폴더가 없어짐」, 「PPTX 파일이 없어짐」).
+        if self.app().returned() && !self.holds_outside_changes() {
+            self.app_mut().apply_refresh();
         }
         self.ask_integrity_again();
         if let Some(at) = self.app_mut().refresh.updated {
