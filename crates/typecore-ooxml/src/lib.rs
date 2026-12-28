@@ -61,13 +61,28 @@ pub fn uri_of(prefix: &str) -> Option<&'static str> {
         .map(|i| NAMESPACES[i].1)
 }
 
+/// What keeps a fragment from being read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadFailure {
+    /// It is no markup, or not what it is read as.
+    Malformed,
+    /// Its elements stand deeper inside one another than is read ([`MAX_DEPTH`],
+    /// [`MAX_NESTED`]).
+    TooDeep,
+    /// It declares more namespaces than are read, or repeats them more often.
+    TooLarge,
+}
+
 /// A failure to read a fragment.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadError(pub String);
+pub struct ReadError {
+    pub failure: ReadFailure,
+    pub message: String,
+}
 
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 

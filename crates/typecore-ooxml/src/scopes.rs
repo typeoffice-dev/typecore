@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use super::{ReadError, err};
+use super::{ReadError, ReadFailure, refused};
 
 /// The most elements a part may hold one inside another, those kept as written included:
 /// the depth past which XmlLite refuses a document unless it is told otherwise.
@@ -43,9 +43,10 @@ impl Scopes {
         self.open.push(self.declarations.len());
         self.declarations.extend(own);
         if self.declarations.len() > MAX_DECLARATIONS {
-            return Err(err(format!(
-                "more than {MAX_DECLARATIONS} namespace declarations in scope"
-            )));
+            return Err(refused(
+                ReadFailure::TooLarge,
+                format!("more than {MAX_DECLARATIONS} namespace declarations in scope"),
+            ));
         }
         Ok(())
     }
@@ -53,9 +54,10 @@ impl Scopes {
     /// Whether `more` elements may stand one inside another in the innermost open one.
     pub(super) fn holds(&self, more: usize) -> Result<(), ReadError> {
         match self.open.len() + more > MAX_DEPTH {
-            true => Err(err(format!(
-                "elements more than {MAX_DEPTH} deep inside one another"
-            ))),
+            true => Err(refused(
+                ReadFailure::TooDeep,
+                format!("elements more than {MAX_DEPTH} deep inside one another"),
+            )),
             false => Ok(()),
         }
     }
@@ -90,9 +92,10 @@ impl Scopes {
         let deep = self.types.len() > MAX_NESTED
             && self.types.iter().filter(|open| **open == ct).count() > MAX_NESTED;
         match deep {
-            true => Err(err(format!(
-                "more than {MAX_NESTED} {ct} inside one another"
-            ))),
+            true => Err(refused(
+                ReadFailure::TooDeep,
+                format!("more than {MAX_NESTED} {ct} inside one another"),
+            )),
             false => Ok(()),
         }
     }

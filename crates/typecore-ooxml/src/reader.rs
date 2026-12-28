@@ -10,8 +10,17 @@ use quick_xml::events::attributes::Attribute;
 use super::scopes::{Declaration, Scopes};
 use super::*;
 
+/// The error of a fragment that is malformed.
 pub(super) fn err(m: impl Into<String>) -> ReadError {
-    ReadError(m.into())
+    refused(ReadFailure::Malformed, m)
+}
+
+/// The error of a fragment not read for `failure`.
+pub(super) fn refused(failure: ReadFailure, m: impl Into<String>) -> ReadError {
+    ReadError {
+        failure,
+        message: m.into(),
+    }
 }
 
 /// The namespace the prefix `xml` is bound to without a declaration.
@@ -96,8 +105,8 @@ impl<'a> Cursor<'a> {
 ///
 /// What it reads is bounded, whatever the bytes hold: elements one inside another
 /// ([`MAX_DEPTH`], [`MAX_NESTED`]), declarations in scope ([`MAX_DECLARATIONS`]) and what is
-/// kept beyond the bytes themselves. Past a bound reading fails as it does for XML that is not
-/// well formed.
+/// kept beyond the bytes themselves. Past a bound reading fails, and the error tells which kind of
+/// bound it is ([`ReadFailure`]).
 pub struct Reader<'a> {
     input: &'a [u8],
     cursor: Cursor<'a>,
@@ -195,10 +204,13 @@ impl<'a> Reader<'a> {
     fn repeat(&mut self, bytes: usize) -> Result<(), ReadError> {
         self.repeated += bytes;
         match self.repeated > REPEATED * self.input.len() {
-            true => Err(err(format!(
-                "what is kept as written repeats more than {REPEATED} times its bytes in \
-                 namespace declarations"
-            ))),
+            true => Err(refused(
+                ReadFailure::TooLarge,
+                format!(
+                    "what is kept as written repeats more than {REPEATED} times its bytes in \
+                     namespace declarations"
+                ),
+            )),
             false => Ok(()),
         }
     }

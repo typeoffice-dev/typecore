@@ -7,8 +7,8 @@ use std::thread;
 
 use typecore_alloc_count::{Counting, bytes_alive, measuring, peak_bytes, reset_peak};
 use typecore_ooxml::{
-    MAX_DECLARATIONS, MAX_DEPTH, MAX_NESTED, ReadError, Unknown, read_fragment, read_understanding,
-    write_fragment,
+    MAX_DECLARATIONS, MAX_DEPTH, MAX_NESTED, ReadError, ReadFailure, Unknown, read_fragment,
+    read_understanding, write_fragment,
 };
 use typecore_ooxml_derive::Ooxml;
 
@@ -69,8 +69,13 @@ fn read(xml: &str) -> Result<Group, ReadError> {
 }
 
 /// What refuses `xml`, read on a stack it cannot run out of; `None` when it reads.
-fn refusal(xml: String) -> Option<String> {
-    on_stack(AMPLE, move || read(&xml).err().map(|e| e.0))
+fn refusal(xml: String) -> Option<ReadError> {
+    on_stack(AMPLE, move || read(&xml).err())
+}
+
+/// Whether `refused` is a refusal for `failure` whose message holds `words`.
+fn says(refused: Option<&ReadError>, failure: ReadFailure, words: &str) -> bool {
+    refused.is_some_and(|e| e.failure == failure && e.message.contains(words))
 }
 
 /// Reads, copies, compares, writes and drops `xml` on the smallest stack.
@@ -92,9 +97,7 @@ fn elements_of_one_type_nest_to_the_bound_and_no_further() {
     lives(nested(open, close, MAX_NESTED - 1, ""));
     let refused = refusal(nested(open, close, MAX_NESTED, ""));
     assert!(
-        refused
-            .as_deref()
-            .is_some_and(|e| e.contains("p:CT_GroupShape")),
+        says(refused.as_ref(), ReadFailure::TooDeep, "p:CT_GroupShape"),
         "{refused:?}"
     );
     assert!(refusal(nested(open, close, 5_000, "")).is_some());
@@ -107,7 +110,7 @@ fn elements_kept_as_written_count_toward_the_depth() {
     for levels in [MAX_DEPTH, 20_000] {
         let refused = refusal(nested(open, close, levels, ""));
         assert!(
-            refused.as_deref().is_some_and(|e| e.contains("deep")),
+            says(refused.as_ref(), ReadFailure::TooDeep, "deep"),
             "{levels}: {refused:?}"
         );
     }
@@ -164,9 +167,7 @@ fn declarations_in_scope_are_bounded() {
     assert_eq!(refusal(around(MAX_DECLARATIONS - 3)), None);
     let refused = refusal(around(MAX_DECLARATIONS - 2));
     assert!(
-        refused
-            .as_deref()
-            .is_some_and(|e| e.contains("declarations")),
+        says(refused.as_ref(), ReadFailure::TooLarge, "declarations"),
         "{refused:?}"
     );
     // Declarations out of scope are none of them.
@@ -190,7 +191,7 @@ fn what_is_kept_repeats_no_more_declarations_than_its_bytes_allow() {
     assert_eq!(refusal(kept(real, 5_000)), None);
     let refused = refusal(kept(&format!("urn:{}", "x".repeat(4_000)), 5_000));
     assert!(
-        refused.as_deref().is_some_and(|e| e.contains("repeats")),
+        says(refused.as_ref(), ReadFailure::TooLarge, "repeats"),
         "{refused:?}"
     );
 }
@@ -253,4 +254,23 @@ fn every_alternate_content_keeps_its_place_among_many() {
     let out = write_fragment(&group, "p:grpSp");
     let from = out.find('>').map(|at| &out[at + 1..]);
     assert_eq!(from, xml.find('>').map(|at| &xml[at + 1..]));
+}
+
+#[test]
+fn what_is_no_markup_is_malformed_whatever_it_holds() {
+    let declared = nested("<p:grpSp>", "</p:grpSp>", 1, "");
+    for (xml, words) in [
+        (declared.replace("</p:grpSp>", ""), "end of input"),
+        (
+            declared.replace("<p:grpSp>", "<q:grpSp>"),
+            "undeclared prefix",
+        ),
+        (String::new(), "no root"),
+    ] {
+        let refused = refusal(xml);
+        assert!(
+            says(refused.as_ref(), ReadFailure::Malformed, words),
+            "{refused:?}"
+        );
+    }
 }

@@ -171,18 +171,30 @@ pub struct Finding {
 const INKML: &str = "http://www.w3.org/2003/InkML";
 
 /// The qualified name of an XML document's root element, as the document spells its
-/// prefix resolved to the prefix the model writes.
-fn root_qname(xml: &[u8]) -> Option<(String, usize)> {
-    let mut r = Reader::new(xml);
-    let start = r.root().ok()?;
+/// prefix resolved to the prefix the model writes, and where the element begins; `None` for a
+/// root of a namespace the model does not name.
+fn root_qname(xml: &[u8]) -> Result<Option<(String, usize)>, ReadError> {
+    let start = Reader::new(xml).root()?;
     let prefix = typecore_ooxml::NAMESPACES
         .iter()
         .find(|(_, u)| **u == *start.uri)
-        .map(|(p, _)| *p)?;
-    let at = xml.iter().enumerate().position(|(i, c)| {
-        *c == b'<' && xml.get(i + 1).is_some_and(|n| *n != b'?' && *n != b'!')
-    })?;
-    Some((format!("{prefix}:{}", start.local), at))
+        .map(|(p, _)| *p);
+    let at = xml
+        .iter()
+        .enumerate()
+        .position(|(i, c)| *c == b'<' && xml.get(i + 1).is_some_and(|n| *n != b'?' && *n != b'!'));
+    Ok(prefix
+        .zip(at)
+        .map(|(prefix, at)| (format!("{prefix}:{}", start.local), at)))
+}
+
+/// What keeps the XML part `data`, which [`parse`] kept as its bytes, from being read into its
+/// schema struct; `None` for a part whose root the product does not type.
+pub fn unread<R: PartRoots>(data: &[u8]) -> Option<ReadError> {
+    match root_qname(data) {
+        Ok(root) => R::read(&root?.0, data)?.err(),
+        Err(e) => Some(e),
+    }
 }
 
 /// The package of the parts `raw` names in ZIP order: each XML part read into its schema
@@ -200,7 +212,7 @@ pub fn parse<R: PartRoots>(raw: Vec<(String, Vec<u8>)>) -> Package<R> {
             continue;
         }
         let data = if strict { to_transitional(&data) } else { data };
-        let typed = root_qname(&data).and_then(|(qname, at)| {
+        let typed = root_qname(&data).ok().flatten().and_then(|(qname, at)| {
             let prolog = String::from_utf8_lossy(&data[..at]).into_owned();
             R::read(&qname, &data).map(|r| (prolog, r))
         });
@@ -221,7 +233,7 @@ pub fn parse<R: PartRoots>(raw: Vec<(String, Vec<u8>)>) -> Package<R> {
                     content: Content::Typed { prolog, root },
                 });
             }
-            Some((_, Err(ReadError(e)))) => {
+            Some((_, Err(e))) => {
                 findings.push(Finding {
                     part: name.clone(),
                     message: format!("kept as bytes: {e}"),
