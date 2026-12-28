@@ -9,7 +9,7 @@ use std::borrow::Borrow;
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use typecore_doc::Files;
+use typecore_doc::{Built, Files};
 use typecore_doc::{Difference, FieldPath, Tier};
 use typecore_registry::{Applicability, Diagnostic, Fix, SourceEdit};
 
@@ -47,10 +47,106 @@ pub struct FixOutcome {
 }
 
 /// The single machine-applicable fix of a diagnostic, the only kind applied unasked.
-fn safe_fix(d: &Diagnostic) -> Option<&Fix> {
+#[must_use]
+pub fn safe_fix(d: &Diagnostic) -> Option<&Fix> {
     match d.fixes.as_slice() {
         [fix] if fix.applicability == Applicability::MachineApplicable => Some(fix),
         _ => None,
+    }
+}
+
+/// The judgement of one safe fix, begun on the document without it: what the fix may change
+/// there. A caller makes the document with the fix as it holds documents (every file built anew,
+/// or an edit of a session) and ends the judgement with what that built.
+#[derive(Debug, Clone)]
+pub struct Judgement {
+    result: FixResult,
+    /// The paths of the built document the fix's code declares.
+    declared: Vec<FieldPath>,
+}
+
+impl Judgement {
+    /// Begins the judgement of `fix`, the safe fix of `d`, on the document `before` was built of.
+    ///
+    /// # Errors
+    ///
+    /// The result of a fix that cannot be judged: of a document that does not build, of a code
+    /// that declares no paths, and of a diagnostic no element was written at.
+    pub fn begin(
+        product: &dyn ProductLang,
+        before: Option<&Built>,
+        d: &Diagnostic,
+        fix: &Fix,
+    ) -> Result<Self, Box<FixResult>> {
+        let mut offered = fix.clone();
+        offered.applicability = Applicability::MaybeIncorrect;
+        let begun = Judgement {
+            result: FixResult {
+                diagnostic: d.clone(),
+                fix: offered,
+                applied: false,
+                differences: Vec::new(),
+                brought_in: Vec::new(),
+                unjudged: None,
+            },
+            declared: Vec::new(),
+        };
+        let Some(before) = before else {
+            let why = "the document does not build, so no model to compare with";
+            return Err(Box::new(begun.unjudged(why)));
+        };
+        let Some(paths) = safe_paths(d.code, d.prop.as_deref()) else {
+            let why = "the code declares no model paths for a safe fix";
+            return Err(Box::new(begun.unjudged(why)));
+        };
+        // A code that declares no path changes nothing in the model, so there is no element whose
+        // fields could differ: the two models are compared as they are.
+        if paths.is_empty() {
+            return Ok(begun);
+        }
+        let written = d.source.as_ref();
+        let Some(element) = written.and_then(|s| product.element_field_path(before, s)) else {
+            let why = "no shape-tree element was written at the diagnostic";
+            return Err(Box::new(begun.unjudged(why)));
+        };
+        let declared = paths
+            .iter()
+            .map(|p| FieldPath::new(format!("{element}/{p}")))
+            .collect();
+        Ok(Judgement { declared, ..begun })
+    }
+
+    /// The result of a fix that cannot be judged, and `why`.
+    #[must_use]
+    pub fn unjudged(self, why: &str) -> FixResult {
+        FixResult {
+            unjudged: Some(why.to_string()),
+            ..self.result
+        }
+    }
+
+    /// Ends the judgement: `before` and `after` are the document without and with the fix, and
+    /// `known` and `found` what the check of each reported.
+    #[must_use]
+    pub fn end<A: Borrow<Diagnostic>, B: Borrow<Diagnostic>>(
+        mut self,
+        product: &dyn ProductLang,
+        before: &Built,
+        known: &[A],
+        after: Option<&Built>,
+        found: &[B],
+    ) -> FixResult {
+        self.result.brought_in = opened(known, found);
+        let Some(after) = after else {
+            return self.unjudged("the document with the fix does not build");
+        };
+        let mut result = self.result;
+        let compared = product.same_document(before, after, &Tier::Field(self.declared));
+        result.differences = compared.err().unwrap_or_default();
+        if result.differences.is_empty() && result.brought_in.is_empty() {
+            result.fix.applicability = Applicability::MachineApplicable;
+        }
+        result
     }
 }
 
@@ -64,65 +160,19 @@ fn judge(
     d: &Diagnostic,
     fix: &Fix,
 ) -> FixResult {
-    let mut offered = fix.clone();
-    offered.applicability = Applicability::MaybeIncorrect;
-    let mut result = FixResult {
-        diagnostic: d.clone(),
-        fix: offered,
-        applied: false,
-        differences: Vec::new(),
-        brought_in: Vec::new(),
-        unjudged: None,
-    };
-    let unjudged = |mut r: FixResult, why: &str| {
-        r.unjudged = Some(why.to_string());
-        r
-    };
-    let Some(before) = &base.built else {
-        return unjudged(
-            result,
-            "the document does not build, so no model to compare with",
-        );
-    };
-    let Some(paths) = safe_paths(d.code, d.prop.as_deref()) else {
-        return unjudged(result, "the code declares no model paths for a safe fix");
-    };
-    // A code that declares no path changes nothing in the model, so there is no element whose
-    // fields could differ: the two models are compared as they are.
-    let declared = if paths.is_empty() {
-        Vec::new()
-    } else {
-        let Some(element) = d
-            .source
-            .as_ref()
-            .and_then(|s| product.element_field_path(before, s))
-        else {
-            return unjudged(
-                result,
-                "no shape-tree element was written at the diagnostic",
-            );
-        };
-        paths
-            .iter()
-            .map(|p| FieldPath::new(format!("{element}/{p}")))
-            .collect()
+    let before = base.built.as_ref();
+    let (begun, before) = match (Judgement::begin(product, before, d, fix), before) {
+        (Ok(begun), Some(before)) => (begun, before),
+        (Ok(begun), None) => return begun.unjudged("the document does not build"),
+        (Err(result), _) => return *result,
     };
     let fixed = match edited(files, &fix.edits) {
         Ok((fixed, _)) => fixed,
-        Err(e) => return unjudged(result, &e.to_string()),
+        Err(e) => return begun.unjudged(&e.to_string()),
     };
     let after = run(&fixed);
-    result.brought_in = opened(&base.report.diagnostics, &after.report.diagnostics);
-    let Some(after_built) = &after.built else {
-        return unjudged(result, "the document with the fix does not build");
-    };
-    if let Err(differences) = product.same_document(before, after_built, &Tier::Field(declared)) {
-        result.differences = differences;
-    }
-    if result.differences.is_empty() && result.brought_in.is_empty() {
-        result.fix.applicability = Applicability::MachineApplicable;
-    }
-    result
+    let (known, found) = (&base.report.diagnostics, &after.report.diagnostics);
+    begun.end(product, before, known, after.built.as_ref(), found)
 }
 
 /// Judges every safe fix among `candidates`, diagnostics of the document `base` was built from

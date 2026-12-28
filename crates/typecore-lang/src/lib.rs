@@ -44,7 +44,7 @@ pub use fixes::{number, safe_paths};
 pub use list_source::ListSource;
 pub use product::{LangConfig, ProductLang, StructureValue};
 pub use rekey::{Rekeyed, rekey_edits};
-pub use safe::{FixOutcome, FixResult, apply_safe_fixes, fix_document};
+pub use safe::{FixOutcome, FixResult, Judgement, apply_safe_fixes, fix_document, safe_fix};
 pub use schemas::{answer_schemas, error_schema};
 pub use source::{
     Chip, ComputedReason, LiteralForm, ValueSource, VariantValue, component_props, value_source,
