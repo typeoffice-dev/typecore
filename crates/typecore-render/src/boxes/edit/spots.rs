@@ -228,9 +228,12 @@ pub(super) mod tests {
         let columns = |at, past| Some(TableSpot::Columns { at, past });
         assert_eq!(spot(95.0, 60.0), rows((0, 0), false));
         assert_eq!(spot(205.0, 60.0), rows((0, 1), true));
-        assert_eq!(spot(205.0, 80.0), rows((1, 0), true));
         assert_eq!(spot(170.0, 44.0), columns((0, 1), false));
-        assert_eq!(spot(170.0, 106.0), columns((1, 0), true));
+        // Beside a cell over both columns, the column the point is nearest to.
+        assert_eq!(spot(95.0, 80.0), rows((1, 0), false));
+        assert_eq!(spot(205.0, 80.0), rows((1, 1), true));
+        assert_eq!(spot(130.0, 106.0), columns((1, 0), true));
+        assert_eq!(spot(170.0, 106.0), columns((1, 1), true));
         // Farther off, at a corner outside both edges, and over the words: none.
         assert_eq!(spot(91.0, 60.0), None);
         assert_eq!(spot(209.0, 60.0), None);
