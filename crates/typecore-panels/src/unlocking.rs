@@ -22,7 +22,6 @@ use std::fmt;
 use egui::{Grid, Key as EguiKey, Ui, Widget, vec2};
 use typecore_l10n::{Args, Key, Language, Localizer, Message};
 use typecore_look::Look;
-use typecore_look::tokens::dialog::QUESTION_WIDTH;
 use typecore_look::widgets::{DialogButton, DialogKind, DialogSpec, Label, TextField, Tone};
 // The language a repair writes its text in, apart from the UI language of the same name.
 use typecore_model::language::Language as RepairLanguage;
@@ -42,10 +41,6 @@ const LABEL_WIDTH: f32 = 90.0;
 /// The gap after the label column and between the rows (mockup `.vw-dlgf`: gap 8 10).
 const COLUMN_GAP: f32 = 10.0;
 const ROW_GAP: f32 = 8.0;
-
-/// The width of the password field: the question's width less its margins, the label column and
-/// the gap after it.
-const FIELD_WIDTH: f32 = QUESTION_WIDTH - 32.0 - LABEL_WIDTH - COLUMN_GAP;
 
 /// The text of the questions that names what the product's documents are, each a key of the
 /// product's own screen text.
@@ -225,6 +220,8 @@ pub fn password_body(
     form: &mut PasswordForm,
 ) {
     ui.add(Label::new(l10n.text(texts.password_prompt)).wrap());
+    // The password field takes what the label column leaves of the body.
+    let field_width = ui.available_width() - LABEL_WIDTH - COLUMN_GAP;
     Grid::new("typecore-panels-password-fields")
         .num_columns(2)
         .min_col_width(LABEL_WIDTH)
@@ -240,7 +237,7 @@ pub fn password_body(
                 look,
                 &mut form.password,
                 l10n.text(PANELS_PASSWORD_FIELD),
-                FIELD_WIDTH,
+                field_width,
             )
             .dialog()
             .masked()
