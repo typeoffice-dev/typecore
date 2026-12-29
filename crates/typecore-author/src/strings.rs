@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use oxc::ast::AstKind;
+use oxc::ast::ast::Expression;
 use oxc::semantic::{AstNodes, NodeId};
 use oxc::span::{GetSpan, Span};
 
@@ -29,6 +30,9 @@ pub struct ModuleStrings {
     /// What it names other modules by: the source of an import (a type import among them), of a
     /// re-export (`export * from` among them), of an `import()` and of an import type.
     pub specifiers: Vec<StringAt>,
+    /// The `import()`s that name their module by no string, each by the range of the expression
+    /// that names it: which module it is shows only as this one runs.
+    pub computed: Vec<Range<usize>>,
     /// The strings it writes as values, in a declaration, an argument, an attribute, an object or
     /// an array: string literals, and template literals with no substitutions. Left out are the
     /// strings that are no value (an object's key and a lookup by one, a type, a directive, a
@@ -88,6 +92,16 @@ fn role(nodes: &AstNodes<'_>, node: NodeId, span: Span) -> Role {
     }
 }
 
+/// Whether `expression` is a string as written: a string literal, or a template literal with no
+/// substitutions.
+fn is_string(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::StringLiteral(_) => true,
+        Expression::TemplateLiteral(t) => t.expressions.is_empty(),
+        _ => false,
+    }
+}
+
 /// The strings the module `text` at `path` writes.
 ///
 /// # Errors
@@ -105,6 +119,11 @@ pub fn module_strings(path: &str, text: &str) -> Result<ModuleStrings, EditError
                         Some(cooked) => (t.span, cooked.as_str()),
                         None => continue,
                     }
+                }
+                AstKind::ImportExpression(e) if !is_string(&e.source) => {
+                    let named = e.source.span();
+                    out.computed.push(named.start as usize..named.end as usize);
+                    continue;
                 }
                 _ => continue,
             };
@@ -146,6 +165,7 @@ const looked = paths["img/key.png"];
 const tagged = String.raw`img/tagged.png`;
 const computed = `img/${looked}.png`;
 const late = import("./late");
+const later = [import(`./late`), import(`./${looked}`), import(looked)];
 
 export default function One() {
   return (
@@ -182,9 +202,12 @@ export default function One() {
                 "./marks",
                 "./logo",
                 "./kinds",
+                "./late",
                 "./late"
             ]
         );
+        let computed = strings.computed.iter().map(|at| &MODULE[at.clone()]);
+        assert_eq!(computed.collect::<Vec<_>>(), ["`./${looked}`", "looked"]);
         assert_eq!(
             of(&strings.values),
             [
