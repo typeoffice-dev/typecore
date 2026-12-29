@@ -110,8 +110,8 @@ impl Chart<'_, '_> {
         series: &ChartSeries<'_>,
         index: u32,
     ) -> Result<Option<FillSpec>, RenderError> {
-        let own = series.data_points.iter().find(|p| p.idx == index);
-        self.shaded(own.and_then(|p| p.look.fill).or(series.look.fill))
+        let own = series.data_point(index).and_then(|p| p.look.fill);
+        self.shaded(own.or(series.look.fill))
     }
 
     /// What point `index` of `series` is filled with: its gradient or its pattern

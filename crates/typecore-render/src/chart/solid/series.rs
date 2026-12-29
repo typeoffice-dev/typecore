@@ -58,6 +58,13 @@ pub(crate) fn line_or_area_chart(
                 ))
             })
             .collect();
+        // A row is a strip between each two points, and an area adds its two ends and its
+        // front. They are taken from the budget before the points are labelled.
+        let strips = at.iter().flatten().count().saturating_sub(1);
+        let more = if kind == Kind::Area { 3 } else { 0 };
+        if strips > 0 && !budget.take(strips + more) {
+            break;
+        }
         let depths = box3d.layout.along(s_idx);
         let series_labels = SeriesLabels::of(chart, s, frame);
         for (c, v) in s.values.iter().enumerate() {
@@ -77,12 +84,6 @@ pub(crate) fn line_or_area_chart(
         let points: Vec<(f64, f64, f64)> = at.iter().flatten().copied().collect();
         if points.len() < 2 {
             continue;
-        }
-        // A row is a strip between each two points, and an area adds its two ends and its
-        // front.
-        let pieces = points.len() - 1 + if kind == Kind::Area { 3 } else { 0 };
-        if !budget.take(pieces) {
-            break;
         }
         let (z0, z1) = depths;
         let row_depth = box3d.space.depth([0.0, 0.0, f64::midpoint(z0, z1)]);

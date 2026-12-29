@@ -3,8 +3,8 @@
 
 use typecore_color::Rgb;
 use typecore_model::chart::{
-    BarShape, ChartAxis, ChartBandFormat, ChartData, ChartGrouping, ChartPictureOptions, ChartType,
-    ChartView3d, PictureFormat, ShapeLook, TickMark,
+    BarShape, ChartAxis, ChartBandFormat, ChartData, ChartDataLabels, ChartGrouping,
+    ChartPictureOptions, ChartSeries, ChartType, ChartView3d, PictureFormat, ShapeLook, TickMark,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
@@ -527,6 +527,26 @@ fn a_column_chart_past_the_piece_budget_is_drawn_in_part() {
     assert!(faces <= super::faces::MAX_PIECES + 1_000, "{faces}");
     let notes = rig.notes(&c, 864.0, 444.0);
     assert!(notes.contains(&super::faces::PIECES_CUT), "{notes:?}");
+}
+
+/// A series the piece budget has no room for is left out with its labels.
+#[test]
+fn a_series_past_the_piece_budget_draws_no_labels() {
+    let labelled = |values: &[f64]| ChartSeries {
+        data_labels: Some(ChartDataLabels {
+            show_value: Some(true),
+            ..ChartDataLabels::default()
+        }),
+        ..series(values, "E04040")
+    };
+    let labels_after = |strips: usize| {
+        let long = series(&vec![1.0; strips + 1], "4472C4");
+        let mut c = chart_data(ChartType::Line, vec![long, labelled(&[7.25; 3])]);
+        c.three_d = true;
+        runs_of(&Rig::default().draw_text(&c, 864.0, 444.0), "7.25").len()
+    };
+    assert_eq!(labels_after(super::faces::MAX_PIECES - 2), 3);
+    assert_eq!(labels_after(super::faces::MAX_PIECES - 1), 0);
 }
 
 /// A surface whose every band states no fill draws no piece, yet its 2 x 399 x 399 triangles

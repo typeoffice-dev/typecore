@@ -40,15 +40,19 @@ pub(crate) fn bar_chart(
     let to_max = matches!(shape, BarShape::ConeToMax | BarShape::PyramidToMax);
     let foot = scale.scale.ratio(scale.baseline).clamp(0.0, 1.0) * along_values;
     // The top of each category's stack, where a stacked cone or pyramid points.
+    let stack_tops = scale.stack.as_ref().map(|layout| {
+        let mut tops: Vec<f64> = Vec::new();
+        for row in &layout.tops {
+            tops.resize(tops.len().max(row.len()), foot);
+            for (top, &v) in tops.iter_mut().zip(row) {
+                *top = top.max(scale.scale.ratio(v).clamp(0.0, 1.0) * along_values);
+            }
+        }
+        tops
+    });
     let stack_top = |c: usize| {
-        scale.stack.as_ref().map(|layout| {
-            layout
-                .tops
-                .iter()
-                .filter_map(|row| row.get(c))
-                .map(|&v| scale.scale.ratio(v).clamp(0.0, 1.0) * along_values)
-                .fold(foot, f64::max)
-        })
+        let tops = stack_tops.as_ref()?;
+        Some(tops.get(c).copied().unwrap_or(foot))
     };
     let mut faces = Vec::new();
     let mut labels = Vec::new();
