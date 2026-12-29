@@ -23,7 +23,7 @@ use egui::{Grid, Key as EguiKey, Ui, Widget, vec2};
 use typecore_l10n::{Args, Key, Language, Localizer, Message};
 use typecore_look::Look;
 use typecore_look::tokens::dialog::{COLUMN_GAP, LABEL_WIDTH, ROW_GAP};
-use typecore_look::widgets::{DialogButton, DialogKind, DialogSpec, Label, TextField, Tone};
+use typecore_look::widgets::{DialogButton, DialogKind, DialogSpec, Label, TextField};
 // The language a repair writes its text in, apart from the UI language of the same name.
 use typecore_model::language::Language as RepairLanguage;
 use typecore_package::{Question, RepairDate, Unlocking};
@@ -223,10 +223,10 @@ pub fn password_body(
         .min_row_height(0.0)
         .spacing(vec2(COLUMN_GAP, ROW_GAP))
         .show(ui, |ui| {
-            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FILE_NAME)).tone(Tone::Secondary));
+            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FILE_NAME)));
             ui.add(Label::written(form.name.as_str()));
             ui.end_row();
-            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FIELD)).tone(Tone::Secondary));
+            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FIELD)));
             let field = TextField::new(
                 look,
                 &mut form.password,
