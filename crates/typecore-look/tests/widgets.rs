@@ -27,6 +27,7 @@ use typecore_font::AppFonts;
 use typecore_l10n::{Args, Key, Language, Localizer, ScreenText};
 use typecore_look::about::LOGO_SVG;
 use typecore_look::form::{Form, InputKind};
+use typecore_look::tokens::backstage;
 use typecore_look::tokens::window::{TITLE_MENU_GAP, WINDOW_BUTTONS_WIDTH};
 use typecore_look::widgets::page::{info_page, info_page_with_side};
 use typecore_look::widgets::{
@@ -1519,6 +1520,36 @@ fn the_side_menu_answers_the_row_pressed_and_the_back_row() {
     h.get_by_label("돌아가기").click();
     h.run();
     assert_eq!(answers.take(), Some(SideMenuAnswer::Back));
+}
+
+/// The back row stands the menu's space under the menu's top (viewer.md 「치수」 설정 쪽 왼쪽
+/// 메뉴: 위아래 여백 10), and a row its gap under the row above it.
+#[test]
+fn the_side_menu_begins_its_padding_under_its_top() {
+    let top = Rc::new(Cell::new(0.0));
+    let seen = Rc::clone(&top);
+    let h = harness(320.0, 330.0, 1.0, move |ui, s| {
+        seen.set(ui.max_rect().top());
+        let (look, l10n) = (&s.look, &s.l10n);
+        let entries = vec![
+            SideMenuEntry::Row(1, Icon::Settings, copy(l10n, "w-section-general")),
+            SideMenuEntry::Row(2, Icon::ArrowExport, copy(l10n, "w-section-pdf")),
+        ];
+        let menu = SideMenu::new(look, copy(l10n, "w-back"), entries).chosen(1);
+        let _: Option<SideMenuAnswer<i32>> = menu.show(ui);
+    });
+    let row = |label: &str| h.get_by_role_and_label(Role::Tab, label).rect();
+    let (back, first, second) = (row("돌아가기"), row("일반"), row("PDF 내보내기"));
+    let above = back.top() - top.get();
+    assert!(
+        (above - backstage::MENU_PADDING).abs() < 0.01,
+        "{above} over the back row"
+    );
+    let between = second.top() - first.bottom();
+    assert!(
+        (between - backstage::ROW_GAP).abs() < 0.01,
+        "{between} between two rows"
+    );
 }
 
 /// The menu's rows, the back row with them, stand in a named tab list that covers them.

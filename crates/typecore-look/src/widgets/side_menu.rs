@@ -77,7 +77,7 @@ impl<'a, T: Copy + PartialEq> SideMenu<'a, T> {
     /// Draws the menu as wide as `ui`, and answers the row pressed.
     pub fn show(self, ui: &mut Ui) -> Option<SideMenuAnswer<T>> {
         ui.spacing_mut().item_spacing.y = ROW_GAP;
-        ui.add_space(MENU_PADDING - ROW_GAP);
+        ui.add_space(MENU_PADDING);
         let shown = ui.scope_builder(UiBuilder::new(), |ui| self.rows(ui));
         // The rows' scope is the tab list: it holds them and covers them.
         let label = self
