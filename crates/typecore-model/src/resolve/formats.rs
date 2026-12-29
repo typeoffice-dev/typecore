@@ -120,23 +120,39 @@ impl<'a> Theme<'a> {
     }
 
     /// The effect style a style reference's `idx` names in the format scheme.
-    pub fn effect_style(&self, r: &'a a::StyleMatrixReference) -> Option<Effects<'a>> {
+    fn effect_item(&self, r: &'a a::StyleMatrixReference) -> Option<&'a a::EffectStyleItem> {
         let idx = usize::try_from(r.idx?.checked_sub(1)?).ok()?;
-        let item = self
-            .formats?
-            .effect_style_lst
-            .as_deref()?
-            .effect_style
-            .get(idx)?;
-        Some(match item.choice.as_ref()? {
+        let styles = self.formats?.effect_style_lst.as_deref()?;
+        styles.effect_style.get(idx)
+    }
+
+    /// The effects of the effect style a style reference names.
+    pub fn effect_style(&self, r: &'a a::StyleMatrixReference) -> Option<Effects<'a>> {
+        Some(match self.effect_item(r)?.choice.as_ref()? {
             a::EffectStyleItemChoiceChoice::EffectLst(l) => Effects::List(l),
             a::EffectStyleItemChoiceChoice::EffectDag(d) => Effects::Container(d),
+        })
+    }
+
+    /// The 3-D scene of the effect style a style reference names.
+    pub fn scene_style(&self, r: &'a a::StyleMatrixReference) -> Option<&'a a::Scene3D> {
+        self.effect_item(r)?.scene3d.as_deref()
+    }
+
+    /// The 3-D format of the effect style a style reference names.
+    pub fn solid_style(
+        &self,
+        r: &'a a::StyleMatrixReference,
+    ) -> Option<Themed<'a, &'a a::Shape3D>> {
+        Some(Themed {
+            value: self.effect_item(r)?.sp3d.as_deref()?,
+            placeholder_color: r.choice.as_ref(),
         })
     }
 }
 
 /// A line, one property at a time.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppliedLine<'a> {
     pub width: Option<Applied<'a, i64>>,
     pub fill: Option<Applied<'a, Themed<'a, Fill<'a>>>>,
@@ -164,13 +180,17 @@ impl AppliedLine<'_> {
 }
 
 /// A shape's, a picture's or a connector's effective shape properties.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppliedShape<'a> {
     /// `a:prstGeom` or `a:custGeom`.
     pub geometry: Option<Applied<'a, &'a a::ShapePropertiesChoiceChoice>>,
     pub fill: Option<Applied<'a, Themed<'a, Fill<'a>>>>,
     pub line: AppliedLine<'a>,
     pub effects: Option<Applied<'a, Themed<'a, Effects<'a>>>>,
+    /// The 3-D scene the shape is seen in (`a:scene3d`).
+    pub scene: Option<Applied<'a, &'a a::Scene3D>>,
+    /// The shape's 3-D format (`a:sp3d`), which is drawn in a scene alone.
+    pub solid: Option<Applied<'a, Themed<'a, &'a a::Shape3D>>>,
 }
 
 /// The fill a node stating `a:grpFill` takes: the fill of the nearest group in `ancestors`

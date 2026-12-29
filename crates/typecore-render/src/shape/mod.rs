@@ -162,7 +162,7 @@ pub fn draw<'a>(
     let mut three_d = match &place.scene {
         Some(group) => Some(three_d::spec::read_in_scene(
             &paints,
-            view.properties,
+            &applied,
             &group.scene,
             group_placing(
                 place.to_page.then(
@@ -176,7 +176,7 @@ pub fn draw<'a>(
                 group,
             ),
         )?),
-        None => three_d::read(&paints, view.properties)?,
+        None => three_d::read(&paints, &applied)?,
     };
     let (fill, outline) = match (r.raised, three_d.as_mut()) {
         (Some(tones), Some(scene)) => {
@@ -249,7 +249,14 @@ pub fn draw<'a>(
     if undrawn && !bodiless {
         r.undrawn(key, UNDRAWN_GEOMETRY);
     }
-    let mut items = if undrawn {
+    let fills =
+        !undrawn && (use_background && background.is_some() || !matches!(fill, FillSpec::None));
+    let paints = fills || (!undrawn && outline.is_some());
+    // A 3D scene raises what a shape paints. PowerPoint 16.114 drew of a shape with neither a
+    // fill nor a line its words alone, casting the shape's shadow themselves, whatever bevel its
+    // theme's effect style states (`testing/powerpoint-probes/theme-overrides`, `depth`).
+    let raised = three_d.as_ref().filter(|_| paints);
+    let mut items = if undrawn || (three_d.is_some() && raised.is_none()) {
         Vec::new()
     } else {
         body(
@@ -264,16 +271,13 @@ pub fn draw<'a>(
                 to_page: Some(to_page),
                 stroke_scale: place.stroke_scale,
                 axis_aligned: placed.is_axis_aligned(),
-                three_d: three_d.as_ref(),
+                three_d: raised,
                 connector: false,
             },
             &mut notes,
         )?
     };
     let face = items.len();
-    let fills =
-        !undrawn && (use_background && background.is_some() || !matches!(fill, FillSpec::None));
-    let paints = fills || (!undrawn && outline.is_some());
     r.record_element(
         Record {
             key,
@@ -363,12 +367,12 @@ pub fn draw<'a>(
         let at = face_turn.map_or(at, |turn| turn.then(at));
         r.record_text(key, None, at, geometry, part.is_slide);
     }
-    let scene_shadow = match &three_d {
-        Some(t) if !undrawn => Some(SceneShadow {
+    let scene_shadow = match raised {
+        Some(t) => Some(SceneShadow {
             silhouette: silhouette(geometry, &frame)?,
             plane: t.shadow_plane(frame.w, frame.h),
         }),
-        _ => None,
+        None => None,
     };
     let outside = outline
         .as_ref()

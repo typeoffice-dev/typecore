@@ -1,12 +1,27 @@
 //! The 3D format read from the schema.
 
+use typecore_model::resolve::{Applied, AppliedShape, Source, Themed};
+
 use crate::test_support::{with_paints, xml};
 
 use super::*;
 
+fn own<'a, T>(value: T) -> Applied<'a, T> {
+    Applied::new(value, Source::Own)
+}
+
 fn read_xml(sp_pr: &str) -> Option<ThreeD> {
     let sp_pr: a::ShapeProperties = xml(&format!("<a:spPr>{sp_pr}</a:spPr>"));
-    with_paints(|paints| read(paints, Some(&sp_pr)).expect("a 3D format"))
+    let solid = sp_pr.sp3d.as_deref().map(|value| Themed {
+        value,
+        placeholder_color: None,
+    });
+    let applied = AppliedShape {
+        scene: sp_pr.scene3d.as_deref().map(own),
+        solid: solid.map(own),
+        ..AppliedShape::default()
+    };
+    with_paints(|paints| read(paints, &applied).expect("a 3D format"))
 }
 
 #[test]

@@ -13,7 +13,7 @@ mod theme;
 
 pub use applied::{Applied, DefaultRule, Origin, Source};
 pub use body::AppliedBody;
-pub use color::{ColorError, GradientStop, Palette, SchemaColor, color_ref};
+pub use color::{ColorError, GradientStop, Palette, SchemaColor, color_ref, srgb_color};
 pub use fonts::Typeface;
 pub use formats::{
     AppliedLine, AppliedShape, DrawingDefaults, Effects, Fill, LineJoin, Themed, group_effects,

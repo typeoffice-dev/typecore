@@ -34,7 +34,7 @@ pub(crate) fn read(
         return Ok(None);
     };
     let shape = match body.shape3d.as_ref().map(|s| s.value) {
-        Some(a::TextBodyPropertiesChoice2Choice::Sp3d(sp3d)) => shape_spec(paints, sp3d)?,
+        Some(a::TextBodyPropertiesChoice2Choice::Sp3d(sp3d)) => shape_spec(paints, sp3d, None)?,
         _ => ShapeSpec::default(),
     };
     // A body's `@z` moves nothing: PowerPoint drew a body lifted by half an

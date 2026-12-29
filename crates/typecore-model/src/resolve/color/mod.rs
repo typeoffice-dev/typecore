@@ -133,6 +133,14 @@ impl fmt::Display for ColorError {
 
 impl std::error::Error for ColorError {}
 
+/// `rgb` as an `a:srgbClr`, stated without a transform.
+pub fn srgb_color(rgb: Rgb) -> a::SRgbColor {
+    a::SRgbColor {
+        val: Some(rgb.to_hex_upper().trim_start_matches('#').to_owned()),
+        ..a::SRgbColor::default()
+    }
+}
+
 /// The colour PowerPoint 16.114 for Mac draws for a system colour stating no `lastClr`:
 /// Windows' default scheme for each token, but `highlight`
 /// (testing/powerpoint-probes/pictures-text, `sysclr`, slide 2). `None` for a token the

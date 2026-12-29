@@ -7,7 +7,7 @@
 //! six point `circle` bevel (SlideGlance 1's parser did the same).
 
 use typecore_color::ResolvedColor;
-use typecore_model::resolve::SchemaColor;
+use typecore_model::resolve::{AppliedShape, SchemaColor};
 use typecore_model::schema::a;
 
 use super::camera::Placing;
@@ -137,57 +137,58 @@ pub struct ThreeD {
     pub(crate) placing: Placing,
 }
 
-/// The 3D format of `sp_pr`; `None` without an `a:scene3d`, which draws
-/// the shape flat whatever its `a:sp3d` says (PowerPoint drew a bevel with
-/// no scene as the plain shape).
-pub fn read(
-    paints: &Paints<'_>,
-    sp_pr: Option<&a::ShapeProperties>,
-) -> Result<Option<ThreeD>, RenderError> {
-    let Some(sp_pr) = sp_pr else {
+/// The 3D format the properties of `shape` give; `None` without an
+/// `a:scene3d`, which draws the shape flat whatever its `a:sp3d` says
+/// (PowerPoint drew a bevel with no scene as the plain shape).
+pub fn read(paints: &Paints<'_>, shape: &AppliedShape<'_>) -> Result<Option<ThreeD>, RenderError> {
+    let Some(scene) = &shape.scene else {
         return Ok(None);
     };
-    let Some(scene) = sp_pr.scene3d.as_deref() else {
-        return Ok(None);
-    };
-    let shape = match sp_pr.sp3d.as_deref() {
-        Some(sp3d) => shape_spec(paints, sp3d)?,
-        None => ShapeSpec::default(),
-    };
+    let solid = solid_of(paints, shape)?;
     let placing = Placing {
-        lift: shape.lift,
+        lift: solid.lift,
         ..Placing::default()
     };
     Ok(Some(ThreeD {
-        scene: scene_spec(scene),
-        shape,
+        scene: scene_spec(scene.value),
+        shape: solid,
         placing,
     }))
 }
 
-/// The 3D format of `sp_pr` for a shape inside a group's 3D scene: the
-/// group's scene in place of any the shape states, and the shape's own
+/// The `a:sp3d` the properties of `shape` give, its theme's in the colour of
+/// the reference that names it.
+fn solid_of(paints: &Paints<'_>, shape: &AppliedShape<'_>) -> Result<ShapeSpec, RenderError> {
+    match shape.solid.as_ref().map(|solid| solid.value) {
+        Some(solid) => shape_spec(
+            paints,
+            solid.value,
+            solid.placeholder_color.map(SchemaColor::from),
+        ),
+        None => Ok(ShapeSpec::default()),
+    }
+}
+
+/// The 3D format the properties of `shape` give inside a group's 3D scene:
+/// the group's scene in place of any the shape states, and the shape's own
 /// `a:sp3d`, placed by `placing` (whose lift the shape's `@z` sets).
 /// PowerPoint 16.114 drew a group's children through the group's camera
 /// whatever scene a child stated, a child without `a:sp3d` as a face of no
 /// depth (`testing/powerpoint-probes/three-d-placement`, `group`).
 pub(crate) fn read_in_scene(
     paints: &Paints<'_>,
-    sp_pr: Option<&a::ShapeProperties>,
+    shape: &AppliedShape<'_>,
     scene: &SceneSpec,
     placing: Placing,
 ) -> Result<ThreeD, RenderError> {
-    let shape = match sp_pr.and_then(|s| s.sp3d.as_deref()) {
-        Some(sp3d) => shape_spec(paints, sp3d)?,
-        None => ShapeSpec::default(),
-    };
+    let solid = solid_of(paints, shape)?;
     let placing = Placing {
-        lift: shape.lift,
+        lift: solid.lift,
         ..placing
     };
     Ok(ThreeD {
         scene: scene.clone(),
-        shape,
+        shape: solid,
         placing,
     })
 }
@@ -250,26 +251,30 @@ pub(crate) fn bevel(b: &a::Bevel) -> BevelSpec {
     }
 }
 
-fn colour(paints: &Paints<'_>, c: Option<&a::Color>) -> Result<Option<ResolvedColor>, RenderError> {
-    match c.and_then(SchemaColor::of) {
-        Some(color) => Ok(Some(paints.palette.resolve(color)?)),
-        None => Ok(None),
-    }
-}
-
-pub(crate) fn shape_spec(paints: &Paints<'_>, sp3d: &a::Shape3D) -> Result<ShapeSpec, RenderError> {
+/// The values `sp3d` states, a `phClr` standing for `placeholder`.
+pub(crate) fn shape_spec(
+    paints: &Paints<'_>,
+    sp3d: &a::Shape3D,
+    placeholder: Option<SchemaColor<'_>>,
+) -> Result<ShapeSpec, RenderError> {
+    let colour = |stated: Option<&a::Color>| {
+        stated
+            .and_then(SchemaColor::of)
+            .map(|color| paints.palette.resolve_with(color, placeholder))
+            .transpose()
+    };
     Ok(ShapeSpec {
         bevel_top: sp3d.bevel_t.as_deref().map(bevel),
         bevel_bottom: sp3d.bevel_b.as_deref().map(bevel),
         extrusion: emu_px(sp3d.extrusion_h),
         lift: emu_px(sp3d.z),
         contour_width: emu_px(sp3d.contour_w),
-        contour_color: colour(paints, sp3d.contour_clr.as_deref())?,
+        contour_color: colour(sp3d.contour_clr.as_deref())?,
         material: match &sp3d.prst_material {
             Some(a::PresetMaterialType::Unknown(_)) | None => a::PresetMaterialType::WarmMatte,
             Some(known) => known.clone(),
         },
-        extrusion_color: colour(paints, sp3d.extrusion_clr.as_deref())?,
+        extrusion_color: colour(sp3d.extrusion_clr.as_deref())?,
     })
 }
 
