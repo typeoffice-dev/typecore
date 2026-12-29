@@ -1,5 +1,7 @@
 //! The element and choice traits, fragment reading and writing, and alternate content assembly.
 
+use std::iter::repeat_n;
+
 use super::*;
 
 /// A type that reads itself from an element and writes itself back as one.
@@ -354,51 +356,47 @@ fn reconcile(order: &[u16], counts: &[usize]) -> (Vec<usize>, Vec<usize>) {
         let sequence: Vec<usize> = counts
             .iter()
             .enumerate()
-            .flat_map(|(i, &n)| std::iter::repeat_n(i, n))
+            .flat_map(|(i, &n)| repeat_n(i, n))
             .collect();
         // Opaque children count the declared children written before them, in schema
         // order, so their places stay as they are.
         let moved = (0..=sequence.len()).collect();
         return (sequence, moved);
     }
-    let mut seen = vec![0usize; counts.len()];
+    // How many children of each field the record lacks, once its entries have taken theirs.
+    let mut lacking = counts.to_vec();
+    let kept: Vec<Option<usize>> = order
+        .iter()
+        .map(|&field| {
+            let field = usize::from(field);
+            let left = lacking.get_mut(field)?;
+            *left = left.checked_sub(1)?;
+            Some(field)
+        })
+        .collect();
+    let mut lacking = lacking.into_iter().enumerate().peekable();
     let mut sequence: Vec<usize> = Vec::new();
     // For each recorded entry, its place in `sequence` when kept.
-    let mut kept: Vec<Option<usize>> = Vec::with_capacity(order.len());
-    for &i in order {
-        let i = i as usize;
-        if i < counts.len() && seen[i] < counts[i] {
-            kept.push(Some(sequence.len()));
-            sequence.push(i);
-            seen[i] += 1;
-        } else {
-            kept.push(None);
-        }
-    }
-    for (i, &n) in counts.iter().enumerate() {
-        for _ in seen[i]..n {
-            let at = sequence
-                .iter()
-                .position(|&f| f > i)
-                .unwrap_or(sequence.len());
-            sequence.insert(at, i);
-            for k in kept.iter_mut().flatten() {
-                if *k >= at {
-                    *k += 1;
-                }
+    let mut places: Vec<Option<usize>> = Vec::with_capacity(order.len());
+    for field in kept {
+        places.push(field.map(|field| {
+            // The children the record lacks stand before the first one of a later field.
+            while let Some((earlier, count)) = lacking.next_if(|(i, _)| *i < field) {
+                sequence.extend(repeat_n(earlier, count));
             }
-        }
+            sequence.push(field);
+            sequence.len() - 1
+        }));
     }
-    let mut moved: Vec<usize> = Vec::with_capacity(order.len() + 1);
-    for b in 0..=order.len() {
-        let next = kept[b.min(order.len())..]
-            .iter()
-            .flatten()
-            .next()
-            .copied()
-            .unwrap_or(sequence.len());
-        moved.push(next);
-    }
+    sequence.extend(lacking.flat_map(|(field, count)| repeat_n(field, count)));
+    // Where an entry is dropped, the boundary before it is the one before the next one kept.
+    let mut next = sequence.len();
+    let mut moved = vec![next];
+    moved.extend(places.into_iter().rev().map(|place| {
+        next = place.unwrap_or(next);
+        next
+    }));
+    moved.reverse();
     (sequence, moved)
 }
 
@@ -449,3 +447,6 @@ fn close_alternate(w: &mut Writer, a: &Alternate) {
     }
     w.end("mc:AlternateContent");
 }
+
+#[cfg(test)]
+mod tests;
