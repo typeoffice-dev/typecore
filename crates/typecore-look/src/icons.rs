@@ -37,8 +37,9 @@ pub enum IconSize {
     S14,
     /// 15: the status bar (viewer.md 「치수」 창).
     S15,
-    /// 16: a message bar (viewer.md 「색」 메시지 막대) and a large button (mockup
-    /// `.vw-openrow .pbtn`).
+    /// 16: a message bar (viewer.md 「색」 메시지 막대), a large button (mockup
+    /// `.vw-openrow .pbtn`) and a checkbox's mark on a touch screen (viewer.md 「터치 치수」 터치
+    /// 확인란).
     S16,
     /// 18: the backstage menu's rows (mockup `.bs-menu svg`).
     S18,

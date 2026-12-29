@@ -9,7 +9,7 @@ use egui::{
 use typecore_l10n::ScreenText;
 
 use crate::fonts::bold;
-use crate::form::Form;
+use crate::form::{Form, Metrics};
 use crate::palette::colors;
 use crate::tokens::{about, text};
 use crate::widgets::Logo;
@@ -45,11 +45,19 @@ impl<'a> Crumb<'a> {
         let parent = font(ui, &self.parent, colors(ui).link);
         let current = font(ui, &self.current, colors(ui).ink_2);
         let arrow = f32::from(IconSize::S12.points());
-        let height = parent.size().y.max(arrow);
-        let width = parent.size().x + about::CRUMB_GAP * 2.0 + arrow + current.size().x;
+        // On a touch screen the parent's name is a target, and the arrow stands clear of it.
+        let metrics = Metrics::of(ui);
+        let gap = match metrics.touch {
+            true => about::CRUMB_TOUCH_GAP + about::CRUMB_GAP,
+            false => about::CRUMB_GAP,
+        };
+        let height = parent.size().y.max(arrow).max(metrics.min_target);
+        let width = parent.size().x + gap + arrow + about::CRUMB_GAP + current.size().x;
         // Only the parent's name takes a press; the path itself is not a control.
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        let parent_rect = Rect::from_min_size(rect.min, parent.size());
+        let parent_width = parent.size().x;
+        let parent_rect =
+            Rect::from_min_size(rect.min, vec2(parent_width.max(metrics.min_target), height));
         let parent_response = ui.interact(parent_rect, response.id.with("parent"), Sense::click());
         let mut x = rect.left();
         ui.painter().galley(
@@ -57,7 +65,7 @@ impl<'a> Crumb<'a> {
             parent,
             colors(ui).link,
         );
-        x += parent_rect.width() + about::CRUMB_GAP;
+        x += parent_width + gap;
         self.look.paint_icon(
             ui,
             Icon::ChevronRight,
@@ -114,12 +122,12 @@ impl AboutCard {
     /// Draws the card, the buttons under the facts drawn by `actions`.
     /// On a phone the logo stands above the text (viewer.md 「휴대폰 등급」 설정).
     pub fn show<R>(self, ui: &mut Ui, actions: impl FnOnce(&mut Ui) -> R) -> R {
-        let layout = match Form::get(ui.ctx()).phone {
-            true => Layout::top_down(Align::Min),
-            false => Layout::left_to_right(Align::Min),
+        let (layout, gap) = match Form::get(ui.ctx()).phone {
+            true => (Layout::top_down(Align::Min), about::PHONE_GAP),
+            false => (Layout::left_to_right(Align::Min), about::GAP),
         };
         ui.with_layout(layout, |ui| {
-            ui.spacing_mut().item_spacing = vec2(about::GAP, about::GAP);
+            ui.spacing_mut().item_spacing = vec2(gap, gap);
             ui.add(self.logo);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;

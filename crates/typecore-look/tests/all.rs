@@ -34,4 +34,5 @@ mod scroll_thumb;
 mod status_ends;
 mod themes;
 mod toolbar_size;
+mod touch_page;
 mod widgets;

@@ -2,10 +2,11 @@
 //! keyboard shortcuts take the whole window body and lay their content out in the widths of
 //! viewer.md 「정보 쪽」.
 
-use egui::{Frame, Rect, Ui, UiBuilder, pos2, vec2};
+use egui::{Frame, Margin, Rect, Ui, UiBuilder, pos2, vec2};
 
+use crate::form::Form;
 use crate::palette::colors;
-pub use crate::tokens::page::PAGE_MARGIN;
+pub use crate::tokens::page::{NARROW_PAGE_MARGIN, PAGE_MARGIN};
 use crate::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
 
 /// Where the columns of an information page stand in its area.
@@ -56,12 +57,20 @@ pub fn notice_width(area: f32) -> f32 {
     area.min(NOTICE_WIDTH)
 }
 
-/// Draws an information page over the whole of `ui`: white, with [`PAGE_MARGIN`] around a
-/// content column `add` draws into.
+/// The space around an information page's content in the form `ui` is drawn in.
+fn margin(ui: &Ui) -> Margin {
+    match Form::get(ui.ctx()).narrow() {
+        true => NARROW_PAGE_MARGIN,
+        false => PAGE_MARGIN,
+    }
+}
+
+/// Draws an information page over the whole of `ui`: white, with [`PAGE_MARGIN`] (in the narrow
+/// layout [`NARROW_PAGE_MARGIN`]) around a content column `add` draws into.
 pub fn info_page<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .fill(colors(ui).panel)
-        .inner_margin(PAGE_MARGIN)
+        .inner_margin(margin(ui))
         .show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             ui.set_min_size(area.size());
@@ -75,8 +84,8 @@ pub fn info_page<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-/// Draws an information page with a side column over the whole of `ui`: white, with
-/// [`PAGE_MARGIN`] around the content column `add` draws into and the summary or preview column
+/// Draws an information page with a side column over the whole of `ui`: white, with the margin
+/// of [`info_page`] around the content column `add` draws into and the summary or preview column
 /// `side` draws into, the two centred together ([`columns`]).
 pub fn info_page_with_side<R, S>(
     ui: &mut Ui,
@@ -85,7 +94,7 @@ pub fn info_page_with_side<R, S>(
 ) -> (R, S) {
     Frame::new()
         .fill(colors(ui).panel)
-        .inner_margin(PAGE_MARGIN)
+        .inner_margin(margin(ui))
         .show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             ui.set_min_size(area.size());

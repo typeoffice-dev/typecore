@@ -719,6 +719,9 @@ pub mod settings {
     pub const PADDING: f32 = 11.0;
     pub const COLUMN_GAP: f32 = 24.0;
     pub const DESCRIPTION_GAP: f32 = 2.0;
+    /// The space between a setting's words and the value under them in the narrow layout
+    /// (mockup `.vw-sr`, its row gap).
+    pub const STACKED_GAP: f32 = 6.0;
     /// A group's title size and the space below it, and the space below a group (mockup
     /// `.vw-sg h4`, `.vw-sg`).
     pub const GROUP_TITLE: f32 = 14.0;
@@ -784,6 +787,9 @@ pub mod about {
     /// The logo's side, the gap between it and the text, and the app name's size.
     pub const LOGO: f32 = 112.0;
     pub const GAP: f32 = 28.0;
+    /// The gap on a phone, where the text stands under the logo (mockup `.vk-win.vp-win
+    /// .vw-about`).
+    pub const PHONE_GAP: f32 = 12.0;
     pub const NAME: f32 = 26.0;
     /// The space above and below the app's name (mockup `.vw-about h2`: margin 6 0 4).
     pub const NAME_ABOVE: f32 = 6.0;
@@ -798,6 +804,9 @@ pub mod about {
     /// (mockup `.vw-crumb`).
     pub const CRUMB_GAP: f32 = 6.0;
     pub const CRUMB_BELOW: f32 = 10.0;
+    /// The space a touch screen adds after the parent's name, before the arrow (mockup
+    /// `.vk-win .vw-crumb .lnk`).
+    pub const CRUMB_TOUCH_GAP: f32 = 8.0;
 }
 
 /// The table of names, licenses and uses (mockup `.vw-lic`).
@@ -825,8 +834,18 @@ pub mod table {
 pub mod page {
     use egui::Margin;
 
+    use super::touch;
+
     /// The space between the window body's edge and the page's content.
     pub const PAGE_MARGIN: Margin = Margin::symmetric(40, 30);
+    /// The same in the narrow layout: a narrow window's margin at the sides (viewer.md
+    /// 「터치 치수」 가장자리 여백; mockup `.vk-c .bs-page`).
+    pub const NARROW_PAGE_MARGIN: Margin = Margin {
+        left: touch::MARGIN as i8,
+        right: touch::MARGIN as i8,
+        top: 12,
+        bottom: 24,
+    };
     /// The space under the title, between the open button and its hint, and above the
     /// recent list.
     pub const TITLE_GAP: f32 = 18.0;
@@ -965,6 +984,13 @@ pub mod touch {
     pub const SECTION_RADIUS: u8 = 8;
     /// The space a narrow window keeps at the information pages' sides and around a dialog.
     pub const MARGIN: f32 = 16.0;
+    /// A check box: its side and corners, and the space before its words (viewer.md 「터치
+    /// 치수」 터치 확인란; mockup `.vk-win .dlg .check`). In a setting's row it stands in the middle
+    /// of a column as wide as a target, and the words begin the row's column gap after that
+    /// column (mockup `.vk-win .vw-sr.vw-chk`).
+    pub const CHECK: f32 = 20.0;
+    pub const CHECK_RADIUS: u8 = 4;
+    pub const CHECK_GAP: f32 = 10.0;
     /// The space 「창에 맞춤」 keeps on every side of the page in the phone class.
     pub const PHONE_PAGE_MARGIN: f32 = 12.0;
     /// The notes pane's handle: its bar and the target around it (mockup `.vk-win .notes::before`).

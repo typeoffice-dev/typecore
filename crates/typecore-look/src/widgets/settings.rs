@@ -9,7 +9,7 @@ use egui::{
 use typecore_apphost::appearance::Appearance;
 use typecore_l10n::{Key, Localizer, ScreenText};
 
-use super::{Button, Checkbox, Dropdown, describe, name};
+use super::{Button, Checkbox, Dropdown, Swatches, describe, name};
 use crate::Look;
 use crate::fonts::bold;
 use crate::form::{Form, Metrics};
@@ -18,13 +18,14 @@ use crate::keys::{
 };
 use crate::palette::colors;
 use crate::tokens::settings::*;
-use crate::tokens::{LINE_WIDTH, PROSE_WIDTH, text};
+use crate::tokens::{LINE_WIDTH, PROSE_WIDTH, swatch, text};
 
 /// One setting: `name` and an optional `description` (wrapped at [`PROSE_WIDTH`]) on the left,
 /// the value the caller draws in a column on the right, a line above. The value column is
 /// [`SETTING_VALUE_WIDTH`] wide, or as wide as the widest value drawn in it, and the name
-/// column takes what is left (viewer.md 「위젯」: 위젯은 앱의 문구를 자르지 않는다). Screen
-/// readers read the row as a group named by its name and described by its description.
+/// column takes what is left (viewer.md 「위젯」: 위젯은 앱의 문구를 자르지 않는다). In the narrow
+/// layout the value stands under the words and has the whole row. Screen readers read the row as
+/// a group named by its name and described by its description.
 #[derive(Debug)]
 pub struct SettingRow {
     name: ScreenText,
@@ -48,8 +49,20 @@ impl SettingRow {
         self
     }
 
+    /// How wide a value that fills its place is drawn, for the `ui` [`SettingRow::show`] gives
+    /// it: the value column's width, or in the narrow layout the row's (viewer.md 「위젯」 설정
+    /// 행).
+    #[must_use]
+    pub fn value_width(ui: &Ui) -> f32 {
+        match Form::get(ui.ctx()).narrow() {
+            true => ui.available_width(),
+            false => SETTING_VALUE_WIDTH,
+        }
+    }
+
     /// Draws the row as one that toggles `checked`: a line above, then the checkbox with the
-    /// name as its label and the description under it (mockup `.vw-sr.vw-chk`).
+    /// name as its label and the description under it (mockup `.vw-sr.vw-chk`). On a touch screen
+    /// the whole row takes the press.
     pub fn checkbox(self, ui: &mut Ui, look: &Look, checked: &mut bool) -> Response {
         let width = ui.available_width();
         let top = ui.cursor().min;
@@ -58,23 +71,48 @@ impl SettingRow {
             top.y + 0.5,
             Stroke::new(LINE_WIDTH, colors(ui).line_soft),
         );
-        ui.add_space(PADDING);
         let mut checkbox = Checkbox::new(look, checked, self.name).text_size(text::LARGE);
         if let Some(description) = self.description {
             checkbox = checkbox.description(description);
         }
+        if Metrics::of(ui).touch {
+            ui.add_space(LINE_WIDTH);
+            return ui.add(checkbox.touch_row());
+        }
+        ui.add_space(PADDING);
         let response = ui.add(checkbox);
         ui.add_space(PADDING);
         response
     }
 
+    /// Draws the row with the colours `swatches` as its value, and answers the one pressed. In the
+    /// narrow layout the value is as high as the swatches, which a finger presses in the row's
+    /// height around them.
+    pub fn swatches(self, ui: &mut Ui, swatches: Swatches<'_>) -> Option<usize> {
+        let swatches = swatches.in_row();
+        if Form::get(ui.ctx()).narrow() {
+            let line = |ui: &mut Ui| {
+                ui.spacing_mut().interact_size.y = swatch::SIDE;
+                swatches.show(ui)
+            };
+            return self.show_stacked(ui, swatch::SIDE, line).1;
+        }
+        self.show(ui, |ui| swatches.show(ui)).1
+    }
+
     /// Draws the row as wide as `ui`, its value drawn by `value`; in the narrow layout the
     /// value stands under the name and the description (viewer.md 「너비 등급과 터치 배치」 설정
-    /// 쪽).
+    /// 쪽), its controls centred in a line as high as a target.
     pub fn show<R>(self, ui: &mut Ui, value: impl FnOnce(&mut Ui) -> R) -> (Response, R) {
+        let metrics = Metrics::of(ui);
         if Form::get(ui.ctx()).narrow() {
-            return self.show_stacked(ui, value);
+            return self.show_stacked(ui, metrics.min_target, value);
         }
+        // On a touch screen the line over the row stands outside its padding.
+        let line = match metrics.touch {
+            true => LINE_WIDTH,
+            false => 0.0,
+        };
         let width = ui.available_width();
         // The value column's width as the last frame measured it: 280 or the widest value.
         let measured = ui.make_persistent_id(("typecore-look setting row", self.name.as_str()));
@@ -104,7 +142,7 @@ impl SettingRow {
                 .map_or(0.0, |d| DESCRIPTION_GAP + d.size().y);
         let top = ui.cursor().min;
         let value_rect = Rect::from_min_size(
-            pos2(top.x + width - value_width, top.y + PADDING),
+            pos2(top.x + width - value_width, top.y + line + PADDING),
             vec2(value_width, text_height),
         );
         let mut child = ui.new_child(
@@ -119,7 +157,7 @@ impl SettingRow {
             ui.ctx()
                 .request_discard("a setting's value column took the width of its value");
         }
-        let height = text_height.max(child.min_rect().height()) + PADDING * 2.0;
+        let height = line + text_height.max(child.min_rect().height()) + PADDING * 2.0;
         let rect = Rect::from_min_size(top, vec2(width, height));
         let response = ui.allocate_rect(rect, Sense::hover());
         ui.painter().hline(
@@ -127,7 +165,7 @@ impl SettingRow {
             rect.top() + 0.5,
             Stroke::new(LINE_WIDTH, colors(ui).line_soft),
         );
-        let text_top = rect.center().y - text_height / 2.0;
+        let text_top = rect.center().y + (line - text_height) / 2.0;
         let title_height = title.size().y;
         ui.painter()
             .galley(pos2(rect.left(), text_top), title, colors(ui).ink);
@@ -147,8 +185,13 @@ impl SettingRow {
     }
 
     /// [`SettingRow::show`] in the narrow layout: the name and the description across the
-    /// row, the value under them.
-    fn show_stacked<R>(self, ui: &mut Ui, value: impl FnOnce(&mut Ui) -> R) -> (Response, R) {
+    /// row, the value under them in a line `high` points high.
+    fn show_stacked<R>(
+        self,
+        ui: &mut Ui,
+        high: f32,
+        value: impl FnOnce(&mut Ui) -> R,
+    ) -> (Response, R) {
         let width = ui.available_width();
         let title = ui.painter().layout(
             self.name.as_str().to_owned(),
@@ -169,13 +212,11 @@ impl SettingRow {
                 .as_ref()
                 .map_or(0.0, |d| DESCRIPTION_GAP + d.size().y);
         let top = ui.cursor().min;
-        let words_bottom = top.y + PADDING + text_height;
-        // The value's line is as high as a target, its controls centred in it as in the wide
-        // layout; a higher value grows downward, and a row without one ends under its words.
-        let line = Rect::from_min_size(
-            pos2(top.x, words_bottom + DESCRIPTION_GAP * 2.0),
-            vec2(width, Metrics::of(ui).min_target),
-        );
+        let text_top = top.y + LINE_WIDTH + PADDING;
+        let words_bottom = text_top + text_height;
+        // The value's controls are centred in its line as in the wide layout; a higher value
+        // grows downward, and a row without one ends under its words.
+        let line = Rect::from_min_size(pos2(top.x, words_bottom + STACKED_GAP), vec2(width, high));
         let mut child = ui.new_child(
             UiBuilder::new()
                 .max_rect(line)
@@ -195,7 +236,6 @@ impl SettingRow {
             Stroke::new(LINE_WIDTH, colors(ui).line_soft),
         );
         let title_height = title.size().y;
-        let text_top = top.y + PADDING;
         ui.painter()
             .galley(pos2(rect.left(), text_top), title, colors(ui).ink);
         if let Some(d) = description {
@@ -358,14 +398,8 @@ impl<'a> StartGroup<'a> {
             let [start_page, last_document] = self.choices;
             let options = vec![(false, start_page), (true, last_document)];
             let (_, picked) = SettingRow::new(name.clone()).show(ui, |ui| {
-                Dropdown::new(
-                    look,
-                    name,
-                    options,
-                    usize::from(self.last),
-                    SETTING_VALUE_WIDTH,
-                )
-                .show(ui)
+                let width = SettingRow::value_width(ui);
+                Dropdown::new(look, name, options, usize::from(self.last), width).show(ui)
             });
             if let Some(last) = picked {
                 asked = Some(StartPick::Startup { last });
