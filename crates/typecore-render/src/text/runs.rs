@@ -305,9 +305,7 @@ impl<'a> Painter<'_, 'a> {
         let alpha = match (&paint.fill, text_color(paint)) {
             (
                 Some(
-                    TextFill::Gradient { .. }
-                    | TextFill::Pattern { .. }
-                    | TextFill::Picture { .. },
+                    TextFill::Gradient { .. } | TextFill::Pattern { .. } | TextFill::Picture { .. },
                 ),
                 _,
             )

@@ -27,9 +27,7 @@ use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, PerMille, ResolvedColor, apply_color_transforms,
 };
 use typecore_model::chart::{ChartData, ChartSeries};
-use typecore_model::resolve::{
-    ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref,
-};
+use typecore_model::resolve::{ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref};
 use typecore_model::schema::a;
 
 use super::paint::Outline;

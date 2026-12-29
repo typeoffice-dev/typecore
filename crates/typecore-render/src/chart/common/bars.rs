@@ -204,12 +204,7 @@ impl Chart<'_, '_> {
         &self,
         series: &ChartSeries<'_>,
     ) -> Result<SeriesStyle, RenderError> {
-        crate::chart::style::series_style(
-            self.data,
-            series,
-            &self.env.paints(),
-            &self.env.schemes,
-        )
+        crate::chart::style::series_style(self.data, series, &self.env.paints(), &self.env.schemes)
     }
 
     /// What [`Chart::style_painted_bar`] draws for point `index` of `series` in the colour

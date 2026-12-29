@@ -393,7 +393,10 @@ fn a_picture_tile_is_aligned_in_the_box_it_is_laid_in() {
             steps.iter().all(|s| (s - s.round()).abs() < 1e-9)
         };
         assert!(from(own, (0.0, 0.0, 60.0, 50.0)), "{align:?} {own:?}");
-        assert!(from(moved, (-97.0, -41.0, 300.0, 200.0)), "{align:?} {moved:?}");
+        assert!(
+            from(moved, (-97.0, -41.0, 300.0, 200.0)),
+            "{align:?} {moved:?}"
+        );
     }
 }
 
