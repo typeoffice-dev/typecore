@@ -333,7 +333,7 @@ pub trait SettingsUiCore: AppHooks {
                 }
                 layout.body(Surface::Panel, |ui| {
                     // The window's bar stands at the top of the page and moves the page below it.
-                    pressed = bars.show_in_flow(ui, look, l10n);
+                    pressed = bars.show_above_page(ui, look, l10n);
                     info_page(ui, |ui| {
                         if narrow {
                             let crumb = Crumb::new(
@@ -437,7 +437,7 @@ pub trait SettingsUiCore: AppHooks {
                 intents.push(menu_intent(answer));
             }
             layout.body(Surface::Panel, |ui| {
-                pressed = bars.show_in_flow(ui, look, l10n);
+                pressed = bars.show_above_page(ui, look, l10n);
                 info_page(ui, |ui| {
                     let crumb = Crumb::new(
                         look,

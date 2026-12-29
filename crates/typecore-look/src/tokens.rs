@@ -533,6 +533,9 @@ pub mod message {
     pub const TOUCH_PADDING: (f32, f32, f32) = (14.0, 8.0, 4.0);
     /// Space between the icon, the text, the buttons and the close button.
     pub const GAP: f32 = 10.0;
+    /// Space between a bar that stands above a page and the page (viewer.md 「치수」 메시지 막대
+    /// 아래의 쪽).
+    pub const PAGE_GAP: f32 = 4.0;
     /// The progress bar after the text of a bar telling of a download (「글꼴 받는 중」):
     /// its size, its corners' radius and the space before it (mockup `.vw-fprog`).
     pub const PROGRESS_WIDTH: f32 = 160.0;

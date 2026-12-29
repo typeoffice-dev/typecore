@@ -473,7 +473,7 @@ pub trait HostsCore: AppHooks {
     fn show_bar_in_flow(&mut self, ui: &mut Ui) {
         self.post_bar();
         let app = self.app_mut();
-        if let Some(outcome) = app.hosts.bars.show_in_flow(ui, &app.look, &app.l10n) {
+        if let Some(outcome) = app.hosts.bars.show_above_page(ui, &app.look, &app.l10n) {
             self.bar_pressed(ui.ctx(), outcome);
         }
     }

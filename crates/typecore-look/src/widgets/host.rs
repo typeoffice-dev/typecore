@@ -19,6 +19,7 @@ use typecore_l10n::{Key, Localizer, Message, ScreenText};
 
 use super::dialog::{Dialog, DialogButton, DialogKind, DialogSize};
 use super::message::{MessageBar, MessageKind};
+use crate::tokens::message::PAGE_GAP;
 use crate::{Icon, Look};
 
 /// A button of a posted bar: its text and what pressing it means to the app.
@@ -166,9 +167,26 @@ impl<A: Clone> MessageHost<A> {
         self.draw(&mut child, look, l10n)
     }
 
+    /// Draws the bar shown above the page `ui` draws next, which begins [`PAGE_GAP`] under it
+    /// (「뷰어 · 최근 목록을 읽을 수 없음」), whatever space `ui` puts between its items. Answers as
+    /// [`MessageHost::show`] does.
+    pub fn show_above_page(
+        &mut self,
+        ui: &mut Ui,
+        look: &Look,
+        l10n: &Localizer,
+    ) -> Option<BarOutcome<A>> {
+        let stands = self.shown.is_some();
+        let outcome = self.draw(ui, look, l10n);
+        if stands {
+            ui.add_space(PAGE_GAP - ui.spacing().item_spacing.y);
+        }
+        outcome
+    }
+
     /// Draws the bar shown at the top of what `ui` draws next, taking its height, so what
-    /// follows stands below it, as the start page does (「뷰어 · 최근 목록을 읽을 수 없음」).
-    /// Answers as [`MessageHost::show`] does.
+    /// follows stands below it, `ui`'s own space between items apart (a band of bars). Answers
+    /// as [`MessageHost::show`] does.
     pub fn show_in_flow(
         &mut self,
         ui: &mut Ui,

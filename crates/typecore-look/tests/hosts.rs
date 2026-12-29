@@ -17,7 +17,7 @@ use typecore_l10n::{Key, Language, Localizer};
 use typecore_look::Look;
 use typecore_look::form::{Form, InputKind};
 use typecore_look::tokens::dialog::BESIDE_LEFT;
-use typecore_look::tokens::touch;
+use typecore_look::tokens::{message, touch};
 use typecore_look::widgets::{
     Bar, BarOutcome, ButtonPlace, Checkbox, Dialog, DialogButton, DialogHost, DialogKind,
     DialogOutcome, DialogSize, DialogSpec, Label, MessageHost, MessageKind, body_room, list_height,
@@ -237,6 +237,76 @@ fn a_bar_that_takes_a_press_answers_it_outside_its_buttons() {
     press_at(&mut h, bar.left_center() + vec2(300.0, 0.0));
     assert_eq!(h.state().bar_outcomes.len(), 2, "nothing was pressed");
     assert!(h.state().bars.shown().is_some());
+}
+
+/// A page under the bar above it, in a place that puts `spacing` between its items.
+struct Paged {
+    form: Form,
+    look: Look,
+    app: Arc<AppFonts>,
+    l10n: Localizer,
+    bars: MessageHost<Action>,
+    spacing: f32,
+    /// Where the place and the page in it begin.
+    top: f32,
+    page: f32,
+}
+
+fn draw_paged(ui: &mut Ui, s: &mut Paged) {
+    s.form.store(ui.ctx());
+    if s.look.fonts().is_none() {
+        let app = Arc::clone(&s.app);
+        s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+    }
+    s.look.apply_once(ui.ctx());
+    ui.spacing_mut().item_spacing.y = s.spacing;
+    s.top = ui.max_rect().top();
+    let _: Option<BarOutcome<Action>> = s.bars.show_above_page(ui, &s.look, &s.l10n);
+    let (page, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+    s.page = page.top();
+}
+
+/// A page begins [`message::PAGE_GAP`] under the bar above it (viewer.md 「치수」 메시지 막대
+/// 아래의 쪽), whatever space the place puts between its items and however high the bar is, and
+/// at the place's top while no bar is shown.
+#[test]
+fn a_page_begins_its_gap_under_the_bar_above_it() {
+    for input in [InputKind::Pointer, InputKind::Touch] {
+        for spacing in [0.0, 4.0, 10.0] {
+            let size = vec2(1000.0, 500.0);
+            let mut h = Harness::builder()
+                .with_theme(Theme::Light)
+                .with_size(size)
+                .build_ui_state(
+                    draw_paged,
+                    Paged {
+                        form: Form::of(input, size.x, size),
+                        look: Look::new(),
+                        app: common::app_fonts(),
+                        l10n: common::localizer(Language::Korean),
+                        bars: MessageHost::default(),
+                        spacing,
+                        top: 0.0,
+                        page: 0.0,
+                    },
+                );
+            h.run();
+            assert_eq!(
+                h.state().page,
+                h.state().top,
+                "{input:?}, {spacing} between items: no bar is shown"
+            );
+            h.state_mut().bars.post(fetch_bar());
+            h.run();
+            let text = copy(&h.state().l10n, "w-fetch-fonts");
+            let bar = h.get_by_role_and_label(Role::Label, text.as_str()).rect();
+            let gap = h.state().page - bar.bottom();
+            assert!(
+                (gap - message::PAGE_GAP).abs() < 0.01,
+                "{input:?}, {spacing} between items: the page begins {gap} under {bar:?}"
+            );
+        }
+    }
 }
 
 /// The bar's text follows the UI language from the next frame: the host keeps its key.

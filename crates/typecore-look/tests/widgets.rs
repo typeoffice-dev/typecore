@@ -2532,7 +2532,7 @@ fn start_page_empty_under_a_bar_snapshot() {
     bars.post(Bar::new(MessageKind::Info, Key::message("w-fetch-fonts")).closable());
     let mut h = harness(1600.0, 500.0, 1.0, move |ui, s| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        bars.show_in_flow(ui, &s.look, &s.l10n);
+        bars.show_above_page(ui, &s.look, &s.l10n);
         StartPage::new(&s.look, &s.l10n, &[], &start_texts(&s.l10n)).show(ui);
     });
     finish(&mut h, "start_page_empty");
