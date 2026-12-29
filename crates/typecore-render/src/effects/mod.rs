@@ -27,13 +27,14 @@ pub mod spec;
 use typecore_draw::{
     Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, NodeKey, Primitive, Rect,
 };
-use typecore_model::resolve::{Effects, SchemaColor, Themed};
+use typecore_model::resolve::{Applied, Effects, SchemaColor, Themed};
 use typecore_model::schema::a;
 
 use crate::copies::unkeyed;
 use crate::error::RenderError;
 use crate::fill::{Notes, tight_bounds};
 use crate::geometry::Geometry;
+use crate::renderer::Part;
 use crate::spec::Paints;
 use crate::transform::Frame;
 use chain::{ChainCx, effect_list, reflection_copy};
@@ -254,15 +255,20 @@ impl Body {
 }
 
 impl ElementEffects {
-    /// The effects of an element stating `own` under the ancestors' `group`.
-    pub fn read(
+    /// The effects `own` of an element of `part` under the ancestors' `group`.
+    pub fn read<'a>(
         paints: &Paints<'_>,
-        own: Option<Themed<'_, Effects<'_>>>,
+        part: &Part<'a>,
+        own: Option<&Applied<'a, Themed<'a, Effects<'a>>>>,
         group: Option<Effects<'_>>,
     ) -> Result<Self, RenderError> {
         Ok(Self {
             own: match own {
-                Some(e) => read(paints, e.value, e.placeholder_color)?,
+                Some(Applied { value, source }) => read(
+                    &paints.found_in(part.rels_of(*source)),
+                    value.value,
+                    value.placeholder_color,
+                )?,
                 None => None,
             },
             group: match group {

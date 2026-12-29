@@ -210,7 +210,7 @@ impl Paints<'_> {
             Fill::Solid(s) => FillSpec::Solid(palette.solid(s, placeholder)?),
             Fill::Gradient(g) => FillSpec::Gradient(gradient(palette, g, placeholder)?),
             Fill::Pattern(p) => FillSpec::Pattern(pattern(palette, p, placeholder)?),
-            Fill::Picture(b) => self.picture(b)?,
+            Fill::Picture(b) => self.picture(b, placeholder)?,
         })
     }
 
@@ -225,8 +225,13 @@ impl Paints<'_> {
     /// renderer does not read) is still the picture's: it is drawn as a box marked as a picture
     /// that cannot be shown.
     /// A colour change that is the first colour stage of the blip's chain is
-    /// keyed on the picture's own pixels here, where they decode.
-    pub fn picture(&self, fill: &a::BlipFillProperties) -> Result<FillSpec, RenderError> {
+    /// keyed on the picture's own pixels here, where they decode. `placeholder` stands for
+    /// `phClr` in the blip's effects, as a theme format's duotone names it.
+    pub fn picture(
+        &self,
+        fill: &a::BlipFillProperties,
+        placeholder: Option<SchemaColor<'_>>,
+    ) -> Result<FillSpec, RenderError> {
         let Some(blip) = fill.blip.as_deref() else {
             return Ok(FillSpec::None);
         };
@@ -245,7 +250,7 @@ impl Paints<'_> {
         let Some(mut data) = data else {
             return Ok(FillSpec::None);
         };
-        let (mut effects, alpha) = self.blip_effects(blip)?;
+        let (mut effects, alpha) = self.blip_effects(blip, placeholder)?;
         if let Some(change) = effects.source_keyed_change()
             && let Some(keyed) = read.changed(&data.image, &change)
         {

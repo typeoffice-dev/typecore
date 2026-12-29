@@ -341,31 +341,15 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
-    use typecore_model::resolve::Palette;
-
     use super::*;
-    use crate::page_pictures::PagePictures;
-    use crate::test_support::{Files, xml};
+    use crate::test_support::{with_paints, xml};
 
     /// The kinds and the red, green and blue of the lights a model stating `stated` is lit by.
     fn lit_by(stated: &str) -> Vec<(&'static str, [f64; 3])> {
-        let files = Files::default();
-        let palette = Palette {
-            scheme: None,
-            map: None,
-        };
-        let paints = Paints {
-            palette: &palette,
-            rels: &[],
-            resources: &files,
-            linked: None,
-            pictures: &PagePictures::default(),
-        };
         let model: am3d::Model3D = xml(&format!(
             r#"<am3d:model3d xmlns:am3d="http://schemas.microsoft.com/office/drawing/2017/model3d">{stated}</am3d:model3d>"#
         ));
-        lights(&paints, &model.choice_2)
-            .expect("lights")
+        with_paints(|paints| lights(paints, &model.choice_2).expect("lights"))
             .into_iter()
             .map(|light| {
                 let (kind, c) = match light {

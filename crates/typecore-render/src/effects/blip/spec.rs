@@ -61,14 +61,18 @@ impl BlipEffects {
 
 impl Paints<'_> {
     /// The colour effects of `blip` and its `a:alphaModFix` opacity, from 0
-    /// to 1. An effect missing a colour it needs is dropped, as TypeSlides
-    /// 1's parser dropped it.
-    pub fn blip_effects(&self, blip: &a::Blip) -> Result<(BlipEffects, f64), RenderError> {
+    /// to 1, `placeholder` standing for `phClr`. An effect missing a colour it needs is
+    /// dropped, as TypeSlides 1's parser dropped it.
+    pub fn blip_effects(
+        &self,
+        blip: &a::Blip,
+        placeholder: Option<SchemaColor<'_>>,
+    ) -> Result<(BlipEffects, f64), RenderError> {
         type C = a::BlipChoiceChoice;
         let mut out = BlipEffects::default();
         let mut alpha = 1.0;
         let colour = |c: Option<&a::Color>| -> Result<Option<ResolvedColor>, RenderError> {
-            self.colour(c.and_then(SchemaColor::of), None)
+            self.colour(c.and_then(SchemaColor::of), placeholder)
         };
         for effect in &blip.choice {
             match effect {
@@ -79,7 +83,7 @@ impl Paints<'_> {
                 C::AlphaInv(_) => out.alpha_inverse = true,
                 C::AlphaMod(m) => {
                     if let Some(cont) = m.cont.as_deref() {
-                        out.alpha_modulate = Some(self.container(cont, None)?);
+                        out.alpha_modulate = Some(self.container(cont, placeholder)?);
                     }
                 }
                 C::AlphaRepl(r) => out.alpha_replace = Some(fraction(r.a, 0.0)),
@@ -96,16 +100,16 @@ impl Paints<'_> {
                         });
                     }
                 }
-                C::ClrRepl(r) => out.clr_replace = self.colour(r.choice.as_ref(), None)?,
+                C::ClrRepl(r) => out.clr_replace = self.colour(r.choice.as_ref(), placeholder)?,
                 C::Duotone(d) => {
                     if let [first, second, ..] = d.choice.as_slice() {
                         out.duotone = Some((
-                            self.palette.resolve_with(first, None)?,
-                            self.palette.resolve_with(second, None)?,
+                            self.palette.resolve_with(first, placeholder)?,
+                            self.palette.resolve_with(second, placeholder)?,
                         ));
                     }
                 }
-                C::FillOverlay(f) => out.fill_overlay = self.fill_overlay(f, None)?,
+                C::FillOverlay(f) => out.fill_overlay = self.fill_overlay(f, placeholder)?,
                 C::Grayscl(_) => out.grayscale = true,
                 C::Hsl(h) => {
                     out.hsl = Some((degrees(h.hue), fraction(h.sat, 0.0), fraction(h.lum, 0.0)));

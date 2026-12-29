@@ -29,7 +29,9 @@ pub enum Carrier {
 #[derive(Debug, Clone, Copy)]
 pub enum Stage<'a> {
     List(Source<'a>, &'a a::TextListStyle),
-    FontRef(&'a a::FontReference),
+    /// The font reference of the shape's own style ([`Source::FontRef`]), or of a shape's it
+    /// inherits from.
+    FontRef(Source<'a>, &'a a::FontReference),
     Cell(&'a a::TableStyleTextStyle),
 }
 
@@ -151,7 +153,7 @@ impl<'a> TextChain<'a> {
             Stage::List(source, style) => list_level(style, level)
                 .and_then(&get)
                 .map(|v| Applied::new(v, source)),
-            Stage::FontRef(_) | Stage::Cell(_) => None,
+            Stage::FontRef(..) | Stage::Cell(_) => None,
         })
     }
 
@@ -175,7 +177,7 @@ impl<'a> TextChain<'a> {
             Stage::List(source, style) => list_level(style, level)
                 .and_then(&get)
                 .map(|v| Applied::new(v, source)),
-            Stage::FontRef(_) | Stage::Cell(_) => None,
+            Stage::FontRef(..) | Stage::Cell(_) => None,
         })
     }
 
@@ -198,7 +200,7 @@ impl<'a> TextChain<'a> {
                 .and_then(def_r_pr)
                 .and_then(&get)
                 .map(|v| Applied::new(v, source)),
-            Stage::FontRef(_) => extra(*stage).map(|v| Applied::new(v, Source::FontRef)),
+            Stage::FontRef(source, _) => extra(*stage).map(|v| Applied::new(v, source)),
             Stage::Cell(_) => extra(*stage).map(|v| Applied::new(v, Source::TableStyle)),
         })
     }

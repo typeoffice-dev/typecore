@@ -69,7 +69,8 @@ pub(crate) struct Env<'e> {
     pub pictures: Rc<PagePictures>,
     /// The chart part's relationships, which its pictures are found through.
     pub rels: &'e [Relationship],
-    /// The page's theme, which the chart's theme fonts and colours come from.
+    /// The theme the chart's fonts, colours and formats come from: the page's under the chart
+    /// part's own override.
     pub schemes: Theme<'e>,
     /// The built-in chart style's looks (`c:style`).
     pub style: StyleLook,

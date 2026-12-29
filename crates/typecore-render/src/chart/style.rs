@@ -27,7 +27,9 @@ use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, PerMille, ResolvedColor, apply_color_transforms,
 };
 use typecore_model::chart::{ChartData, ChartSeries};
-use typecore_model::resolve::{ColorError, Effects, Fill, Palette, SchemaColor, color_ref};
+use typecore_model::resolve::{
+    ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref,
+};
 use typecore_model::schema::a;
 
 use super::paint::Outline;
@@ -278,19 +280,22 @@ impl StyleLook {
     }
 }
 
-/// What the chart's style draws on `series` (a series stating a fill takes nothing).
+/// What the chart's style draws on `series` (a series stating a fill takes nothing), by the
+/// formats of `theme`, whose pictures are found where the formats are stated.
 pub(crate) fn series_style(
     data: &ChartData<'_>,
     series: &ChartSeries<'_>,
     paints: &Paints<'_>,
-    fmt: Option<&a::StyleMatrix>,
+    theme: &Theme<'_>,
 ) -> Result<SeriesStyle, RenderError> {
-    let (Some((row, place)), Some(fmt)) = (data.style.and_then(row_and_place), fmt) else {
+    let (Some((row, place)), Some(fmt)) = (data.style.and_then(row_and_place), theme.formats)
+    else {
         return Ok(SeriesStyle::default());
     };
     if series.color_stated {
         return Ok(SeriesStyle::default());
     }
+    let paints = &paints.found_in(theme.format_rels);
     let color = series.color;
     let color_srgb = srgb(color);
     match row {

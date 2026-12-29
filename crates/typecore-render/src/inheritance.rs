@@ -5,7 +5,8 @@
 
 use typecore_font::text_model::TextBody;
 use typecore_model::element::ElementView;
-use typecore_model::resolve::{Applied, AppliedBody, AppliedShape, Theme};
+use typecore_model::relationship::Relationship;
+use typecore_model::resolve::{Applied, AppliedBody, AppliedShape, Source, Theme};
 use typecore_model::schema::a;
 use typecore_text::applied::ParagraphPaint;
 
@@ -31,6 +32,9 @@ pub trait Inheritance<'a> {
     fn uses_background(&self, element: &ElementView<'a>) -> Result<bool, RenderError>;
     /// The theme the build unit draws with.
     fn theme(&self) -> Theme<'a>;
+    /// The relationships of the part a value a stage gives (`source`) was stated in, which the
+    /// pictures the value names are found through.
+    fn rels(&self, source: Source<'a>) -> &'a [Relationship];
     /// A shape's words as the text model, every property resolved; `None` for a shape that
     /// states no text body.
     fn text_body(&self, element: &ElementView<'a>) -> Result<Option<TextBody>, RenderError>;

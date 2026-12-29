@@ -113,7 +113,6 @@ pub fn draw<'a>(
     let Some(xfrm) = part.inheritance().frame(frame)? else {
         return Ok(Some(None));
     };
-    let schemes = part.inheritance().theme();
     let index = part
         .rels
         .iter()
@@ -131,6 +130,10 @@ pub fn draw<'a>(
         r.not_drawn(key, CHART_PAST_PAGE)?;
         return Ok(Some(None));
     }
+    let schemes = part
+        .inheritance()
+        .theme()
+        .overridden(extended.theme_override.as_ref());
     let Some(data) = read(&schemes, &extended.chart)? else {
         r.not_drawn(key, NO_SERIES)?;
         return Ok(Some(None));

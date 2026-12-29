@@ -208,7 +208,7 @@ impl Chart<'_, '_> {
             self.data,
             series,
             &self.env.paints(),
-            self.env.schemes.formats,
+            &self.env.schemes,
         )
     }
 

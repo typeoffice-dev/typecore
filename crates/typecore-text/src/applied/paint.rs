@@ -8,9 +8,12 @@
 //! [`super::cell_text_body`] do, so `paint[p].runs[r]` paints `body.paragraphs[p].runs[r]`.
 
 use typecore_color::ResolvedColor;
+use typecore_model::relationship::Relationship;
 use typecore_model::resolve::{AppliedRun, RunFill, TextChain};
 use typecore_model::resolve::{ColorError, GradientStop, Palette, SchemaColor};
 use typecore_model::schema::{a, ahyp};
+
+use super::TextSources;
 
 /// A fill of glyphs, an outline or an underline, resolved.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,8 +34,11 @@ pub enum TextFill<'a> {
         background: Option<ResolvedColor>,
         fill: &'a a::PatternFillProperties,
     },
-    /// A picture fill, read with the relationships of the part that states it.
-    Picture(&'a a::BlipFillProperties),
+    /// A picture fill, with the relationships of the part that states it.
+    Picture {
+        fill: &'a a::BlipFillProperties,
+        rels: &'a [Relationship],
+    },
     /// `a:grpFill`: the fill of the group the shape is in.
     Group,
 }
@@ -116,9 +122,11 @@ pub struct ParagraphPaint<'a> {
     pub bullet: Option<ResolvedColor>,
 }
 
-/// The paint of `body`'s runs through `chain`, paragraph by paragraph, against `palette`.
+/// The paint of `body`'s runs through `chain`, paragraph by paragraph, against `palette`, the
+/// parts its values were stated in answered by `sources`.
 pub fn body_paint<'a>(
     palette: &Palette,
+    sources: &dyn TextSources<'a>,
     chain: &TextChain<'a>,
     body: &'a a::TextBody,
 ) -> Result<Vec<ParagraphPaint<'a>>, ColorError> {
@@ -138,7 +146,8 @@ pub fn body_paint<'a>(
                         // measured run does.
                         a::TextParagraphChoiceChoice::M(_) => None,
                     };
-                    let mut paint = run_paint(palette, &chain.run_properties(&applied, r_pr))?;
+                    let run = chain.run_properties(&applied, r_pr);
+                    let mut paint = run_paint(palette, sources, &run)?;
                     paint.click = r_pr.and_then(|r| r.hlink_click.as_deref());
                     paint.hover = r_pr.and_then(|r| r.hlink_mouse_over.as_deref());
                     if let Some(link) = paint.click.or(paint.hover)
@@ -151,6 +160,7 @@ pub fn body_paint<'a>(
                 .collect::<Result<_, _>>()?;
             let end = run_paint(
                 palette,
+                sources,
                 &chain.run_properties(&applied, para.end_para_r_pr.as_deref()),
             )?;
             let bullet = match applied.bullet_color.as_ref().map(|c| c.value) {
@@ -193,20 +203,27 @@ fn hyperlink_color(
 }
 
 /// A run's paint from its effective properties.
-pub fn run_paint<'a>(palette: &Palette, r: &AppliedRun<'a>) -> Result<RunPaint<'a>, ColorError> {
-    let fill = match r.fill.as_ref().map(|f| &f.value) {
+pub fn run_paint<'a>(
+    palette: &Palette,
+    sources: &dyn TextSources<'a>,
+    r: &AppliedRun<'a>,
+) -> Result<RunPaint<'a>, ColorError> {
+    let fill = match r.fill.as_ref().map(|f| (&f.value, f.source)) {
         None => None,
-        Some(RunFill::Stated(c)) => Some(match c {
+        Some((RunFill::Stated(c), source)) => Some(match c {
             a::TextCharacterPropertiesChoiceChoice::NoFill(_) => TextFill::None,
             a::TextCharacterPropertiesChoiceChoice::SolidFill(s) => {
                 TextFill::Solid(palette.solid(s, None)?)
             }
             a::TextCharacterPropertiesChoiceChoice::GradFill(g) => gradient(palette, g)?,
             a::TextCharacterPropertiesChoiceChoice::PattFill(f) => pattern(palette, f)?,
-            a::TextCharacterPropertiesChoiceChoice::BlipFill(b) => TextFill::Picture(b),
+            a::TextCharacterPropertiesChoiceChoice::BlipFill(b) => TextFill::Picture {
+                fill: b,
+                rels: sources.rels(source),
+            },
             a::TextCharacterPropertiesChoiceChoice::GrpFill(_) => TextFill::Group,
         }),
-        Some(RunFill::Color(c)) => Some(TextFill::Solid(
+        Some((RunFill::Color(c), _)) => Some(TextFill::Solid(
             palette.resolve(SchemaColor::of(c).ok_or(ColorError::NoColor)?)?,
         )),
     };
@@ -220,13 +237,13 @@ pub fn run_paint<'a>(palette: &Palette, r: &AppliedRun<'a>) -> Result<RunPaint<'
         Some(a::TextCharacterPropertiesChoice3Choice::ULn(l)) => Some(line(palette, l)?),
         Some(a::TextCharacterPropertiesChoice3Choice::ULnTx(_)) | None => None,
     };
-    let underline_fill = match r.underline_fill.as_ref().map(|u| u.value) {
-        Some(a::TextCharacterPropertiesChoice4Choice::UFill(w)) => w
+    let underline_fill = match r.underline_fill.as_ref().map(|u| (u.value, u.source)) {
+        Some((a::TextCharacterPropertiesChoice4Choice::UFill(w), source)) => w
             .choice
             .as_ref()
-            .map(|c| underline_fill(palette, c))
+            .map(|c| underline_fill(palette, sources.rels(source), c))
             .transpose()?,
-        Some(a::TextCharacterPropertiesChoice4Choice::UFillTx(_)) | None => None,
+        Some((a::TextCharacterPropertiesChoice4Choice::UFillTx(_), _)) | None => None,
     };
     let effects = r
         .effects
@@ -293,8 +310,10 @@ fn line<'a>(palette: &Palette, l: &'a a::LineProperties) -> Result<TextLine<'a>,
     })
 }
 
+/// The fill `c` of an underline, stated in the part whose relationships are `rels`.
 fn underline_fill<'a>(
     palette: &Palette,
+    rels: &'a [Relationship],
     c: &'a a::TextUnderlineFillGroupWrapperChoiceChoice,
 ) -> Result<TextFill<'a>, ColorError> {
     use a::TextUnderlineFillGroupWrapperChoiceChoice as C;
@@ -303,7 +322,7 @@ fn underline_fill<'a>(
         C::SolidFill(s) => TextFill::Solid(palette.solid(s, None)?),
         C::GradFill(g) => gradient(palette, g)?,
         C::PattFill(f) => pattern(palette, f)?,
-        C::BlipFill(b) => TextFill::Picture(b),
+        C::BlipFill(b) => TextFill::Picture { fill: b, rels },
         C::GrpFill(_) => TextFill::Group,
     })
 }

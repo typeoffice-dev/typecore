@@ -3,10 +3,13 @@
 
 use typecore_color::Rgb;
 use typecore_draw::{BlendMode, DisplayList};
+use typecore_model::resolve::SchemaColor;
+use typecore_model::schema::a;
 
 use super::*;
 use crate::effects::spec::{Blend, FillOverlay};
 use crate::spec::FillSpec;
+use crate::test_support::{with_paints, xml};
 
 fn rgb(hex: &str) -> ResolvedColor {
     ResolvedColor::new(Rgb::from_hex(hex).expect("a colour"), 1.0)
@@ -52,6 +55,29 @@ fn matrix(p: &Primitive) -> Option<&ColorMatrix> {
         Primitive::ColorMatrix { matrix, .. } => Some(matrix),
         _ => None,
     }
+}
+
+/// The effects of a theme format's picture name the colour of the reference that takes the format.
+#[test]
+fn the_effects_of_a_formats_picture_take_the_colour_of_the_reference() {
+    let placeholder = r#"<a:schemeClr val="phClr"/>"#;
+    let overlay = format!("<a:solidFill>{placeholder}</a:solidFill>");
+    let blip: a::Blip = xml(&format!(
+        r#"<a:blip><a:clrRepl>{placeholder}</a:clrRepl><a:duotone><a:prstClr val="black"/>{placeholder}</a:duotone><a:fillOverlay blend="mult">{overlay}</a:fillOverlay></a:blip>"#
+    ));
+    let reference: a::SRgbColor = xml(r#"<a:srgbClr val="4472C4"/>"#);
+    let accent = rgb("4472C4");
+    with_paints(|paints| {
+        let (effects, _) = paints
+            .blip_effects(&blip, Some(SchemaColor::Srgb(&reference)))
+            .expect("effects");
+        assert_eq!(effects.clr_replace, Some(accent));
+        assert_eq!(effects.duotone, Some((rgb("000000"), accent)));
+        let overlay = effects.fill_overlay.expect("an overlay");
+        assert_eq!(overlay.fill, FillSpec::Solid(accent));
+        // A picture no reference takes has no such colour.
+        assert!(paints.blip_effects(&blip, None).is_err());
+    });
 }
 
 /// A full tint towards red maps every pixel to its luminance in red: the

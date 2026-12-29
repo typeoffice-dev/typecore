@@ -42,7 +42,8 @@ pub fn draw<'a>(
     let outline = paints.outline(&applied.line)?;
     let mut effects = effects::ElementEffects::read(
         &paints,
-        applied.effects.as_ref().map(|e| e.value),
+        part,
+        applied.effects.as_ref(),
         r.group_effects_on(place, false),
     )?;
     effects.gathered = r.gathers();

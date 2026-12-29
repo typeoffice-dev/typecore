@@ -10,7 +10,7 @@ use typecore_font::{ChosenFaces, FontFace, FontResolver, FontStep, FontStyle, re
 // `Walk` is also the edit geometry's walk over the shape tree.
 use typecore_font::Walk as FontWalk;
 use typecore_model::element::{ElementView, NonVisual};
-use typecore_model::resolve::{DrawingDefaults, Palette};
+use typecore_model::resolve::{DrawingDefaults, Palette, Source};
 
 use crate::boxes::edit::{
     CellFrame, ElementGeometry, FilledPicture, Record, Walk, preserved, record,
@@ -288,9 +288,34 @@ impl<'a> Part<'a> {
         }
     }
 
+    /// This part with its elements' values read through `inheritance`.
+    #[must_use]
+    pub fn read_through(self, inheritance: Rc<dyn Inheritance<'a> + 'a>) -> Self {
+        Part {
+            inheritance,
+            ..self
+        }
+    }
+
     /// The part's inheritance, which a drawer reads an element's values through.
     pub fn inheritance(&self) -> Rc<dyn Inheritance<'a> + 'a> {
         Rc::clone(&self.inheritance)
+    }
+
+    /// The relationships the pictures of a value from `source` are found through: this part's
+    /// for what the element and the groups around it state, those of the part the inheritance
+    /// took the value from for the others.
+    pub fn rels_of(&self, source: Source<'a>) -> &'a [Relationship] {
+        match source {
+            Source::Own
+            | Source::ListStyle
+            | Source::FontRef
+            | Source::Group
+            | Source::Default(_) => self.rels,
+            Source::TableStyle | Source::Inherited(_) | Source::Theme(_) => {
+                self.inheritance.rels(source)
+            }
+        }
     }
 }
 

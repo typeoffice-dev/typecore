@@ -304,7 +304,11 @@ impl<'a> Painter<'_, 'a> {
     ) -> Result<Vec<Item>, RenderError> {
         let alpha = match (&paint.fill, text_color(paint)) {
             (
-                Some(TextFill::Gradient { .. } | TextFill::Pattern { .. } | TextFill::Picture(_)),
+                Some(
+                    TextFill::Gradient { .. }
+                    | TextFill::Pattern { .. }
+                    | TextFill::Picture { .. },
+                ),
                 _,
             )
             | (_, None) => 1.0,

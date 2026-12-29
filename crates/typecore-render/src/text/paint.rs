@@ -26,7 +26,7 @@ pub(crate) const UNSTATED: ResolvedColor = ResolvedColor {
 pub(crate) fn text_color(paint: &RunPaint<'_>) -> Option<ResolvedColor> {
     match &paint.fill {
         None => Some(UNSTATED),
-        Some(TextFill::None | TextFill::Group | TextFill::Picture(_)) => None,
+        Some(TextFill::None | TextFill::Group | TextFill::Picture { .. }) => None,
         Some(TextFill::Solid(color)) => Some(*color),
         Some(TextFill::Gradient { stops, .. }) => {
             Some(stops.first().map_or(UNSTATED, |stop| stop.color))

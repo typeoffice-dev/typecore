@@ -82,12 +82,9 @@ impl Default for Document {
 impl Document {
     /// The theme's colour, font and format schemes under the colour map.
     pub(crate) fn theme(&self) -> Theme<'_> {
-        let elements = self.theme.theme_elements.as_deref();
         Theme {
-            colors: elements.and_then(|t| t.clr_scheme.as_deref()),
-            fonts: elements.and_then(|t| t.font_scheme.as_deref()),
-            formats: elements.and_then(|t| t.fmt_scheme.as_deref()),
             color_map: Some(&self.color_map),
+            ..Theme::of(self.theme.theme_elements.as_deref(), &[])
         }
     }
 

@@ -42,12 +42,12 @@ fn styled(theme: &str, style: u32, stated: bool) -> (StyleLook, Vec<SeriesStyle>
     let data = rig.read(&space);
     rig.with(&data, |chart| {
         let paints = chart.env.paints();
-        let fmt = chart.env.schemes.formats;
-        let look = StyleLook::read(chart, &paints, fmt).expect("a look");
+        let theme = &chart.env.schemes;
+        let look = StyleLook::read(chart, &paints, theme.formats).expect("a look");
         let series = chart
             .series
             .iter()
-            .map(|s| series_style(chart, s, &paints, fmt).expect("a style"))
+            .map(|s| series_style(chart, s, &paints, theme).expect("a style"))
             .collect();
         (look, series)
     })

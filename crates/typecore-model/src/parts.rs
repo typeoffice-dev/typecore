@@ -1,6 +1,6 @@
 //! The DrawingML parts a document holds beside its own: charts with their workbooks, style
-//! and colour parts and user shapes, extended charts, and SmartArt diagrams with their
-//! drawings. A document refers to them by index from a relationship
+//! and colour parts, user shapes and theme override, extended charts, and SmartArt diagrams
+//! with their drawings. A document refers to them by index from a relationship
 //! (`RelTarget::Chart`, `RelTarget::ExtendedChart`, `RelTarget::Diagram`).
 
 use std::collections::BTreeMap;
@@ -10,8 +10,24 @@ use typecore_ooxml::value::XsdDouble;
 use crate::relationship::Relationship;
 use crate::schema::{a, c, cdr, cs, cx, dgm, dsp};
 
+/// A theme override part (`a:themeOverride`): the colors, fonts and formats what it belongs to
+/// takes in place of its theme's, each scheme by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThemeOverride {
+    pub styles: a::BaseStylesOverride,
+    /// What the part refers to: the pictures of its format scheme's fills.
+    pub rels: Vec<Relationship>,
+}
+
+impl ThemeOverride {
+    /// What the theme override of a part refers to: nothing where the part has none.
+    pub fn rels_of(theme_override: Option<&ThemeOverride>) -> &[Relationship] {
+        theme_override.map_or(&[], |over| &over.rels)
+    }
+}
+
 /// A chart part, the workbook that holds its data, and the parts beside it: its chart
-/// style and chart colors parts and the drawing of its user shapes.
+/// style and chart colors parts, the drawing of its user shapes and its theme override.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Chart {
     pub chart: c::ChartSpace,
@@ -31,10 +47,23 @@ pub struct Chart {
     /// `c:userShapes`, which it writes exactly when this is set, so the chart part here
     /// never carries `c:userShapes`.
     pub user_shapes: Option<ChartDrawing>,
-    /// `a:themeOverride`: the colors, fonts and formats the chart takes in place of the
-    /// theme of the slide that shows it, as PowerPoint keeps for a chart pasted from another
-    /// deck. The package writer writes it as a part the chart part relates.
-    pub theme_override: Option<a::BaseStylesOverride>,
+    /// What the chart takes in place of the theme of the slide that shows it, as PowerPoint
+    /// keeps for a chart pasted from another deck. The package writer writes it as a part the
+    /// chart part relates.
+    pub theme_override: Option<ThemeOverride>,
+}
+
+impl Chart {
+    /// Every list of relationships of the chart's parts: its own, its user shapes' and its
+    /// theme override's.
+    pub fn all_rels(&self) -> [&[Relationship]; 3] {
+        let shapes = self.user_shapes.as_ref();
+        [
+            &self.rels,
+            shapes.map_or(&[], |shapes| &shapes.rels),
+            ThemeOverride::rels_of(self.theme_override.as_ref()),
+        ]
+    }
 }
 
 /// A chart's user shapes part (`c:userShapes`, a chart drawing part of `cdr` anchors).
@@ -45,7 +74,7 @@ pub struct ChartDrawing {
     pub rels: Vec<Relationship>,
 }
 
-/// An extended chart part with its chart style and chart colors parts.
+/// An extended chart part with its chart style, chart colors and theme override parts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtendedChart {
     pub chart: cx::ChartSpace,
@@ -53,9 +82,22 @@ pub struct ExtendedChart {
     pub style: Option<cs::ChartStyle>,
     /// `cs:colorStyle`: the colors the chart style's placeholder colors resolve to.
     pub colors: Option<cs::ColorStyle>,
-    /// What the chart part refers to besides its style and colors: its embedded
-    /// workbook (`RelKind::Package` to a file of the deck), pictures in its fills.
+    /// What the chart part refers to besides its style, colors and theme override: its
+    /// embedded workbook (`RelKind::Package` to a file of the deck), pictures in its fills.
     pub rels: Vec<Relationship>,
+    /// What the chart takes in place of the theme of the slide that shows it, as a chart's
+    /// ([`Chart::theme_override`]).
+    pub theme_override: Option<ThemeOverride>,
+}
+
+impl ExtendedChart {
+    /// Every list of relationships of the chart's parts: its own and its theme override's.
+    pub fn all_rels(&self) -> [&[Relationship]; 2] {
+        [
+            &self.rels,
+            ThemeOverride::rels_of(self.theme_override.as_ref()),
+        ]
+    }
 }
 
 /// A chart's embedded workbook: cells the package writer turns into a spreadsheet, or a
@@ -119,4 +161,11 @@ pub struct Diagram {
     pub drawing: Option<dsp::Drawing>,
     /// What the drawing part refers to: the pictures its shapes draw.
     pub drawing_rels: Vec<Relationship>,
+}
+
+impl Diagram {
+    /// Every list of relationships of the diagram's parts: its data model's and its drawing's.
+    pub fn all_rels(&self) -> [&[Relationship]; 2] {
+        [&self.data_rels, &self.drawing_rels]
+    }
 }

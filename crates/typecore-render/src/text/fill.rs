@@ -85,11 +85,11 @@ impl RunFills<'_> {
                 let spec = PatternSpec::of(*foreground, *background, fill);
                 Ok(Some(pattern_paint(&spec, self.to_page)?))
             }
-            TextFill::Picture(blip) => {
-                let Some(paints) = &self.paints else {
+            TextFill::Picture { fill, rels } => {
+                let Some(paints) = self.paints else {
                     return Ok(None);
                 };
-                match paints.picture(blip)? {
+                match paints.found_in(rels).picture(fill, None)? {
                     FillSpec::Picture(picture) if b.has_area() => {
                         picture_over(&picture, b, list, notes)
                     }

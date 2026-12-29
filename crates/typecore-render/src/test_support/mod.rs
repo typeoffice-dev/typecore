@@ -5,10 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use typecore_draw::ImageData;
+use typecore_model::resolve::Palette;
 use typecore_model::schema::drawing;
 use typecore_ooxml::{Element, read_fragment, read_understanding};
 
+use crate::page_pictures::PagePictures;
 use crate::resources::DrawingFiles;
+use crate::spec::Paints;
 
 pub mod chartex;
 pub mod drawn;
@@ -34,6 +37,20 @@ impl DrawingFiles for Files {
     fn file(&self, path: &str) -> Option<Arc<[u8]>> {
         self.0.get(path).cloned()
     }
+}
+
+/// What `read` makes of the paints of a document with no theme and no files.
+pub fn with_paints<R>(read: impl FnOnce(&Paints<'_>) -> R) -> R {
+    read(&Paints {
+        palette: &Palette {
+            scheme: None,
+            map: None,
+        },
+        rels: &[],
+        resources: &Files::default(),
+        linked: None,
+        pictures: &PagePictures::default(),
+    })
 }
 
 /// `fragment` read as `T`, its root element given the namespaces of [`NS`].

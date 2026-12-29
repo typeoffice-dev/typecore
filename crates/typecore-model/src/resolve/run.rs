@@ -70,7 +70,7 @@ impl<'a> TextChain<'a> {
         let face = |slot: Slot| {
             move |stage: Stage<'a>| -> Option<Typeface<'a>> {
                 match stage {
-                    Stage::FontRef(fr) => font_ref_face(fr, scheme, slot, lang_value),
+                    Stage::FontRef(_, fr) => font_ref_face(fr, scheme, slot, lang_value),
                     Stage::Cell(ts) => match ts.choice.as_ref()? {
                         a::TableStyleTextStyleChoiceChoice::Font(c) => {
                             let font = match slot {
@@ -136,7 +136,7 @@ impl<'a> TextChain<'a> {
             level,
             |r| r.choice.as_ref().map(RunFill::Stated),
             |stage| match stage {
-                Stage::FontRef(fr) => fr
+                Stage::FontRef(_, fr) => fr
                     .choice
                     .as_ref()
                     .map(|c| RunFill::Color(font_ref_color(c))),

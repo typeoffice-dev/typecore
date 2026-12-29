@@ -43,6 +43,13 @@ pub enum BrokenLink {
 }
 
 impl<'a> Paints<'a> {
+    /// These paints with the pictures found in `rels`, the relationships of the part the value
+    /// painted was stated in.
+    #[must_use]
+    pub fn found_in(self, rels: &'a [Relationship]) -> Self {
+        Paints { rels, ..self }
+    }
+
     /// The bytes of the file relationship `id` names, read again where the
     /// store released them; `None` when it names no file the document holds or
     /// the file cannot be read again.
