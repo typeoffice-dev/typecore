@@ -7,6 +7,7 @@ use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
 
 use super::setting::{NameLine, is_upright};
+use crate::chart::common::breaks::lines_of;
 use crate::chart::common::{pt_px, tick_extent};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
@@ -223,15 +224,7 @@ impl AxisText {
         if words.is_empty() || words.iter().any(|word| width(word) > slot) {
             return vec![name.to_owned()];
         }
-        let mut lines: Vec<String> = Vec::new();
-        for word in words {
-            let longer = lines.last().map(|line| format!("{line} {word}"));
-            match (longer, lines.last_mut()) {
-                (Some(longer), Some(line)) if width(&longer) <= slot => *line = longer,
-                _ => lines.push(word.to_owned()),
-            }
-        }
-        lines
+        lines_of(&words, |line| width(line) <= slot)
     }
 
     /// How far the box of `lines` lines of text, the widest `width` px, reaches along the axis its

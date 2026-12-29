@@ -7,6 +7,7 @@ use typecore_model::chart::stated_turn;
 use typecore_text::chart::ChartText;
 use typecore_text::drawn::label::Anchor;
 
+use super::breaks::most_that_fit;
 use super::label_key::LabelKey;
 use super::labels::PointLabel;
 use super::pt_px;
@@ -46,23 +47,26 @@ const LABEL_BOX_PAD_BOTTOM: f64 = 1.35;
 /// `line` broken after the last space that keeps each piece within `limit` px; a word wider
 /// than that stays whole on a line of its own.
 fn wrap_label_line(line: &str, limit: f64, measure: &dyn Fn(&str) -> f64) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for word in line.split(' ') {
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
+    // Of spaces in a row, each but the first ends a word of no letters.
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut left = &words[..];
+    let mut out = Vec::new();
+    loop {
+        // A line begins with a letter; spaces with none after them are a line of their own.
+        let spaces = left.iter().take_while(|word| word.is_empty()).count();
+        left = &left[spaces..];
+        let Some(after_first) = left.len().checked_sub(1) else {
+            out.push(String::new());
+            return out;
         };
-        if current.is_empty() || measure(&candidate) <= limit {
-            current = candidate;
-        } else {
-            out.push(std::mem::take(&mut current));
-            word.clone_into(&mut current);
+        let fits = |more: usize| measure(&left[..=more].join(" ")) <= limit;
+        let (line, after) = left.split_at(most_that_fit(after_first, fits) + 1);
+        out.push(line.join(" "));
+        if after.is_empty() {
+            return out;
         }
+        left = after;
     }
-    out.push(current);
-    out
 }
 
 /// A point's label laid out: what it draws and where it stands.
@@ -342,5 +346,52 @@ pub(crate) fn point_label(
     match LaidLabel::of(chart, label, text, mark, chart_size)? {
         Some(laid) => laid.draw(chart),
         None => Ok(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap_label_line;
+    use crate::chart::common::breaks::tests::{texts, width};
+
+    /// The lines of a label whose words are added to a line one after another, each space in a row
+    /// ending a word of its own.
+    fn added(line: &str, limit: f64) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut current = String::new();
+        for word in line.split(' ') {
+            let longer = format!("{current} {word}");
+            if current.is_empty() {
+                word.clone_into(&mut current);
+            } else if width(&longer) <= limit {
+                current = longer;
+            } else {
+                out.push(std::mem::replace(&mut current, word.to_owned()));
+            }
+        }
+        out.push(current);
+        out
+    }
+
+    #[test]
+    fn a_label_breaks_where_it_does_when_its_words_are_added_one_by_one() {
+        let stated = [
+            "",
+            " ",
+            "   ",
+            "a",
+            " a",
+            "a ",
+            "WW  ",
+            "Sales Alpha 30",
+            "a  b",
+        ];
+        let stated = stated.map(str::to_owned).into_iter();
+        for line in stated.chain(texts(400, "iW ab  ")) {
+            for limit in [0.0, 9.0, 18.0, 20.0, 31.25, 55.0, 90.0, 400.0] {
+                let lines = wrap_label_line(&line, limit, &width);
+                assert_eq!(lines, added(&line, limit), "{line:?} in {limit}");
+            }
+        }
     }
 }
