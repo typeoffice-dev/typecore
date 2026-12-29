@@ -104,12 +104,16 @@ impl Eq for CellValue {}
 /// the layout pass. The package writer relates it from the slide that shows the diagram
 /// and names that relationship in the data model (`dsp:dataModelExt`), so the data model
 /// here never carries that extension.
+///
+/// A definition is `None` where the package lacks its part. The data model names each by an
+/// identifier (`loTypeId`, `qsTypeId`, `csTypeId`), by which an application takes the definition
+/// from its own, as PowerPoint does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Diagram {
     pub data: dgm::DataModelRoot,
-    pub layout: dgm::DiagramDefinition,
-    pub style: dgm::StyleDefinition,
-    pub colors: dgm::ColorTransform,
+    pub layout: Option<dgm::DiagramDefinition>,
+    pub style: Option<dgm::StyleDefinition>,
+    pub colors: Option<dgm::ColorTransform>,
     /// What the data part refers to: pictures in its points' fills and `dgm:spPr` blips.
     pub data_rels: Vec<Relationship>,
     pub drawing: Option<dsp::Drawing>,
