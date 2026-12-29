@@ -286,7 +286,8 @@ impl TextField<'_> {
             .multiline(self.rows)
             .masked(self.masked)
             .enabled(self.enabled)
-            .fill_height(self.box_height.is_some())
+            // In a box higher than the field's own height, the value stands in its middle.
+            .fill_height(self.box_height.is_some() || height > base)
             .show(ui, inner);
         // The hint gives way to a composition as it does to a value.
         let empty = self.text.is_empty() && !entered.composing;
