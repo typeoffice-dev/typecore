@@ -38,7 +38,6 @@ typecore-panels.workspace = true
 url.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rfd.workspace = true
 dirs.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
