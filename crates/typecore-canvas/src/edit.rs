@@ -93,10 +93,10 @@ pub use spacing::{Edge, NewGap, NewPadding};
 pub(crate) use spacing::{gap_limit, gap_to, padding_to};
 pub use spans::NewSpan;
 pub use stand_in::StandIn;
+use taken_back::{Selected, TakenBack, Waiting};
 pub use tracks::{NewTracks, TrackChange};
 pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger, trigger_of};
 pub use words::Words;
-use words::uncarried;
 
 mod cells;
 mod context;
@@ -117,6 +117,7 @@ mod smart;
 mod spacing;
 mod spans;
 mod stand_in;
+mod taken_back;
 mod tracks;
 mod wire;
 mod words;
@@ -489,7 +490,7 @@ pub struct Retouched {
 /// all over the slide until they settle.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnsettledEdits {
-    queue: VecDeque<Unsettled>,
+    queue: VecDeque<Waiting>,
     /// Whether the oldest of `queue` has been handed out.
     sent: bool,
 }
@@ -538,8 +539,8 @@ impl EditState {
     /// [`Intent::Replace`] it is handed, in the order handed: with [`Settled::Built`] in the
     /// frame whose drawing holds the edit's build (before the canvas is shown, so its words
     /// are not drawn twice), or with [`Settled::Refused`] when it refused the edit. A refused
-    /// edit is no longer drawn: the edits typed after it, the caret and the selection go back
-    /// to where they stand without it.
+    /// edit is no longer drawn: what was selected before it is selected again, and the edits
+    /// typed after it, the caret and the selection go back to where they stand without it.
     pub fn settle(&mut self, settled: Settled) -> Option<Intent> {
         if self.unsettled.sent
             && let Some(done) = self.unsettled.queue.pop_front()
@@ -549,7 +550,7 @@ impl EditState {
                 self.refused(&done);
             } else if let Some(words) = &mut self.editing
                 && words.bare
-                && words.key == done.key
+                && words.key == done.edit.key
             {
                 // The build holds the edit: the shape states its words now.
                 words.bare = false;
@@ -565,7 +566,7 @@ impl EditState {
         if self.unsettled.sent {
             return None;
         }
-        let head = self.unsettled.queue.front()?;
+        let head = &self.unsettled.queue.front()?.edit;
         self.unsettled.sent = true;
         Some(Intent::Replace {
             key: head.key.clone(),
@@ -594,8 +595,8 @@ impl EditState {
         if let Some(cells) = &mut self.cells {
             rename(&mut cells.table);
         }
-        for edit in &mut self.unsettled.queue {
-            rename(&mut edit.key);
+        for waiting in &mut self.unsettled.queue {
+            rename(&mut waiting.edit.key);
         }
         for text in &mut self.linked {
             rename(&mut text.key);
@@ -674,7 +675,7 @@ impl EditState {
     /// The edits of words asked for and not settled, oldest first: what the canvas draws over
     /// the slide's drawing until they settle.
     pub fn unsettled(&self) -> impl Iterator<Item = &Unsettled> {
-        self.unsettled.queue.iter()
+        self.unsettled.queue.iter().map(|waiting| &waiting.edit)
     }
 
     /// The elements the person holds at this moment, each once: those a drag moves, sizes,
@@ -753,6 +754,12 @@ impl EditState {
     /// `intents` with each [`Intent::Replace`] taken into the edits waiting to settle, and
     /// handed back in its place only when it is the next to hand out.
     pub(crate) fn queued(&mut self, intents: Vec<Intent>) -> Vec<Intent> {
+        let words = self.editing.as_mut();
+        let mut before = words
+            .map(Words::take_before)
+            .unwrap_or_default()
+            .into_iter();
+        let mut dropped: Option<Selected> = None;
         let mut out = Vec::with_capacity(intents.len());
         for intent in intents {
             match intent {
@@ -763,61 +770,49 @@ impl EditState {
                     text,
                     steps,
                 } => {
+                    let words = self.editing.as_ref();
+                    let before = words
+                        .filter(|w| w.key == key && w.cell == cell)
+                        .and_then(|_| before.find(|(replaced, _)| *replaced == range))
+                        .map(|(_, selected)| selected);
                     if self.unsettled.queue.len() >= UNSETTLED_LIMIT {
-                        self.dropped(&key, cell, range, &text);
+                        dropped = dropped.or(before);
                         continue;
                     }
-                    self.unsettled.queue.push_back(Unsettled {
+                    let edit = Unsettled {
                         key,
                         cell,
                         range,
                         text,
                         steps,
-                    });
+                    };
+                    self.unsettled.queue.push_back(Waiting { edit, before });
                     out.extend(self.next_edit());
                 }
                 other => out.push(other),
             }
         }
-        out
-    }
-
-    /// An edit past [`UNSETTLED_LIMIT`] that is not taken: the caret the words put after its
-    /// text goes back to where it stands without it.
-    fn dropped(
-        &mut self,
-        key: &NodeKey,
-        cell: Option<(usize, usize)>,
-        range: TextSpan,
-        text: &str,
-    ) {
-        if let Some(words) = self
-            .editing
-            .as_mut()
-            .filter(|w| &w.key == key && w.cell == cell)
-        {
-            words.undo_edit(range, text);
+        // The edits past the limit are not made: what was selected before the first of them is.
+        if let (Some(words), Some(selected)) = (&mut self.editing, dropped) {
+            words.select_again(selected);
         }
+        out
     }
 
     /// What the canvas holds of the edits after `done`, a refused edit, put back to where they
     /// stand without it: the waiting edits of the same words, and the caret and selection.
-    fn refused(&mut self, done: &Unsettled) {
-        let same =
-            |key: &NodeKey, cell: Option<(usize, usize)>| key == &done.key && cell == done.cell;
-        for edit in self
-            .unsettled
-            .queue
-            .iter_mut()
-            .filter(|e| same(&e.key, e.cell))
-        {
-            edit.range = TextSpan::between(
-                uncarried(edit.range.start, done.range, &done.text),
-                uncarried(edit.range.end, done.range, &done.text),
-            );
+    fn refused(&mut self, done: &Waiting) {
+        let same = |key: &NodeKey, cell: Option<(usize, usize)>| {
+            key == &done.edit.key && cell == done.edit.cell
+        };
+        let mut back = TakenBack::new(done);
+        for waiting in &mut self.unsettled.queue {
+            if same(&waiting.edit.key, waiting.edit.cell) {
+                back.put_back(waiting);
+            }
         }
         if let Some(words) = self.editing.as_mut().filter(|w| same(&w.key, w.cell)) {
-            words.undo_edit(done.range, &done.text);
+            words.select_again(back.selected(words.selected()));
         }
     }
 

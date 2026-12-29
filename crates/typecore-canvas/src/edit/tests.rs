@@ -1312,3 +1312,76 @@ fn a_key_the_owner_takes_settles_the_words_and_is_not_read_by_them() {
         "outside words every key is the canvas's"
     );
 }
+
+/// The words of `t`, of a shape that states none yet, with what is between `anchor` and `caret`
+/// selected.
+fn words_of_t(anchor: TextPos, caret: TextPos) -> EditState {
+    let mut words = Words::at(key("t"), None, anchor);
+    words.bare = true;
+    words.select(anchor, caret);
+    EditState {
+        editing: Some(words),
+        ..EditState::default()
+    }
+}
+
+/// The selection's other end and the caret.
+fn held(s: &EditState) -> (TextPos, TextPos) {
+    let words = s.editing.as_ref().expect("words are edited");
+    (words.anchor, words.cursor.pos)
+}
+
+fn typed(s: &mut EditState, letter: &str) -> Vec<Intent> {
+    s.event(&Event::Text(letter.to_owned()), &boxes(), no_text)
+}
+
+/// `letter` written over `range` of the words of `t`.
+fn written(range: TextSpan, letter: &str) -> Intent {
+    Intent::Replace {
+        key: key("t"),
+        cell: None,
+        range,
+        text: letter.to_owned(),
+        steps: None,
+    }
+}
+
+/// A letter typed over selected words and refused: the words are selected again, the caret at
+/// the end it stood at, and a letter typed before the answer came is typed over them in its turn.
+#[test]
+fn a_refused_letter_leaves_selected_what_was_selected_before_it() {
+    let (start, end) = (TextPos::new(0, 2), TextPos::new(0, 6));
+    let over = TextSpan::between(start, end);
+    for (anchor, caret) in [(start, end), (end, start)] {
+        let mut s = words_of_t(anchor, caret);
+        assert_eq!(typed(&mut s, "a"), [written(over, "a")]);
+        assert_eq!(typed(&mut s, "b"), []);
+        assert_eq!(held(&s), (TextPos::new(0, 4), TextPos::new(0, 4)));
+        assert_eq!(s.settle(Settled::Refused), Some(written(over, "b")));
+        assert_eq!(held(&s), (TextPos::new(0, 3), TextPos::new(0, 3)));
+        assert_eq!(s.settle(Settled::Refused), None);
+        assert_eq!(held(&s), (anchor, caret));
+        // One that is made leaves the caret after it and nothing selected.
+        assert_eq!(typed(&mut s, "c"), [written(over, "c")]);
+        assert_eq!(s.settle(Settled::Built), None);
+        assert_eq!(held(&s), (TextPos::new(0, 3), TextPos::new(0, 3)));
+    }
+}
+
+/// An edit past the ones that may wait is not made, so what was selected before it stays selected.
+#[test]
+fn an_edit_past_the_limit_leaves_the_selection_as_it_was() {
+    let start = TextPos::new(0, 0);
+    let mut s = words_of_t(start, start);
+    for _ in 0..UNSETTLED_LIMIT {
+        typed(&mut s, "a");
+    }
+    let end = TextPos::new(0, UNSETTLED_LIMIT);
+    assert_eq!(held(&s), (end, end));
+    if let Some(words) = &mut s.editing {
+        words.select(end, TextPos::new(0, 3));
+    }
+    assert_eq!(typed(&mut s, "b"), []);
+    assert_eq!(s.unsettled().count(), UNSETTLED_LIMIT);
+    assert_eq!(held(&s), (end, TextPos::new(0, 3)));
+}

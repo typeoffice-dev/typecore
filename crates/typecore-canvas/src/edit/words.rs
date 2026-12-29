@@ -13,6 +13,8 @@
 //! composition back one of them at a time, and the owner of the document records one step of its
 //! history for each.
 
+use std::mem;
+
 use egui::{Event, ImeEvent, Key, Modifiers};
 use typecore_draw::NodeKey;
 use typecore_text::editing::{
@@ -20,6 +22,7 @@ use typecore_text::editing::{
 };
 
 use self::around::Over;
+use super::taken_back::Selected;
 use super::{Editing, Intent, linked};
 use typecore_compose::{Composer, Composition, Ended, Steps, Trigger, trigger_of};
 
@@ -50,6 +53,9 @@ pub struct Words {
     /// then (the body is drawn with the composition in their place from the next frame); none
     /// for a composition that started over none. Its commit of that text writes nothing.
     composed_over: Option<String>,
+    /// What was selected before each edit asked for since they were last taken
+    /// ([`Words::take_before`]), with what the edit replaces, oldest first.
+    before: Vec<(TextSpan, Selected)>,
 }
 
 impl Words {
@@ -67,6 +73,7 @@ impl Words {
             composer: Composer::default(),
             around: None,
             composed_over: None,
+            before: Vec::new(),
         }
     }
 
@@ -208,12 +215,25 @@ impl Words {
         }
     }
 
-    /// Puts the caret and the selection back to where they stand once `text` written over
-    /// `range`, an edit already counted in them, is taken back.
-    pub(crate) fn undo_edit(&mut self, range: TextSpan, text: &str) {
-        self.cursor = Cursor::from(uncarried(self.cursor.pos, range, text));
-        self.anchor = uncarried(self.anchor, range, text);
+    /// The caret and the selection's other end.
+    pub(super) fn selected(&self) -> Selected {
+        Selected {
+            caret: self.cursor.pos,
+            anchor: self.anchor,
+        }
+    }
+
+    /// Selects `selected`, what was selected before an edit that is not made.
+    pub(super) fn select_again(&mut self, selected: Selected) {
+        self.anchor = selected.anchor;
+        self.cursor = Cursor::from(selected.caret);
         self.composer.forget_commit();
+    }
+
+    /// What was selected before each edit asked for since the last call, with what the edit
+    /// replaces, oldest first.
+    pub(super) fn take_before(&mut self) -> Vec<(TextSpan, Selected)> {
+        mem::take(&mut self.before)
     }
 
     /// Whether the input method's composition has to be interrupted, once.
@@ -365,6 +385,7 @@ impl Words {
     /// The edit replacing `range` with `text`, the caret put after the text and nothing left
     /// selected; `steps` for the text of a composition.
     fn replace(&mut self, range: TextSpan, text: &str, steps: Option<Steps>) -> Intent {
+        self.before.push((range, self.selected()));
         let after = after(range.start, text);
         self.place(after, false);
         Intent::Replace {
@@ -398,7 +419,7 @@ fn arrowed(key: Key, modifiers: Modifiers, body: &Placed<'_>) -> Option<(Unit, H
 }
 
 /// The place after `text` written at `start`: each `\n` starts a paragraph.
-fn after(start: TextPos, text: &str) -> TextPos {
+pub(super) fn after(start: TextPos, text: &str) -> TextPos {
     match text.rsplit_once('\n') {
         None => TextPos::new(start.paragraph, start.offset + text.chars().count()),
         Some((before, last)) => TextPos::new(
@@ -444,30 +465,4 @@ fn deleted(pos: TextPos, key: Key, modifiers: Modifiers, body: &Placed<'_>) -> O
         }
     }
     Some(range)
-}
-
-/// Where the place `pos` of a body with `text` written over `range` stands once that edit is
-/// taken back: a place before the text stays, a place inside it goes to the range's start, and
-/// a place after it moves back by what the edit added.
-pub(crate) fn uncarried(pos: TextPos, range: TextSpan, text: &str) -> TextPos {
-    let key = |p: TextPos| (p.paragraph, p.offset);
-    let start = range.start;
-    let end = after(start, text);
-    if key(pos) <= key(start) {
-        return pos;
-    }
-    if key(pos) < key(end) {
-        return TextPos::new(start.paragraph, start.offset);
-    }
-    if pos.paragraph == end.paragraph {
-        TextPos::new(
-            range.end.paragraph,
-            range.end.offset + pos.offset - end.offset,
-        )
-    } else {
-        TextPos::new(
-            pos.paragraph - end.paragraph + range.end.paragraph,
-            pos.offset,
-        )
-    }
 }
