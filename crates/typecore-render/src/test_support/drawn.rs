@@ -33,14 +33,31 @@ pub struct Drawn {
     pub pattern: bool,
 }
 
-/// Every path of `items`, groups entered and their transforms applied, in drawing order.
-pub fn paths(items: &[Item]) -> Vec<Drawn> {
+/// A path or a run of text a drawing drew.
+#[derive(Clone, Debug)]
+pub enum Leaf {
+    Path(Drawn),
+    Run(Run),
+}
+
+/// Every path and every run of text of `items`, groups entered and their transforms applied, in drawing
+/// order.
+pub fn leaves(items: &[Item]) -> Vec<Leaf> {
     let mut out = Vec::new();
     walk(items, Affine::IDENTITY, false, &mut out);
     out
 }
 
-fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Drawn>) {
+/// Every path of `items`, groups entered and their transforms applied, in drawing order.
+pub fn paths(items: &[Item]) -> Vec<Drawn> {
+    let path = |leaf| match leaf {
+        Leaf::Path(path) => Some(path),
+        Leaf::Run(_) => None,
+    };
+    leaves(items).into_iter().filter_map(path).collect()
+}
+
+fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Leaf>) {
     for item in items {
         match item {
             Item::Path(p) => {
@@ -48,7 +65,7 @@ fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Drawn>) {
                     Paint::Solid(c) => Some(*c),
                     _ => None,
                 };
-                out.push(Drawn {
+                out.push(Leaf::Path(Drawn {
                     bounds: at.covering(tight_bounds(&p.path)),
                     fill: p.fill.as_ref().and_then(|f| solid(&f.paint)),
                     stroke: p
@@ -92,7 +109,27 @@ fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Drawn>) {
                         .fill
                         .as_ref()
                         .is_some_and(|f| matches!(f.paint, Paint::Pattern(_))),
-                });
+                }));
+            }
+            Item::Glyphs(run) => {
+                let o = at.apply(run.origin());
+                let (from, along) = (
+                    at.apply(Point::new(0.0, 0.0)),
+                    at.apply(Point::new(1.0, 0.0)),
+                );
+                let turn = libm::atan2(along.y - from.y, along.x - from.x).to_degrees();
+                out.push(Leaf::Run(Run {
+                    text: run.text().to_owned(),
+                    x: o.x,
+                    y: o.y,
+                    size: run.size(),
+                    fill: run.fill.as_ref().and_then(|f| match &f.paint {
+                        Paint::Solid(c) => Some(*c),
+                        _ => None,
+                    }),
+                    turned: along.y != from.y,
+                    turn,
+                }));
             }
             Item::Group(g) => walk(
                 &g.items,
@@ -100,7 +137,7 @@ fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Drawn>) {
                 filtered || g.filter.is_some() || g.mask.is_some(),
                 out,
             ),
-            Item::Picture(_) | Item::Glyphs(_) | Item::Warp(_) => {}
+            Item::Picture(_) | Item::Warp(_) => {}
         }
     }
 }
@@ -145,38 +182,11 @@ pub struct Run {
 
 /// Every run of text of `items`, groups entered, in drawing order.
 pub fn runs(items: &[Item]) -> Vec<Run> {
-    let mut out = Vec::new();
-    walk_runs(items, Affine::IDENTITY, &mut out);
-    out
-}
-
-fn walk_runs(items: &[Item], at: Affine, out: &mut Vec<Run>) {
-    for item in items {
-        match item {
-            Item::Glyphs(run) => {
-                let o = at.apply(run.origin());
-                let (from, along) = (
-                    at.apply(Point::new(0.0, 0.0)),
-                    at.apply(Point::new(1.0, 0.0)),
-                );
-                let turn = libm::atan2(along.y - from.y, along.x - from.x).to_degrees();
-                out.push(Run {
-                    text: run.text().to_owned(),
-                    x: o.x,
-                    y: o.y,
-                    size: run.size(),
-                    fill: run.fill.as_ref().and_then(|f| match &f.paint {
-                        Paint::Solid(c) => Some(*c),
-                        _ => None,
-                    }),
-                    turned: along.y != from.y,
-                    turn,
-                });
-            }
-            Item::Group(g) => walk_runs(&g.items, at.then(g.transform), out),
-            Item::Path(_) | Item::Picture(_) | Item::Warp(_) => {}
-        }
-    }
+    let run = |leaf| match leaf {
+        Leaf::Run(run) => Some(run),
+        Leaf::Path(_) => None,
+    };
+    leaves(items).into_iter().filter_map(run).collect()
 }
 
 /// The runs of `items` that say `text`.

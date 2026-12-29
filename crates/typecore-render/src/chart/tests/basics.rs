@@ -5,7 +5,9 @@ use typecore_model::chart::{
 };
 
 use crate::chart::common::pt_px;
-use crate::chart::rig::{Drawn, Rig, chart_data, colour, filled, paths, runs_of, series, stroked};
+use crate::chart::rig::{
+    Drawn, Leaf, Rig, chart_data, colour, filled, leaves, paths, runs_of, series, stroked,
+};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -105,6 +107,25 @@ fn a_title_is_drawn() {
         runs_of(&Rig::default().draw_text(&c, W, H), "My Chart").len(),
         1
     );
+}
+
+/// PowerPoint 16.114 for Mac drew the title of a chart after its plot and before its legend, over the
+/// columns where it takes no room of its own (`testing/powerpoint-probes/chart-drawing`).
+#[test]
+fn a_title_stands_over_the_plot_and_under_the_legend() {
+    let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0], "00FF00")]);
+    c.vary_colors = Some(false);
+    c.title = Some("Revenue".to_owned());
+    c.title_overlay = Some(true);
+    c.legend = Some(ChartLegend::default());
+    let items = Rig::default().draw_text(&c, W, H);
+    let green = Some(colour("00FF00"));
+    let named = leaves(&items).into_iter().filter_map(|leaf| match leaf {
+        Leaf::Path(path) => (path.fill == green).then_some("green"),
+        Leaf::Run(run) => (run.text == "Revenue").then_some("title"),
+    });
+    let named: Vec<_> = named.collect();
+    assert_eq!(named, ["green", "green", "title", "green"]);
 }
 
 /// PowerPoint 16.113 for Mac drew a title stating no colour and no face in black, with an

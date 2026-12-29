@@ -29,8 +29,8 @@ use crate::page_pictures::PagePictures;
 use crate::page_work::PageWork;
 use crate::spec::Paints;
 pub(crate) use crate::test_support::drawn::{
-    Drawn, Run, colour, filled, fills, groups, hex, last_width, near, numbers, paths, runs,
-    runs_of, segments, stroked,
+    Drawn, Leaf, Run, colour, filled, fills, groups, hex, last_width, leaves, near, numbers, paths,
+    runs, runs_of, segments, stroked,
 };
 use crate::test_support::{CLR_SCHEME, Files, part, xml};
 use crate::text::{Faces, PAGE_CHARACTERS};

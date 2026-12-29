@@ -1,7 +1,6 @@
-//! A chart in its frame: the chart space's fill and border, the title, the plot area, the
-//! plot of the chart's type, the legend, the data table, the axis titles and the
-//! display-unit labels, in the order PowerPoint layers them (SlideGlance 1's
-//! `render_chart_in`).
+//! A chart in its frame: the chart space's fill and border, the plot area, the plot of the
+//! chart's type, the title, the legend, the data table, the axis titles and the
+//! display-unit labels, in the order PowerPoint layers them.
 
 use typecore_draw::Item;
 use typecore_model::chart::{
@@ -189,21 +188,6 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         return Ok(out);
     }
     let layout = chart_layout(chart, w, h)?;
-    if let Some(title) = chart.shown_title() {
-        let text = chart.chart_title_text(&title, w)?;
-        // Seated in its box as an axis title is, and lower by what East Asian text adds.
-        let title_box = layout.title.unwrap_or(Rect::new(0.0, 0.0, w, 0.0));
-        let mut anchor = title_text_anchor(title_box, chart.title_ascent(&text), 0.0);
-        anchor.y += chart.baseline_extra(&text);
-        let placed = resolve_layout(chart.title_layout.as_ref(), w, h, anchor);
-        out.extend(text_box(
-            chart,
-            &chart.title_look,
-            moved(title_box, anchor, placed),
-        )?);
-        out.extend(chart.text(&text, (placed.x, placed.y), Anchor::Middle, None)?);
-    }
-
     let (left_axis, bottom_axis) = if matches!(chart.bar_direction, Some(BarDirection::Bar)) {
         (chart.category_axis.as_ref(), chart.value_axis.as_ref())
     } else {
@@ -236,6 +220,23 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         .with_names(layout.names.as_ref());
     if plot.w > 0.0 && plot.h > 0.0 {
         out.extend(plot_items(&plot_chart, plot_rect, frame, &layout)?);
+    }
+
+    // Over the plot, where one that takes no room of its own stands
+    // (`testing/powerpoint-probes/chart-drawing`).
+    if let Some(title) = chart.shown_title() {
+        let text = chart.chart_title_text(&title, w)?;
+        // Seated in its box as an axis title is, and lower by what East Asian text adds.
+        let title_box = layout.title.unwrap_or(Rect::new(0.0, 0.0, w, 0.0));
+        let mut anchor = title_text_anchor(title_box, chart.title_ascent(&text), 0.0);
+        anchor.y += chart.baseline_extra(&text);
+        let placed = resolve_layout(chart.title_layout.as_ref(), w, h, anchor);
+        out.extend(text_box(
+            chart,
+            &chart.title_look,
+            moved(title_box, anchor, placed),
+        )?);
+        out.extend(chart.text(&text, (placed.x, placed.y), Anchor::Middle, None)?);
     }
 
     if let (Some(stated), Some(laid)) = (&chart.legend, &layout.legend)
