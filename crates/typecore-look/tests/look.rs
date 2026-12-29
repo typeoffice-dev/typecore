@@ -20,10 +20,10 @@ use typecore_look::palette::Palette;
 use typecore_look::tokens::button::{ALERT, ROW};
 use typecore_look::tokens::dialog::{
     ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_ICON, ALERT_ICON_AT, ALERT_LINE_HEIGHT,
-    ALERT_MESSAGE_MARGIN, ALERT_MESSAGE_TOP_WITHOUT_ICON, ALERT_WIDTH, BODY_MARGIN,
-    FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW,
-    OUTLINE_DISCLOSURE_AT, OUTLINE_DISCLOSURE_HEIGHT, OUTLINE_DISCLOSURE_WIDTH, OUTLINE_INDENT,
-    OUTLINE_TEXT_AT, RADIO_ROW, TABLE_ROW,
+    ALERT_MESSAGE_MARGIN, ALERT_MESSAGE_TOP_WITHOUT_ICON, ALERT_WIDTH, BODY_MARGIN, COLUMN_GAP,
+    FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, HINT_TEXT, LABEL_WIDTH,
+    LIST_ROW, OUTLINE_DISCLOSURE_AT, OUTLINE_DISCLOSURE_HEIGHT, OUTLINE_DISCLOSURE_WIDTH,
+    OUTLINE_INDENT, OUTLINE_TEXT_AT, RADIO_ROW, ROW_GAP, TABLE_ROW,
 };
 use typecore_look::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
 use typecore_look::tokens::{checkbox, text};
@@ -424,12 +424,14 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
 /// The dialog frame's chrome is viewer.md 「대화상자 치수」's, measured on PowerPoint 16.114's
 /// dialogs: a 31 title bar (the heading and its line) with a 13 bold title 20 in, a body 20 in
 /// on every side, and a button row 16 under its line, 20 above the box's foot and 20 in, its
-/// buttons 12 apart. An alert is 260 wide with no heading: the app's icon 52 a side 26 in from
-/// the top left, its message 22 in, its first line 100 under the box's top (24 with no icon),
-/// its lines 16 apart and 16 above the button row, whose buttons are 28 high, 16 in from the
-/// sides and the foot and 8 apart. A dialog's radio rows stand 18 apart, its check rows 22, a
-/// list's rows 24 and a table list's rows 19; an outline's disclosure is 13 by 17, 2 in, its
-/// top rows' names 17 in and each level 16 further in.
+/// buttons 12 apart. The names of its fields take a column of 90, the fields 10 behind it and 8
+/// under each other, and a sentence that explains it is 11.5 high. An alert is 260 wide with no
+/// heading: the app's icon 52 a side 26 in from the top left, its message 22 in, its first line
+/// 100 under the box's top (24 with no icon), its lines 16 apart and 16 above the button row,
+/// whose buttons are 28 high, 16 in from the sides and the foot and 8 apart. A dialog's radio
+/// rows stand 18 apart, its check rows 22, a list's rows 24 and a table list's rows 19; an
+/// outline's disclosure is 13 by 17, 2 in, its top rows' names 17 in and each level 16 further
+/// in.
 #[test]
 fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
@@ -454,6 +456,8 @@ fn the_dialog_chrome_is_viewer_mds() {
         (20, 20, 16, 20)
     );
     assert_eq!(FOOTER_BUTTON_GAP, 12.0);
+    assert_eq!((LABEL_WIDTH, COLUMN_GAP, ROW_GAP), (90.0, 10.0, 8.0));
+    assert_eq!(HINT_TEXT, 11.5);
     assert_eq!(ALERT_WIDTH, 260.0);
     assert_eq!(
         (

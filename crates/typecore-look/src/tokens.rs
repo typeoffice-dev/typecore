@@ -490,6 +490,14 @@ pub mod button {
         icon: IconSize::S14,
         gap: 5.0,
     };
+    /// The box of a value picked in another window (viewer.md 「위젯」 대화상자 글자 칸): a dialog's
+    /// text field, [`super::field::DIALOG_HEIGHT`] high with the border inside it.
+    pub const FIELD: ButtonMetrics = ButtonMetrics {
+        text: super::text::BODY,
+        padding: (super::field::PADDING - super::LINE_WIDTH, 4.25),
+        icon: IconSize::S14,
+        gap: super::field::GAP,
+    };
     /// The start page's 「찾아보기…」 (mockup `.vw-openrow .pbtn`).
     pub const LARGE: ButtonMetrics = ButtonMetrics {
         text: super::text::LARGE,
@@ -571,6 +579,14 @@ pub mod dialog {
     pub const HEADING_LINK_GAP: f32 = 4.0;
     /// The space around the body: 20 at its sides and above and below it.
     pub const BODY_MARGIN: Margin = Margin::same(20);
+    /// A body's names and the fields of their values in two columns (viewer.md 「대화상자 치수」
+    /// 이름과 칸; mockup `.vw-dlgf`): the names' column, the gap after it and the gap between two
+    /// rows. A field takes what the names leave of the body.
+    pub const LABEL_WIDTH: f32 = 90.0;
+    pub const COLUMN_GAP: f32 = 10.0;
+    pub const ROW_GAP: f32 = 8.0;
+    /// The text size of a sentence that explains what a dialog asks (mockup `.dlg .hint`).
+    pub const HINT_TEXT: f32 = 11.5;
     /// The space around the button row: 20 at its ends, 16 above it and 20 below it.
     pub const FOOTER_MARGIN: Margin = Margin {
         left: 20,

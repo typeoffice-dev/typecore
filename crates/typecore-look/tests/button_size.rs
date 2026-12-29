@@ -6,14 +6,14 @@ use crate::common;
 
 use std::sync::Arc;
 
-use egui::{Event, Rect, Theme, pos2, vec2};
+use egui::{Event, Rect, Role, Shape, Theme, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
 use typecore_l10n::{Language, Localizer, ScreenText};
 use typecore_look::Look;
 use typecore_look::icons::Icon;
-use typecore_look::widgets::{Button, FailedPage, MessageBar, MessageKind};
+use typecore_look::widgets::{Button, FailedPage, MessageBar, MessageKind, TextField};
 
 use common::copy;
 
@@ -206,4 +206,90 @@ fn a_button_held_to_a_width_cuts_its_text_and_says_it_whole_under_the_pointer() 
         .push(Event::PointerMoved(held.center()));
     h.run_steps(30);
     assert_eq!(told(&h), 1, "the tip says the text whole");
+}
+
+/// The box of a value picked in another window stands among a dialog's fields as one of them: as
+/// high and as wide as they are, its value where theirs stands after an icon, its arrow at its
+/// end, and a value longer than the box cut inside it.
+#[test]
+fn a_button_drawn_as_a_field_is_one_of_the_dialogs_fields() {
+    const WIDTH: f32 = 200.0;
+    struct Picked {
+        look: Look,
+        app: Arc<AppFonts>,
+        l10n: Localizer,
+        text: String,
+        rects: [Rect; 3],
+    }
+    let state = Picked {
+        look: Look::new(),
+        app: common::app_fonts(),
+        l10n: common::localizer(Language::Korean),
+        text: String::from("분기 보고.pdf"),
+        rects: [Rect::NOTHING; 3],
+    };
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(600.0, 200.0))
+        .build_ui_state(
+            |ui, s: &mut Picked| {
+                if s.look.fonts().is_none() {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                }
+                s.look.apply_once(ui.ctx());
+                let (look, l10n) = (&s.look, &s.l10n);
+                let picked = |value: &'static str, name: &'static str| {
+                    Button::secondary(look, copy(l10n, value))
+                        .icon(Icon::Folder)
+                        .as_field(copy(l10n, name), WIDTH)
+                };
+                let name = copy(l10n, "w-pdf-file-name");
+                s.rects = [
+                    ui.add(TextField::new(look, &mut s.text, name, WIDTH).dialog())
+                        .rect,
+                    ui.add(picked("w-start-page", "w-open-at-start")).rect,
+                    ui.add(picked("w-fetch-fonts", "w-notes-pane")).rect,
+                ];
+            },
+            state,
+        );
+    h.run();
+    let s = h.state();
+    let [_, short, long] = s.rects;
+    for rect in [short, long] {
+        assert_eq!(rect.size(), vec2(WIDTH, 25.5), "{rect:?}");
+    }
+    let words = |id: &'static str| copy(&s.l10n, id).as_str().to_owned();
+    let lines: Vec<(Rect, String)> = h
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(t) => Some((t.visual_bounding_rect(), t.galley.rows[0].text().to_owned())),
+            _ => None,
+        })
+        .collect();
+    let drawn = |field: Rect| {
+        lines
+            .iter()
+            .find(|(line, _)| field.contains(line.center()))
+            .unwrap_or_else(|| panic!("nothing is written in {field:?}: {lines:?}"))
+    };
+    let (line, text) = drawn(short);
+    assert_eq!(*text, words("w-start-page"));
+    // 8 to the icon, 14 of it, and 6 to the value.
+    assert!((line.left() - short.left() - 28.0).abs() < 1.5, "{line:?}");
+    let (line, text) = drawn(long);
+    assert!(text.ends_with('…'), "{text}");
+    // The arrow, 12 wide, stands 8 before the end and 6 after the value.
+    assert!(line.right() <= long.right() - 26.0, "{line:?} in {long:?}");
+    // A screen reader reads what the value is before the value, and the value whole.
+    for (name, value) in [
+        ("w-open-at-start", "w-start-page"),
+        ("w-notes-pane", "w-fetch-fonts"),
+    ] {
+        let read = format!("{}: {}", words(name), words(value));
+        h.get_by_role_and_label(Role::Button, &read);
+    }
 }

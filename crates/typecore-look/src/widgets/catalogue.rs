@@ -193,7 +193,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     CatalogueEntry {
         widget: "Button",
         parts: &[],
-        mockup: ".pbtn and .pbtn.primary, as fxMsgbar and vwEmpty place them",
+        mockup: ".pbtn and .pbtn.primary, as fxMsgbar and vwEmpty place them; as a field: 위치 of 「뷰어 · PDF로 내보내기」 (parts/70-viewer.js, .vw-dlgf .vw-in)",
     },
     CatalogueEntry {
         widget: "button_row",

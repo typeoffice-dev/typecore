@@ -1076,6 +1076,41 @@ fn text_fields_snapshot() {
     finish(&mut h, "text_fields");
 }
 
+/// A dialog's fields of a value picked in another window, beside its text field: the folder's
+/// name, one the box has no room for, and one that cannot be pressed.
+#[test]
+fn picked_fields_snapshot() {
+    let mut h = harness(840.0, 52.0, 1.0, |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Frame::new()
+            .fill(colors(ui).panel)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    let name = copy(l10n, "w-pdf-file-name");
+                    ui.add(TextField::new(look, &mut s.filled, name, 240.0).dialog());
+                    let picked = |value: &'static str, width: f32| {
+                        Button::secondary(look, copy(l10n, value))
+                            .icon(Icon::Folder)
+                            .as_field(copy(l10n, "w-open-at-start"), width)
+                    };
+                    ui.add(picked("w-start-page", 240.0));
+                    ui.add(picked("w-fetch-fonts", 120.0));
+                    ui.add(picked("w-start-page", 120.0).enabled(false));
+                });
+            });
+    });
+    // A field shortens the value it has no room for, the second one's too in a longer language.
+    finish_allowing_ellipsis(
+        &mut h,
+        "picked_fields",
+        &["w-fetch-fonts", "w-start-page"],
+        &[],
+    );
+}
+
 /// A field of several lines, as the description of 「대체 텍스트」 draws it (mockup stAltPane's
 /// .st-field): three lines, words wrapped, empty with its hint and with words in it.
 #[test]
@@ -3033,6 +3068,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ),
     ("buttons", &["Button", "button_row"]),
     ("text_fields", &["TextField"]),
+    ("picked_fields", &["Button", "TextField"]),
     ("checkboxes", &["Checkbox"]),
     ("swatches", &["Swatches", "scrolled_across", "Label"]),
     ("color_picker", &["ColorPicker"]),
@@ -3436,6 +3472,7 @@ fn every_gallery_frame_fits_in_every_language() {
         ("light_submenu_snapshot", light_submenu_snapshot),
         ("buttons_snapshot", buttons_snapshot),
         ("text_fields_snapshot", text_fields_snapshot),
+        ("picked_fields_snapshot", picked_fields_snapshot),
         (
             "multiline_text_field_snapshot",
             multiline_text_field_snapshot,

@@ -22,6 +22,7 @@ use std::fmt;
 use egui::{Grid, Key as EguiKey, Ui, Widget, vec2};
 use typecore_l10n::{Args, Key, Language, Localizer, Message};
 use typecore_look::Look;
+use typecore_look::tokens::dialog::{COLUMN_GAP, LABEL_WIDTH, ROW_GAP};
 use typecore_look::widgets::{DialogButton, DialogKind, DialogSpec, Label, TextField, Tone};
 // The language a repair writes its text in, apart from the UI language of the same name.
 use typecore_model::language::Language as RepairLanguage;
@@ -34,13 +35,6 @@ use crate::keys::{
     PANELS_UNVERIFIED_YES,
 };
 use crate::platform::system_date;
-
-/// The label column's width (mockup `.vw-dlgf`: 90).
-const LABEL_WIDTH: f32 = 90.0;
-
-/// The gap after the label column and between the rows (mockup `.vw-dlgf`: gap 8 10).
-const COLUMN_GAP: f32 = 10.0;
-const ROW_GAP: f32 = 8.0;
 
 /// The text of the questions that names what the product's documents are, each a key of the
 /// product's own screen text.
