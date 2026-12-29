@@ -100,7 +100,7 @@ fn plot_items(
         ChartType::Area => area_chart(chart, plot, frame),
         ChartType::Scatter => scatter_chart(chart, plot, frame),
         ChartType::Bubble => bubble_chart(chart, plot, frame),
-        ChartType::Radar => radar_chart(chart, plot, frame),
+        ChartType::Radar => radar_chart(chart, plot, frame, layout.web_half),
         ChartType::Stock => stock_chart(chart, plot),
         ChartType::Surface => solid::surface_chart(chart, plot),
         ChartType::OfPie => of_pie_chart(chart, plot),

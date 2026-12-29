@@ -3,14 +3,18 @@
 
 use typecore_model::chart::ChartAxis;
 
-use super::axes::is_factor;
+use super::axes::{is_factor, labels_drawn};
 use super::bands::Bands;
 use crate::chart::common::axis::axis_text;
+use crate::chart::common::breaks::NameLine;
+use crate::chart::common::line::{TextLine, face_lines};
+use crate::chart::common::pt_px;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{
     TITLE_PAD_X, TITLE_PAD_Y, UNIT_LABEL_BELOW_GAP, UNIT_LABEL_BELOW_ROOM, UNIT_LABEL_END,
     UNIT_LABEL_GAP, UNIT_LABEL_ROOM, UNIT_LABEL_TOP,
 };
+use crate::chart::radial::radar::widest_value_label;
 use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::text::{UnitLabel, unit_label};
 use crate::error::RenderError;
@@ -94,6 +98,69 @@ impl<'a> Units<'a> {
             out.push((label, at));
         }
         Ok(out)
+    }
+}
+
+/// The label of the display unit of a radar chart's value axis.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `radars`: it stands level beside
+/// the top of the web, whatever turn it states, as far before it as it would stand before the axis of a
+/// column chart whose labels are as wide, and the web is the largest in the room it leaves on its right.
+/// At 10 to 28 pt, named by PowerPoint and typed.
+pub(super) struct UnitBesideWeb<'a>(Labelled<'a>);
+
+/// What the label of a radar chart's display unit takes of the room beyond its width, how far it ends
+/// before the labels of an axis beside the web, and how far under the top of the web its line starts, pt.
+const BESIDE_WEB_ROOM_PT: f64 = 12.0;
+const BESIDE_WEB_GAP_PT: f64 = 4.5;
+const BESIDE_WEB_TOP_PT: f64 = 1.5;
+
+/// The label of the display unit of `chart`, a radar chart, where its value axis draws labels.
+pub(super) fn unit_beside_web<'a>(
+    chart: &'a Chart<'_, '_>,
+) -> Result<Option<UnitBesideWeb<'a>>, RenderError> {
+    let Some(axis) = chart.value_axis.as_ref().filter(|a| labels_drawn(Some(a))) else {
+        return Ok(None);
+    };
+    let label = unit_label(chart, axis, false)?;
+    Ok(label.map(|label| UnitBesideWeb((UnitLabel { turn: 0.0, ..label }, axis))))
+}
+
+impl UnitBesideWeb<'_> {
+    /// The room it takes at the left of the web, px.
+    pub(super) fn room(&self, chart: &Chart<'_, '_>) -> f64 {
+        chart.unit_label_extent(&self.0.0).0 + pt_px(BESIDE_WEB_ROOM_PT)
+    }
+
+    /// The label and its box in a frame `w` by `h` px beside `plot`, the square of the web, which stands in
+    /// a box twice `half` px on its shorter side.
+    pub(super) fn placed(
+        self,
+        chart: &Chart<'_, '_>,
+        (w, h): (f64, f64),
+        plot: Rect,
+        half: f64,
+    ) -> Result<(UnitLabel, Rect), RenderError> {
+        let (label, axis) = self.0;
+        let (across, along) = chart.unit_label_extent(&label);
+        let offset = axis_text(chart, Some(axis))?.side_offset();
+        let beside = offset + widest_value_label(chart, half)? + pt_px(BESIDE_WEB_GAP_PT);
+        let line = TextLine {
+            size: label.size(),
+            metrics: chart.look_metrics(&label.look),
+        };
+        let words = [NameLine::from(label.text.clone())];
+        let under = face_lines(chart, (&label.look, line.metrics), &words)
+            .and_then(|faces| line.on_whole_points(&faces).first().copied())
+            .unwrap_or_else(|| line.ascent());
+        let auto = Rect::new(
+            plot.x - beside - across,
+            plot.y + pt_px(BESIDE_WEB_TOP_PT) + under - chart.look_ascent(&label.look),
+            across,
+            along,
+        );
+        let at = moved(&label, w, h, auto);
+        Ok((label, at))
     }
 }
 

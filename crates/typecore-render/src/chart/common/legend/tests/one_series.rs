@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::deck::{points, solid, text};
+use crate::chart::rig::parts::{points, solid, text};
 
 mod across;
 

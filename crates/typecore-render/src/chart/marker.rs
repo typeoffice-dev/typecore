@@ -194,6 +194,19 @@ pub(crate) fn label_clearance(marker: Option<&ChartMarker<'_>>, look: &MarkerLoo
     }
 }
 
+/// How far what [`series_marker`] draws of `marker` reaches from its point, px: half of its size and of
+/// the line round it.
+pub(crate) fn marker_reach(
+    chart: &Chart<'_, '_>,
+    marker: Option<&ChartMarker<'_>>,
+    look: &MarkerLook,
+) -> Result<f64, RenderError> {
+    let stated = marker.and_then(|m| m.look).unwrap_or_default();
+    let line = chart.env.outline(stated.line)?;
+    let line_px = line.map_or(look.outline_px, |line| line.width);
+    Ok((marker_pt(marker, look) * 96.0 / 72.0 + line_px) / 2.0)
+}
+
 /// One point's marker of a line or scatter series at `(cx, cy)`: what `marker` states, with
 /// [`MarkerLook`] filling in what it leaves out. `max_pt` caps the width (a legend key's). A marker
 /// stating `none` draws nothing, `picture` the marker's picture fill where it states one, and one

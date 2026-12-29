@@ -7,7 +7,7 @@ use typecore_color::Rgb;
 
 use super::axis::ChartAxis;
 use super::labels::{ChartDataLabels, ChartLegend};
-use super::read::point_names;
+use super::read::{point_names, under};
 use super::series::{ChartCategoryLabel, ChartSeries, PointName};
 use crate::resolve::{Effects, Fill};
 use crate::schema::a;
@@ -184,6 +184,13 @@ impl ChartData<'_> {
     pub fn point_names(&self) -> Vec<PointName> {
         let count = self.series.first().map_or(0, |series| series.values.len());
         point_names(self.series.iter().map(|series| series.across), count)
+    }
+
+    /// The names of the categories, each after the names of the groups it stands in, the outermost
+    /// first and a blank between two: what a category is called where no row of the groups' names
+    /// stands beside its own.
+    pub fn grouped_names(&self) -> Vec<String> {
+        under(self.categories.clone(), &self.category_levels)
     }
 }
 

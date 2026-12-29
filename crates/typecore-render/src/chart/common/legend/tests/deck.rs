@@ -1,28 +1,12 @@
 //! The chart parts of the deck of `testing/powerpoint-probes/side-legend` as its `make_deck.py` writes
 //! them, from what `readings.json` says each slide states, as far as the legend and the plot go by them.
 
-use std::fmt::Display;
 use std::ops::Range;
 
 use serde_json::{Value, json};
 
 use super::one_series;
-
-/// The text `value` holds.
-pub(super) fn text(value: &Value) -> &str {
-    value.as_str().expect("a text")
-}
-
-/// The numbers `value` lists.
-pub(super) fn numbers<const N: usize>(value: &Value) -> [f64; N] {
-    let list = value.as_array().expect("a list");
-    std::array::from_fn(|i| list[i].as_f64().expect("a number"))
-}
-
-/// A fill of `rgb`.
-pub(super) fn solid(rgb: &str) -> String {
-    format!(r#"<a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill>"#)
-}
+use crate::chart::rig::parts::{points, solid, text};
 
 /// A line of `rgb`: `a:ln` as `stroke` (a width, pt, and a dash) states it, one of no fill for none.
 fn stroke(rgb: &str, stroke: &Value) -> String {
@@ -49,14 +33,6 @@ fn stroke(rgb: &str, stroke: &Value) -> String {
         r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill>{dash}</a:ln>"#,
         width * 12_700.0
     )
-}
-
-/// The points `values` of a `c:strCache` or a `c:numCache`.
-pub(super) fn points<T: Display>(values: &[T]) -> String {
-    let point = |(i, value): (usize, &T)| format!(r#"<c:pt idx="{i}"><c:v>{value}</c:v></c:pt>"#);
-    let count = values.len();
-    format!(r#"<c:ptCount val="{count}"/>"#)
-        + &values.iter().enumerate().map(point).collect::<String>()
 }
 
 /// How a chart of the deck draws its series.

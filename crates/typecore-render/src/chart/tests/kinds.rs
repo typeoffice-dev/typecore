@@ -32,17 +32,35 @@ fn a_bubble_is_as_opaque_as_its_fill() {
     }
 }
 
+/// The rings of a radar chart are the gridlines of its value axis and its spokes stand on those of its
+/// category axis: one without axes is its outline alone (`testing/powerpoint-probes/chart-drawing`,
+/// `radars`).
 #[test]
-fn a_radar_draws_a_ring_grid_and_a_polygon() {
-    let c = chart_data(
+fn a_radar_draws_the_web_its_axes_state_and_an_outline() {
+    let mut c = chart_data(
         ChartType::Radar,
         vec![series(&[1.0, 2.0, 3.0, 4.0], "00AA00")],
     );
-    let items = Rig::default().draw(&c, W, H);
-    let grid = stroked(&items, "D9D9D9");
-    // Five rings and a spoke for each of the three categories.
-    assert_eq!(grid.len(), 8);
-    assert_eq!(stroked(&items, "00AA00").len(), 1);
+    let drawn = |c: &ChartData<'_>| {
+        let items = Rig::default().draw(c, W, H);
+        ["000000", "00AA00"].map(|colour| stroked(&items, colour).len())
+    };
+    assert_eq!(drawn(&c), [0, 1]);
+    c.value_axis = Some(ChartAxis {
+        delete: Some(false),
+        major_gridlines: true,
+        min: Some(0.0),
+        max: Some(4.0),
+        major_unit: Some(1.0),
+        ..ChartAxis::default()
+    });
+    assert_eq!(drawn(&c), [4, 1]);
+    c.category_axis = Some(ChartAxis {
+        delete: Some(false),
+        major_gridlines: true,
+        ..ChartAxis::default()
+    });
+    assert_eq!(drawn(&c), [8, 1]);
 }
 
 #[test]

@@ -24,7 +24,7 @@ use crate::schema::{a, c};
 
 pub use amount::stated_points;
 pub(crate) use amount::stated_runs;
-pub(crate) use cache::{held, point_names};
+pub(crate) use cache::{held, point_names, under};
 pub(crate) use tokens::cell_format;
 
 use axis::{AxisView, axes_of};

@@ -257,7 +257,7 @@ const OVER_CHARACTERS: usize = 1 << 20;
 /// PowerPoint 16.114 for Mac named the points of a column and of a pie chart whose categories stand
 /// in groups 2024 and 2025 "2024 Q1", "2024 Q2", "2025 Q3" and "2025 Q4"
 /// (`testing/powerpoint-probes/side-legend`).
-fn under(mut names: Vec<String>, levels: &[Vec<ChartCategoryLabel>]) -> Vec<String> {
+pub(crate) fn under(mut names: Vec<String>, levels: &[Vec<ChartCategoryLabel>]) -> Vec<String> {
     let mut left = OVER_CHARACTERS;
     for level in levels {
         let mut groups = level.iter().peekable();

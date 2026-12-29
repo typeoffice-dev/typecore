@@ -8,11 +8,10 @@ use typecore_model::chart::{
 };
 use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
-use typecore_text::text_block::line_face_line;
 
 use super::breaks::NameLine;
 use super::colors::{legend_lists_points, point_color, series_label};
-use super::line::TextLine;
+use super::line::{TextLine, face_lines};
 use super::pt_px;
 use super::stroke::SeriesLine;
 use super::values::point_name;
@@ -22,7 +21,7 @@ use crate::chart::layout::legend::LegendLayout;
 use crate::chart::marker::{MarkerLook, point_marker, series_marker};
 use crate::chart::paint::{rect_path, segment};
 use crate::chart::scale::Rect;
-use crate::chart::text::{holds_east_asian, measured};
+use crate::chart::text::measured;
 use crate::chart::trendline::{MAX_TRENDLINES, legend_name, stroke as trendline_stroke};
 use crate::error::RenderError;
 use crate::spec::line::DashStyle;
@@ -364,21 +363,18 @@ pub(crate) fn legend(
 ///
 /// A name without East Asian words stands its lines one line of the legend's face apart, whatever
 /// the script of the others; each line of a name with some takes the line of the faces it is drawn
-/// in ([`TextLine::on_whole_points`]).
+/// in ([`TextLine::on_whole_points`]), the box of the first as high as they are on average.
 fn baselines(chart: &Chart<'_, '_>, text: &LegendText, lines: &[NameLine]) -> Vec<f64> {
-    if !lines.iter().any(|line| holds_east_asian(&line.text)) {
-        let first = text.line.around(0.0);
-        let apart = text.line.height();
+    let line = text.line;
+    let Some(faces) = face_lines(chart, (&text.look, line.metrics), lines) else {
+        let first = line.around(0.0);
+        let apart = line.height();
         return (0..lines.len()).map(|n| first + n as f64 * apart).collect();
-    }
-    let props = text.look.props();
-    let face = |line: &NameLine| {
-        let pieces = [(line.text.as_str(), &props)];
-        line_face_line(pieces, None, true, chart.measurer())
-            .unwrap_or_else(|| text.line.metrics.face_line())
     };
-    let faces: Vec<_> = lines.iter().map(face).collect();
-    text.line.on_whole_points(&faces)
+    let whole: f64 = faces.iter().map(|face| face.line * line.size).sum();
+    let half = (whole / faces.len() as f64 + line.over()) / 2.0;
+    let under_top = line.on_whole_points(&faces);
+    under_top.into_iter().map(|under| under - half).collect()
 }
 
 #[cfg(test)]

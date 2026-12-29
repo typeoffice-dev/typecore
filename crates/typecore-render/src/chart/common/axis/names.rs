@@ -1,17 +1,19 @@
 //! The text an axis's tick labels are drawn in and how far they stand from their axis.
 
-use typecore_draw::Item;
 use typecore_font::text_measurer::FaceExtents;
 use typecore_model::chart::{ChartAxis, LabelAlign, TickMark, tick_label_turn};
 use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
 
+pub(crate) use self::set::Stand;
 use super::setting::is_upright;
-use crate::chart::common::breaks::{NameLine, lines_of};
+use crate::chart::common::breaks::lines_of;
 use crate::chart::common::line::TextLine;
 use crate::chart::common::{pt_px, tick_extent};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
+
+mod set;
 
 /// How far below the line of an axis along the bottom the box of its tick labels starts, in
 /// multiples of the ascent of their face at their size; their baseline stands the ascent, a whole
@@ -139,7 +141,7 @@ impl AxisText {
     }
 
     /// How much taller than its lines the box of a level label is, px.
-    pub(super) fn over_line(&self) -> f64 {
+    pub(crate) fn over_line(&self) -> f64 {
         self.text_line().over()
     }
 
@@ -226,10 +228,7 @@ impl AxisText {
     /// How far the box of `lines` lines of text, the widest `width` px, reaches along the axis its
     /// names stand on the foot of and away from it, turned by `turn`.
     pub(super) fn block_extent(&self, turn: f64, width: f64, lines: usize) -> (f64, f64) {
-        let turn = turn.to_radians();
-        let (sin, cos) = (libm::sin(turn).abs(), libm::cos(turn).abs());
-        let deep = lines as f64 * self.line();
-        (width * cos + deep * sin, width * sin + deep * cos)
+        turned_extent(turn, width, lines as f64 * self.line())
     }
 
     /// What labels of a value axis up the side, the widest `width` px, take: away from the axis,
@@ -262,137 +261,14 @@ impl AxisText {
         };
         (across, reach)
     }
-
-    /// The first baseline of `lines` lines whose block's middle stands at `middle`.
-    fn first_baseline(&self, middle: f64, lines: usize) -> f64 {
-        middle + self.ascent() - lines as f64 * self.line() / 2.0
-    }
-
-    /// The lines of one name, turned by `turn`, at the foot or the top of a plot, its category's
-    /// slot `slot` px wide around `cx`.
-    ///
-    /// The box of level lines starts two thirds of the ascent from the axis, each line aligned in
-    /// the slot. A turned name's box starts there too: the end nearer the axis stands on the tick,
-    /// upright ones their middle, their lines beside one another and centred in their box.
-    pub(crate) fn set_along(
-        &self,
-        chart: &Chart<'_, '_>,
-        (turn, lines): (f64, &[NameLine]),
-        (cx, slot): (f64, f64),
-        stand: Stand,
-    ) -> Result<Vec<Item>, RenderError> {
-        let count = lines.len();
-        if turn.abs() < f64::EPSILON {
-            let (x, anchor) = self.in_slot(cx, slot);
-            let first = match stand {
-                Stand::Under(axis_y) => self.below(axis_y),
-                Stand::Over(axis_y) => {
-                    self.above(axis_y) - count.saturating_sub(1) as f64 * self.line()
-                }
-            };
-            return self.lines(chart, lines, (x, first), anchor, None);
-        }
-        let width = self.widest_of(chart, lines);
-        let (_, across) = self.block_extent(turn, width, count);
-        let away = self.box_gap() + self.offset + across / 2.0;
-        let along = libm::cos(turn.to_radians()) * width / 2.0;
-        let lean = if is_upright(turn) {
-            0.0
-        } else {
-            along.copysign(turn)
-        };
-        let (x, y) = match stand {
-            Stand::Under(axis_y) => (cx + lean, axis_y + away),
-            Stand::Over(axis_y) => (cx - lean, axis_y - away),
-        };
-        self.lines(
-            chart,
-            lines,
-            (x, self.first_baseline(y, count)),
-            Anchor::Middle,
-            Some((turn, x, y)),
-        )
-    }
-
-    /// The lines of one label, turned by `turn`, beside an axis up the plot, `tick_y` its tick and
-    /// `near_x` where its box ends on the side of the axis, `right` of it or left.
-    ///
-    /// A leaning label's end stands level with the tick, an upright one's middle. The lines of a
-    /// label of several are centred in their box.
-    pub(crate) fn set_beside(
-        &self,
-        chart: &Chart<'_, '_>,
-        (turn, lines): (f64, &[NameLine]),
-        (near_x, tick_y): (f64, f64),
-        right: bool,
-    ) -> Result<Vec<Item>, RenderError> {
-        let count = lines.len();
-        let level = turn.abs() < f64::EPSILON;
-        if level && count == 1 {
-            let anchor = if right { Anchor::Start } else { Anchor::End };
-            return self.lines(chart, lines, (near_x, self.beside(tick_y)), anchor, None);
-        }
-        let width = self.widest_of(chart, lines);
-        let (across, _) = self.block_extent(turn, width, count);
-        let outward = if right { 1.0 } else { -1.0 };
-        let x = near_x + outward * across / 2.0;
-        if level {
-            let first = self.beside(tick_y) - (count - 1) as f64 * self.line() / 2.0;
-            return self.lines(chart, lines, (x, first), Anchor::Middle, None);
-        }
-        let y = if is_upright(turn) {
-            tick_y
-        } else {
-            tick_y + outward * libm::sin(turn.to_radians()) * width / 2.0
-        };
-        self.lines(
-            chart,
-            lines,
-            (x, self.first_baseline(y, count)),
-            Anchor::Middle,
-            Some((turn, x, y)),
-        )
-    }
-
-    /// The widest of `lines`, px.
-    fn widest_of(&self, chart: &Chart<'_, '_>, lines: &[NameLine]) -> f64 {
-        lines
-            .iter()
-            .map(|line| chart.measure(&self.look, line.own()))
-            .fold(0.0, f64::max)
-    }
-
-    /// `lines` one under another from the baseline `first`, all turned about one point. A line
-    /// that is cut stands where it would without its ellipsis, which hangs past its end.
-    fn lines(
-        &self,
-        chart: &Chart<'_, '_>,
-        lines: &[NameLine],
-        (x, first): (f64, f64),
-        anchor: Anchor,
-        turn: Option<(f64, f64, f64)>,
-    ) -> Result<Vec<Item>, RenderError> {
-        let mut out = Vec::new();
-        for (at, line) in lines.iter().enumerate() {
-            let baseline = first + at as f64 * self.line();
-            let past =
-                chart.measure(&self.look, &line.text) - chart.measure(&self.look, line.own());
-            let x = match anchor {
-                Anchor::Start => x,
-                Anchor::Middle => x + past / 2.0,
-                Anchor::End => x + past,
-            };
-            out.extend(chart.label(&self.look, &line.text, (x, baseline), anchor, turn)?);
-        }
-        Ok(out)
-    }
 }
 
-/// The axis line the names of an axis along the plot stand under or over, px.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Stand {
-    Under(f64),
-    Over(f64),
+/// How far a block `width` px wide and `deep` px high reaches along the axis it stands on the foot of and
+/// away from it, turned by `turn`.
+pub(super) fn turned_extent(turn: f64, width: f64, deep: f64) -> (f64, f64) {
+    let turn = turn.to_radians();
+    let (sin, cos) = (libm::sin(turn).abs(), libm::cos(turn).abs());
+    (width * cos + deep * sin, width * sin + deep * cos)
 }
 
 /// The text `axis`'s tick labels draw in. Tick labels follow the rule the chart's body text

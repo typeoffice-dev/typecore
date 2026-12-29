@@ -7,7 +7,8 @@ use typecore_model::chart::{ChartAxis, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 
 pub(crate) use self::names::{AxisText, Stand, axis_text};
-pub(crate) use self::setting::{END_MARGIN, NameRoom, Names};
+pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
+pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
 use super::values::value_text;
 use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};
 use crate::chart::context::Chart;
@@ -22,6 +23,7 @@ use crate::spec::line::LineFill;
 
 pub(crate) mod names;
 mod setting;
+mod spokes;
 
 /// The colour of a line the chart states no outline for (an axis, its tick marks, a
 /// gridline, a series line joining an of-pie chart's plots): `tx1`. The built-in style does

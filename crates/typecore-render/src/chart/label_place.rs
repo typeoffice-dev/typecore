@@ -28,6 +28,8 @@ pub(crate) use fit::{Fit, Level, Rim};
 use slice::place_on_slice;
 pub(crate) use spread::{LabelBox, LeaderWay, Outside, spread};
 
+use crate::chart::common::pt_px;
+
 mod disc;
 mod fit;
 mod slice;
@@ -202,14 +204,13 @@ pub(crate) enum Host {
     },
     /// A point: a marker of `radius` px (0 for none) or a bubble.
     Point { x: f64, y: f64, radius: f64 },
-    /// A vertex of a radar series, on the spoke running out at `angle`
-    /// (radians, as the spokes are drawn): its label stands outward of it
-    /// by default, above, below or beside it as the spoke points.
+    /// A vertex of a radar series: a marker of `radius` px, and `out`,
+    /// where the middle of its label stands by default.
     Spoke {
         x: f64,
         y: f64,
         radius: f64,
-        angle: f64,
+        out: (f64, f64),
     },
     /// An area's band at `x`, from `top` to `bottom`.
     Band { x: f64, top: f64, bottom: f64 },
@@ -284,20 +285,7 @@ impl Host {
                 }
             }
             Self::Point { .. } => LabelPosition::R,
-            Self::Spoke { angle, .. } => {
-                let (dx, dy) = (libm::cos(*angle), libm::sin(*angle));
-                if dx.abs() >= dy.abs() {
-                    if dx >= 0.0 {
-                        LabelPosition::R
-                    } else {
-                        LabelPosition::L
-                    }
-                } else if dy < 0.0 {
-                    LabelPosition::T
-                } else {
-                    LabelPosition::B
-                }
-            }
+            Self::Spoke { .. } => LabelPosition::OutEnd,
             Self::Band { .. } => LabelPosition::Ctr,
             Self::Slice { inner, .. } if *inner > 0.0 => LabelPosition::Ctr,
             Self::Slice { .. } | Self::Disc(_) => LabelPosition::BestFit,
@@ -374,6 +362,14 @@ fn centred(x: f64, y: f64, g: &LabelGeom) -> Placed {
     }
 }
 
+/// A label whose box is centred on `(x, y)`, a place on a radar chart's spoke: the first baseline
+/// stands a whole number of points under the top of the box, as those of tick labels do.
+fn on_spoke(x: f64, y: f64, g: &LabelGeom) -> Placed {
+    let mut at = centred(x, y, g);
+    at.y += pt_px((g.ascent / pt_px(1.0)).round()) - g.ascent;
+    at
+}
+
 /// Where the label of `g` stands at `pos` (the host's own when `None`).
 pub(crate) fn place(host: &Host, pos: Option<LabelPosition>, g: &LabelGeom) -> Placed {
     let pos = pos.unwrap_or_else(|| host.default_position());
@@ -424,6 +420,11 @@ pub(crate) fn place(host: &Host, pos: Option<LabelPosition>, g: &LabelGeom) -> P
                     on_mark(f64::midpoint(tip, base), y, g)
                 }
             }
+        }
+        Host::Spoke { out: (x, y), .. }
+            if matches!(pos, LabelPosition::OutEnd | LabelPosition::BestFit) =>
+        {
+            on_spoke(x, y, g)
         }
         Host::Point { x, y, radius } | Host::Spoke { x, y, radius, .. } => match pos {
             LabelPosition::T | LabelPosition::OutEnd | LabelPosition::BestFit => {

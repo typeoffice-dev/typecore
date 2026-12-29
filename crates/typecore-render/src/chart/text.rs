@@ -216,6 +216,12 @@ impl Chart<'_, '_> {
         self.face_metrics(Some(&face), self.theme_minor_font_ea.as_deref())
     }
 
+    /// The vertical metrics of the face `look` is measured in.
+    pub(crate) fn look_metrics(&self, look: &TextLook) -> FaceExtents {
+        let look = measured(look);
+        self.face_metrics(look.face.as_deref(), look.ea_face.as_deref())
+    }
+
     /// How far a line of body text stating `body` stands its baseline below its top, px.
     pub(crate) fn body_ascent(&self, body: Option<&a::TextBody>) -> f64 {
         let face = self.body_face(body);
@@ -504,7 +510,8 @@ impl UnitLabel {
 /// `c:dispUnitsLbl` draws the unit's name in the chart's body face at 10 pt bold, turned to
 /// read upward beside an axis up the side and level under one along the bottom; a
 /// `custUnit` names itself `x 1000`. A label stating `c:tx/c:rich` with runs that state no
-/// size or face draws them 18 pt Arial, not bold, as an unstated chart title draws. A
+/// size or face draws them 18 pt Arial, not bold, as an unstated chart title draws, and in the
+/// theme's minor face, bold, where their paragraph states defaults, as a title does. A
 /// `c:txPr` whose `a:bodyPr rot="0"` sets it level, its size, weight and colour applying.
 /// PowerPoint writes the unit's name in its interface language; the name is drawn in the
 /// language the caller passes ([`crate::renderer::Renderer::ui_language`]) and a label stating
@@ -543,14 +550,21 @@ pub(crate) fn unit_label(
         look.size_pt = stated_size_pt(Some(rich))
             .or_else(|| stated_size_pt(props))
             .unwrap_or(UNSTATED_RICH_UNIT_PT);
+        let defaults = states_defaults(rich);
         look.face = Some(
             stated_face(schemes, Some(rich))
                 .or_else(|| stated_face(schemes, props))
-                .unwrap_or_else(|| UNSTATED_TITLE_FACE.to_owned()),
+                .unwrap_or_else(|| {
+                    if defaults {
+                        chart.body_face(props)
+                    } else {
+                        UNSTATED_TITLE_FACE.to_owned()
+                    }
+                }),
         );
         look.bold = stated_bold(Some(rich))
             .or_else(|| stated_bold(props))
-            .unwrap_or(false);
+            .unwrap_or(defaults);
         if let Some(color) = stated_color(&chart.env.palette, Some(rich))? {
             look.color = color;
         }
@@ -566,6 +580,12 @@ pub(crate) fn unit_label(
         layout: label.layout,
         frame: chart.env.look(&label.look)?,
     }))
+}
+
+/// Whether a paragraph of `rich` states what its runs are drawn in by default.
+fn states_defaults(rich: &a::TextBody) -> bool {
+    let mut stated = rich.p.iter().filter_map(|p| p.p_pr.as_deref());
+    stated.any(|p| p.def_r_pr.is_some())
 }
 
 /// What the theme and the chart style give `data`'s text: the theme's minor faces, the

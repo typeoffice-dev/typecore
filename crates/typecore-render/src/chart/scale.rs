@@ -93,7 +93,14 @@ pub(crate) enum Padding {
     /// A scatter chart: the same 5 % it leaves at the far end. The same
     /// data plotted as scatter points ran from 245, 278 and 94.
     Scatter,
+    /// A radar chart: half the data's range, and none at the far end. PowerPoint 16.114 for Mac ran
+    /// webs over 18..30 from 0 to 30, over 104..110 from 100 to 110 and over -5..30 from -10 to 30
+    /// (`testing/powerpoint-probes/chart-drawing`, `radars`).
+    Radar,
 }
+
+/// The most intervals an automatic axis is ever divided into.
+pub(crate) const MAX_INTERVALS: f64 = 10.0;
 
 /// The most intervals an automatic axis of `length` px may be divided
 /// into, when its tick labels are `label_px` high.
@@ -106,7 +113,6 @@ pub(crate) enum Padding {
 /// `floor((length + 2.9 f) / (4 f))` (a 10 pt axis of 241 px took 5 and
 /// one of 476 px took 9). Neither ever took more than 10.
 pub(crate) fn interval_budget(length: f64, label_px: f64, horizontal: bool) -> u32 {
-    const MAX_INTERVALS: f64 = 10.0;
     let f = label_px.max(1.0);
     let count = if horizontal {
         (length + 2.9 * f) / (4.0 * f)
@@ -131,35 +137,36 @@ pub(crate) fn interval_budget(length: f64, label_px: f64, horizontal: bool) -> u
 /// each end (-10..30 ran from -15 to 35).
 pub(crate) fn fitted_bounds(data_min: f64, data_max: f64, padding: Padding) -> (f64, f64) {
     const FAR: f64 = 0.05;
-    let near = match padding {
-        Padding::Category => 0.5,
-        Padding::Scatter => FAR,
+    let (near, far) = match padding {
+        Padding::Category => (0.5, FAR),
+        Padding::Scatter => (FAR, FAR),
+        Padding::Radar => (0.5, 0.0),
     };
     if data_min >= 0.0 && data_max >= 0.0 {
         if data_max <= 0.0 {
             return (0.0, 1.0);
         }
         if data_min * 6.0 < data_max * 5.0 {
-            return (0.0, data_max * (1.0 + FAR));
+            return (0.0, data_max * (1.0 + far));
         }
         let range = data_max - data_min;
         if range <= 0.0 {
-            return (0.0, data_max * (1.0 + FAR));
+            return (0.0, data_max * (1.0 + far));
         }
-        return (data_min - near * range, data_max + FAR * range);
+        return (data_min - near * range, data_max + far * range);
     }
     if data_min <= 0.0 && data_max <= 0.0 {
         if data_max * 6.0 > data_min * 5.0 {
-            return (data_min * (1.0 + FAR), 0.0);
+            return (data_min * (1.0 + far), 0.0);
         }
         let range = data_max - data_min;
         if range <= 0.0 {
-            return (data_min * (1.0 + FAR), 0.0);
+            return (data_min * (1.0 + far), 0.0);
         }
-        return (data_min - FAR * range, data_max + near * range);
+        return (data_min - far * range, data_max + near * range);
     }
     let range = data_max - data_min;
-    (data_min - FAR * range, data_max + FAR * range)
+    (data_min - far * range, data_max + far * range)
 }
 
 /// The smallest step of 1, 2 or 5 times a power of ten that divides

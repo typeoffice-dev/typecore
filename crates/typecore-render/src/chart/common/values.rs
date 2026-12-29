@@ -70,14 +70,6 @@ pub(crate) fn point_name(chart: &ChartData<'_>, name: PointName) -> String {
         .unwrap_or_else(|| value_text(value, code))
 }
 
-/// The largest value across all series, and 0 at least.
-pub(crate) fn get_max_value(series: &[ChartSeries<'_>]) -> f64 {
-    series
-        .iter()
-        .flat_map(|s| s.values.iter().copied())
-        .fold(0.0_f64, f64::max)
-}
-
 /// How the series of a bar, line or area chart stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stacking {

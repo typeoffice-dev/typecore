@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 
-use super::super::deck::points;
 use super::{listed, numbers, words};
+use crate::chart::rig::parts::points;
 
 const ACROSS: [f64; 4] = [1.0, 2.5, 3.2, 4.8];
 const DAYS: [u32; 4] = [45_292, 45_323, 45_352, 45_383];

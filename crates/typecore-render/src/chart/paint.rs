@@ -384,6 +384,14 @@ pub(crate) fn polygon(points: &[(f64, f64)]) -> Result<Option<Path>, RenderError
     if points.len() < 3 {
         return Ok(None);
     }
+    closed_line(points)
+}
+
+/// The closed line through `points`, there and back through two; `None` for fewer.
+pub(crate) fn closed_line(points: &[(f64, f64)]) -> Result<Option<Path>, RenderError> {
+    if points.len() < 2 {
+        return Ok(None);
+    }
     let mut b = PathBuilder::new();
     for (i, p) in points.iter().enumerate() {
         if i == 0 {

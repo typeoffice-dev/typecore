@@ -19,6 +19,8 @@ use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language}
 use typecore_model::schema::{a, c};
 use typecore_text::EquationFace;
 
+pub(crate) use self::letters::Letters;
+use self::letters::Shown;
 use super::PAGE_POINTS;
 use super::context::{Chart, Env, Sink};
 use super::frame::chart_items;
@@ -36,6 +38,10 @@ use crate::test_support::{CLR_SCHEME, Files, part, xml};
 use crate::text::{Faces, PAGE_CHARACTERS};
 use crate::three_d::PAGE_PLANES;
 use crate::ui_language::UiLanguage;
+
+pub(crate) mod against;
+mod letters;
+pub(crate) mod parts;
 
 /// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
 /// format scheme.
@@ -279,9 +285,30 @@ impl Rig {
         data: &ChartData<'_>,
         f: impl FnOnce(&Chart<'_, '_>) -> R,
     ) -> R {
+        Self::with_faces(|faces| {
+            let equations = EquationFace::new(MathFontSource::bundled);
+            self.with_text(data, faces, Some(&equations), f)
+        })
+    }
+
+    /// [`Rig::with`] with the chart's text as wide as `letters`, its runs drawn where they stand.
+    pub(crate) fn with_letters<R>(
+        &self,
+        data: &ChartData<'_>,
+        letters: &Letters,
+        f: impl FnOnce(&Chart<'_, '_>) -> R,
+    ) -> R {
+        Self::with_faces(|faces| {
+            let equations = EquationFace::new(MathFontSource::bundled);
+            self.with_text(data, &Shown { letters, faces }, Some(&equations), f)
+        })
+    }
+
+    /// `f` applied to a measurer that holds DejaVu Sans for the faces the decks of the probes state.
+    fn with_faces<R>(f: impl FnOnce(&dyn TextMeasurer) -> R) -> R {
         let bytes = include_bytes!("../../../../testing/fixtures/fonts/DejaVuSans.ttf");
         let mut resolver = BufferFontResolver::new();
-        for family in ["Calibri", "Arial"] {
+        for family in ["Calibri", "Arial", "Malgun Gothic"] {
             resolver.insert(
                 family,
                 FontFace::from_bytes(bytes.to_vec(), 0).expect("a face"),
@@ -289,9 +316,12 @@ impl Rig {
         }
         let mapping = FontMapping::new();
         let scripts = ScriptFontContext::new(BTreeMap::new(), BTreeMap::new());
-        let measurer = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
-        let equations = EquationFace::new(MathFontSource::bundled);
-        self.with_text(data, &measurer, Some(&equations), f)
+        f(&PairedTextMeasurer::new(
+            &resolver,
+            &scripts,
+            &mapping,
+            CjkPlatform::Other,
+        ))
     }
 
     /// [`Rig::draw`] with the chart's text measured and drawn in DejaVu Sans.

@@ -1,8 +1,13 @@
 //! The line a chart's small text stands on: its tick labels and the names of its legend.
 
 use typecore_font::text_measurer::{FaceExtents, FaceLine};
+use typecore_text::chart::TextLook;
+use typecore_text::text_block::line_face_line;
 
+use super::breaks::NameLine;
 use super::pt_px;
+use crate::chart::context::Chart;
+use crate::chart::text::holds_east_asian;
 
 /// How much taller than the face's single line the box a flat chart draws a line of tick labels in
 /// is, above and below the line alike: this much of the size for every em of the line, less
@@ -48,24 +53,40 @@ impl TextLine {
         y + self.ascent() - (self.height() + self.over()) / 2.0
     }
 
-    /// The baselines of a name with East Asian words, px under the middle of the box of its first
-    /// line, its lines as high as the lines of their faces, `faces`: each a whole number of points
-    /// under the top of the name. The box of the first line is as high as the lines are on average.
+    /// The baselines of a name with East Asian words, px under the top of its box, its lines as high as
+    /// the lines of their faces, `faces`: each a whole number of points under the top.
     ///
     /// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`: names of one to four
     /// lines in Malgun Gothic at 10 to 32 pt, some with lines of Latin words alone, and in Yu Gothic
     /// and SimSun at 18 pt, in legends of Calibri and of Malgun Gothic, within the 0.24 pt its PDF
-    /// states places on.
+    /// states places on; and names round radar charts (`testing/powerpoint-probes/chart-drawing`,
+    /// `radars`).
     pub(crate) fn on_whole_points(self, faces: &[FaceLine]) -> Vec<f64> {
         let size_pt = self.size / pt_px(1.0);
-        let whole: f64 = faces.iter().map(|face| face.line).sum();
-        let line = whole / faces.len().max(1) as f64;
-        let top = -(line * self.size + self.over()) / 2.0;
         let mut foot = 0.0;
         let baseline = |face: &FaceLine| {
             foot += face.line;
-            top + pt_px(((foot - face.descent) * size_pt).round())
+            pt_px(((foot - face.descent) * size_pt).round())
         };
         faces.iter().map(baseline).collect()
     }
+}
+
+/// The lines of the faces each of `lines` is drawn in, the lines of one name in `look`, `metrics` those
+/// of its Latin face; `None` for a name without East Asian words, whose lines are all as high as those of
+/// the Latin face.
+pub(crate) fn face_lines(
+    chart: &Chart<'_, '_>,
+    (look, metrics): (&TextLook, FaceExtents),
+    lines: &[NameLine],
+) -> Option<Vec<FaceLine>> {
+    if !lines.iter().any(|line| holds_east_asian(&line.text)) {
+        return None;
+    }
+    let props = look.props();
+    let face = |line: &NameLine| {
+        let pieces = [(line.text.as_str(), &props)];
+        line_face_line(pieces, None, true, chart.measurer()).unwrap_or_else(|| metrics.face_line())
+    };
+    Some(lines.iter().map(face).collect())
 }

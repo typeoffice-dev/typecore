@@ -5,8 +5,10 @@ use typecore_model::chart::{LayoutTarget, ManualLayout};
 
 use super::axes::is_factor;
 use super::sides::AxisSides;
-use crate::chart::common::axis::END_MARGIN;
-use crate::chart::layout_metrics::{INSET, LABEL_TITLE_GAP};
+use crate::chart::common::axis::{AxisText, END_MARGIN};
+use crate::chart::layout_metrics::{
+    BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, INSET, LABEL_TITLE_GAP,
+};
 use crate::chart::scale::{Rect, resolve_layout};
 
 /// Where a plot area laid out in `factor` mode starts before its `x` and `y` move it: the
@@ -35,6 +37,13 @@ fn factor_auto(layout: &ManualLayout, w: f64, h: f64, region: Rect, auto: Rect) 
         placed.y = region.y + (region.h - placed.h) / 2.0;
     }
     placed
+}
+
+/// The band labels in `text` reaching `extent` px take under the plot, from the inset, with no
+/// title under them ([`BOTTOM_LABEL_FOOT`]): category and value labels alike.
+pub(super) fn foot_band(text: &AxisText, extent: f64) -> f64 {
+    extent + BOTTOM_LABEL_ASCENT_SHARE * text.metrics.ascent * text.size + BOTTOM_LABEL_FOOT - INSET
+        + text.offset
 }
 
 /// The room the second pair's value axis takes on each side of the plot: its labels, its
@@ -144,9 +153,20 @@ pub(super) fn places_plot(layout: &ManualLayout) -> bool {
 /// its labels.
 pub(super) fn manual_box(
     layout: &ManualLayout,
-    (w, h): (f64, f64),
+    frame: (f64, f64),
     outer: Rect,
     bands: &Bands,
+) -> Rect {
+    stated_box(layout, frame, outer, bands.inner(outer, false))
+}
+
+/// The rectangle `layout` states in a frame `w` by `h` px whose title and legend leave `outer`, for
+/// what the automatic layout puts at `placed`.
+pub(super) fn stated_box(
+    layout: &ManualLayout,
+    (w, h): (f64, f64),
+    outer: Rect,
+    placed: Rect,
 ) -> Rect {
     let auto = factor_auto(
         layout,
@@ -159,7 +179,7 @@ pub(super) fn manual_box(
             outer.w + 2.0 * INSET,
             outer.h + 2.0 * INSET,
         ),
-        bands.inner(outer, false),
+        placed,
     );
     resolve_layout(Some(layout), w, h, auto)
 }

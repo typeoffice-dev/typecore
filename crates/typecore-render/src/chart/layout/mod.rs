@@ -14,6 +14,7 @@ pub(crate) mod axes;
 mod bands;
 pub(crate) mod legend;
 mod names;
+mod radar;
 mod second;
 pub(crate) mod sides;
 mod turned;
@@ -24,9 +25,10 @@ use typecore_model::chart::{
 };
 
 use self::axes::{SOLID_LABEL_SCALE, labels_drawn};
-use self::bands::{Bands, manual_plot, places_plot, title_gap};
+use self::bands::{Bands, foot_band, manual_plot, places_plot, title_gap};
 use self::legend::{LegendLayout, legend_layout};
 use self::names::{level_band, set_names};
+use self::radar::radar_layout;
 pub(crate) use self::second::SecondAxisPlace;
 use self::second::{FirstSide, Second};
 use self::sides::{axis_sides, is_round};
@@ -36,13 +38,12 @@ use crate::chart::cartesian::axes::{
     category_axis_inside_in, scatter_axes_inside, value_axis_inside,
 };
 use crate::chart::cartesian::scatter::scatter_scales;
-use crate::chart::common::axis::{AxisText, Names, axis_text};
+use crate::chart::common::axis::{Names, axis_text};
 use crate::chart::common::unit_divisor;
 use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{
-    AXIS_TITLE_SHARE, BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, EDGE, INSET, SIDE_LABEL_LEFT,
-    SIDE_LABEL_TOP, TOP_RIGHT_GAP, TOP_RIGHT_LIFT,
+    AXIS_TITLE_SHARE, EDGE, INSET, SIDE_LABEL_LEFT, SIDE_LABEL_TOP, TOP_RIGHT_GAP, TOP_RIGHT_LIFT,
 };
 use crate::chart::scale::{Rect, resolve_layout, tick_label_position};
 use crate::chart::table::{TABLE_FOOT_MARGIN, TABLE_MARGIN, table_room};
@@ -54,6 +55,8 @@ use crate::error::RenderError;
 pub(crate) struct ChartLayout {
     /// The plot area inside its axis labels: the rectangle gridlines span.
     pub plot: Rect,
+    /// What the title and the legend leave the plot and its axes of the frame.
+    pub room: Rect,
     /// The legend.
     pub legend: Option<LegendLayout>,
     /// The chart title's box.
@@ -72,13 +75,29 @@ pub(crate) struct ChartLayout {
     pub unit_labels: Vec<(UnitLabel, Rect)>,
     /// The names of the category axis; `None` where the chart draws none along its plot.
     pub names: Option<Names>,
+    /// Half the shorter side of the box the web of a radar chart stands in with its names, px, which its
+    /// value axis takes its automatic scale by.
+    pub web_half: Option<f64>,
 }
 
-/// The band labels in `text` reaching `extent` px take under the plot, from the inset, with no
-/// title under them ([`BOTTOM_LABEL_FOOT`]): category and value labels alike.
-fn foot_band(text: &AxisText, extent: f64) -> f64 {
-    extent + BOTTOM_LABEL_ASCENT_SHARE * text.metrics.ascent * text.size + BOTTOM_LABEL_FOOT - INSET
-        + text.offset
+impl ChartLayout {
+    /// The layout of a chart with no axis along the sides of its plot `plot`, which stands in `room`.
+    fn bare(plot: Rect, room: Rect, legend: Option<LegendLayout>, title: Option<Rect>) -> Self {
+        Self {
+            plot,
+            room,
+            legend,
+            title,
+            left_title: None,
+            bottom_title: None,
+            second_title: None,
+            receding_title: None,
+            second_axis: SecondAxisPlace::default(),
+            unit_labels: Vec::new(),
+            names: None,
+            web_half: None,
+        }
+    }
 }
 
 /// The chart's automatic layout inside a `w` x `h` frame, with a manual plot area layout
@@ -137,13 +156,9 @@ pub(crate) fn chart_layout(
         }
     }
 
+    let room = Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
     if is_round(chart) {
-        let region = resolve_layout(
-            chart.plot_area_layout.as_ref(),
-            w,
-            h,
-            Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0)),
-        );
+        let region = resolve_layout(chart.plot_area_layout.as_ref(), w, h, room);
         let kept = chart.round_label_scale();
         // A 3D pie is a tilted disc fitted into the whole region (`chart-3d`, `kinds` page
         // 4: PowerPoint 16.114 drew it 516 pt wide in a 611 by 297 pt plot), less the labels'
@@ -155,23 +170,16 @@ pub(crate) fn chart_layout(
             let side = region.w.min(region.h) * kept;
             (side, side)
         };
-        return Ok(ChartLayout {
-            plot: Rect::new(
-                region.x + (region.w - pw) / 2.0,
-                region.y + (region.h - ph) / 2.0,
-                pw,
-                ph,
-            ),
-            legend,
-            title,
-            left_title: None,
-            bottom_title: None,
-            second_title: None,
-            receding_title: None,
-            second_axis: SecondAxisPlace::default(),
-            unit_labels: Vec::new(),
-            names: None,
-        });
+        let (x, y) = (
+            region.x + (region.w - pw) / 2.0,
+            region.y + (region.h - ph) / 2.0,
+        );
+        let plot = Rect::new(x, y, pw, ph);
+        return Ok(ChartLayout::bare(plot, room, legend, title));
+    }
+
+    if chart.chart_type == ChartType::Radar && !chart.is_combo {
+        return radar_layout(chart, (w, h), ChartLayout::bare(room, room, legend, title));
     }
 
     // A horizontal bar chart runs its category axis up the left side and its value axis
@@ -472,9 +480,6 @@ pub(crate) fn chart_layout(
         None => (left_title, bottom_title, None),
     };
     Ok(ChartLayout {
-        plot,
-        legend,
-        title,
         left_title,
         bottom_title,
         second_title,
@@ -482,6 +487,7 @@ pub(crate) fn chart_layout(
         second_axis: second.place(),
         unit_labels: units.placed(chart, (w, h), outer, plot, &bands)?,
         names,
+        ..ChartLayout::bare(plot, room, legend, title)
     })
 }
 

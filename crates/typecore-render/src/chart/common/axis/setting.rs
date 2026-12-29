@@ -10,6 +10,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 
 use self::breaking::words;
 pub(crate) use self::room::{END_MARGIN, NameRoom};
+pub(crate) use self::round::RoundNames;
 use super::names::AxisText;
 use crate::chart::common::breaks::{LINE_BREAK, NameLine};
 use crate::chart::context::Chart;
@@ -18,6 +19,7 @@ use crate::chart::dates::DateStep;
 mod breaking;
 mod dates;
 mod room;
+mod round;
 
 /// How far a name leans where the axis states no turn and level names do not fit: up to the right
 /// where the names drawn stand that far apart, upright where they stand closer.

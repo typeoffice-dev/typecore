@@ -2,23 +2,20 @@
 //! slide states, against what PowerPoint 16.114 for Mac drew of it: the box, the plot beside it, the
 //! keys and every line of the names, and the lines and the shapes of the plots of one series.
 
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 use typecore_color::ResolvedColor;
 use typecore_draw::LineCap;
-use typecore_font::text_measurer::{FaceExtents, FontStyle, TextMeasurer};
-use typecore_font::text_model::RunProperties;
 
 use super::*;
 use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
-use crate::chart::rig::{Drawn, Rig, paths};
+use crate::chart::rig::parts::{numbers, text};
+use crate::chart::rig::{Drawn, Letters, Rig, paths};
 
 mod deck;
 mod one_series;
 
-use deck::{chart_part, numbers, text};
+use deck::chart_part;
 
 const READINGS: &str =
     include_str!("../../../../../../testing/powerpoint-probes/side-legend/readings.json");
@@ -57,113 +54,14 @@ const LONGEST_KEY: f64 = 42.0;
 /// The colours of the series of the deck and of their points.
 const COLOURS: [&str; 6] = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
 
-/// The face PowerPoint draws the East Asian words of a text in that states none for them.
-const EAST_ASIAN_FACE: &str = "Malgun Gothic";
-
-/// The win ascent and descent and the `hhea` line of the faces of the deck, in em, and whether they
-/// are East Asian.
-const FACES: [(&str, f64, f64, f64, bool); 5] = [
-    ("Calibri", 0.952_148, 0.268_555, 1.220_703, false),
-    ("Arial", 0.905_273, 0.211_914, 1.149_902, false),
-    ("Malgun Gothic", 1.088_379, 0.241_699, 1.330_078, true),
-    ("Yu Gothic", 0.984_863, 0.302_246, 1.602_051, true),
-    ("SimSun", 0.859_375, 0.140_625, 1.140_625, true),
-];
-
-/// The faces PowerPoint drew the deck with: their lines and the advances of the letters in it.
-struct Letters(BTreeMap<String, BTreeMap<char, f64>>);
-
-impl Letters {
-    fn read() -> Self {
-        Self(serde_json::from_str(ADVANCES).expect("the advances"))
-    }
-
-    fn extents(family: Option<&str>) -> FaceExtents {
-        let (_, ascent, descent, hhea_line, east_asian) = FACES
-            .into_iter()
-            .find(|face| Some(face.0) == family)
-            .unwrap_or_else(|| panic!("no lines for {family:?}"));
-        FaceExtents {
-            ascent,
-            descent,
-            hhea_line,
-            east_asian,
-        }
-    }
-
-    /// The advance of `letter` in the first of `faces` that holds it, em.
-    fn advance(&self, letter: char, faces: [Option<&str>; 2]) -> f64 {
-        let held = |face: Option<&str>| self.0.get(face?)?.get(&letter).copied();
-        faces
-            .into_iter()
-            .chain([Some(EAST_ASIAN_FACE)])
-            .find_map(held)
-            .unwrap_or_else(|| panic!("no advance for {letter:?} in {faces:?}"))
-    }
-}
-
-impl TextMeasurer for Letters {
-    fn measure_text_width(
-        &self,
-        text: &str,
-        font_size_pt: f64,
-        _: FontStyle,
-        font_family: Option<&str>,
-        font_family_ea: Option<&str>,
-    ) -> f64 {
-        let em: f64 = text
-            .chars()
-            .map(|letter| self.advance(letter, [font_family, font_family_ea]))
-            .sum();
-        pt_px(em * font_size_pt)
-    }
-
-    fn get_line_height_ratio(&self, font_family: Option<&str>, _: Option<&str>) -> f64 {
-        let face = Self::extents(font_family);
-        face.ascent + face.descent
-    }
-
-    fn get_ascender_ratio(&self, font_family: Option<&str>, _: Option<&str>) -> f64 {
-        Self::extents(font_family).ascent
-    }
-
-    fn face_extents(&self, font_family: Option<&str>, _: Option<&str>) -> Option<FaceExtents> {
-        Some(Self::extents(font_family))
-    }
-
-    fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
-        let (latin, east_asian) = (
-            props.font_family.as_deref(),
-            props.font_family_ea.as_deref(),
-        );
-        let of_letter = |letter: char| {
-            let held = Self::extents(latin).east_asian;
-            if held || !holds_east_asian(letter.encode_utf8(&mut [0; 4])) {
-                latin
-            } else {
-                east_asian.or(Some(EAST_ASIAN_FACE))
-            }
-        };
-        let mut families: Vec<_> = text.chars().map(of_letter).collect();
-        families.dedup();
-        families.into_iter().map(Self::extents).collect()
-    }
-}
-
 /// The corners of `rect`, pt.
 fn corners(rect: Rect) -> [f64; 4] {
     [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h].map(|px| px / pt_px(1.0))
 }
 
-/// The corners of the area the chart of `slide` fills in the room `plot`, pt: a radar chart the
-/// largest square in the middle of it.
-fn filled(slide: &Value, plot: Rect) -> [f64; 4] {
+/// The corners of the area a chart fills in its plot `plot`, pt.
+fn filled(plot: Rect) -> [f64; 4] {
     let [x0, y0, x1, y1] = corners(plot);
-    if text(&slide["kind"]).ends_with("radar") {
-        let (x, y) = (f64::midpoint(x0, x1), f64::midpoint(y0, y1));
-        let half = (x1 - x0).min(y1 - y0) / 2.0;
-        return [x - half, y - half, x + half, y + half];
-    }
     [x0, y0, x1, y1.max(y0 + LEAST_HEIGHT)]
 }
 
@@ -298,8 +196,7 @@ impl Check {
     }
 
     /// The lines, the areas and the bars `items` draws of a chart of one series, each one PowerPoint
-    /// drew, and its lines in the order it drew them in. A radar chart stands elsewhere in its plot
-    /// than PowerPoint's, so that only the colours and the widths of its lines are compared.
+    /// drew, and its lines in the order it drew them in.
     fn plot(&mut self, items: &[Item], slide: &Value) {
         let Some(read) = slide["drawn"].as_array() else {
             return;
@@ -313,8 +210,8 @@ impl Check {
         if kind == "one bubble" || pulled {
             return;
         }
-        let elsewhere = kind.ends_with("radar");
-        let lined = elsewhere || ["one line", "one scatter", "one pair of lines"].contains(&kind);
+        let lined = kind.ends_with("radar")
+            || ["one line", "one scatter", "one pair of lines"].contains(&kind);
         let shapes = |path: &Drawn| {
             let bar = path.fill.is_some();
             Shape::of(path, if bar { BAR_WITHIN } else { LINE_WITHIN }, false)
@@ -328,15 +225,8 @@ impl Check {
             let long = (x1 - x0).max(y1 - y0) > LONGEST_KEY;
             shown && long && COLOURS.contains(&shape.colour.as_str())
         });
-        let same = |(shape, of): (&Shape, &Value)| {
-            if elsewhere {
-                shape.is_drawn_as(of)
-            } else {
-                shape.is(of)
-            }
-        };
         let all = if lined {
-            drawn.iter().zip(read).all(same)
+            drawn.iter().zip(read).all(|(shape, of)| shape.is(of))
         } else {
             drawn.iter().all(|shape| read.iter().any(|of| shape.is(of)))
                 && read.iter().all(|of| drawn.iter().any(|shape| shape.is(of)))
@@ -426,7 +316,7 @@ impl Shape {
 
 #[test]
 fn every_legend_stands_where_powerpoint_drew_it() {
-    let faces = Letters::read();
+    let faces = Letters::of(ADVANCES);
     let slides: Vec<Value> = serde_json::from_str(READINGS).expect("the readings");
     let mut misses = Vec::new();
     for (i, slide) in slides.iter().enumerate() {
@@ -448,7 +338,7 @@ fn every_legend_stands_where_powerpoint_drew_it() {
                 check.near("the box", corners(legend.placed), read, BOX_WITHIN);
             }
             let read = numbers(&slide["plot"]);
-            check.near("the plot", filled(slide, layout.plot), read, BOX_WITHIN);
+            check.near("the plot", filled(layout.plot), read, BOX_WITHIN);
             check.words(chart, &legend, slide);
             check.keys(chart, &legend, slide);
             check.plot(&chart_items(chart, w, h).expect("a chart"), slide);
