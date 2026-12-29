@@ -9,7 +9,7 @@ use typecore_model::chart::{
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::faces::{Facing, box_faces, faces_viewer};
+use super::faces::{Facing, MAX_PIECES, box_faces, faces_viewer};
 use super::shapes::solid;
 use super::space::tests::turned;
 use super::space::{P3, Space, View};
@@ -581,8 +581,8 @@ fn a_series_past_the_piece_budget_draws_no_labels() {
         c.three_d = true;
         runs_of(&Rig::default().draw_text(&c, 864.0, 444.0), "7.25").len()
     };
-    assert_eq!(labels_after(super::faces::MAX_PIECES - 2), 3);
-    assert_eq!(labels_after(super::faces::MAX_PIECES - 1), 0);
+    assert_eq!(labels_after(MAX_PIECES - 2), 3);
+    assert_eq!(labels_after(MAX_PIECES - 1), 0);
 }
 
 /// A surface whose every band states no fill draws no piece, yet its 2 x 399 x 399 triangles
