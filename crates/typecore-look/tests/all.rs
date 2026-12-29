@@ -10,6 +10,7 @@ mod color_picker;
 mod entry_sends;
 mod field_height;
 mod field_ime;
+mod find_popover;
 mod front;
 mod gesture;
 mod hosts;

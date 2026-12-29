@@ -279,6 +279,13 @@ enum Shown {
     Menu,
 }
 
+/// A row of 「더 보기」: a command, the find by its name, or a line between them.
+enum MoreRow<A> {
+    Command(ToolbarCommand<A>),
+    Find(ScreenText),
+    Separator,
+}
+
 /// How the row is laid out: each item's place and the find field's width.
 #[derive(Clone, Debug, PartialEq)]
 struct Plan {
@@ -616,6 +623,8 @@ impl<'a, A: Clone> Toolbar<'a, A> {
         let find_open_id = id.with("find open");
         let mut answer = ToolbarResponse::default();
         let mut menu = Vec::new();
+        // Whether a press asked for the field shown under the bar in this frame.
+        let mut find_asked = false;
         let mut more: Option<Response> = None;
         let mut find_anchor: Option<Response> = None;
         let mut find_field = None;
@@ -651,7 +660,17 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                 more = Some(more_button(ui));
             }
             if shown == Shown::Menu {
-                menu.push(item);
+                menu.push(match item {
+                    ToolbarItem::Button(c) => MoreRow::Command(c),
+                    ToolbarItem::Separator => MoreRow::Separator,
+                    // The menu draws its name; the field itself stands under the menu's button,
+                    // the menu open or not.
+                    ToolbarItem::Find(f) => {
+                        let row = MoreRow::Find(f.name.clone());
+                        find_field = Some(f);
+                        row
+                    }
+                });
                 continue;
             }
             match item {
@@ -659,7 +678,7 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                     if separators[i] {
                         toolbar_separator(ui);
                     } else if menu_separators[i] {
-                        menu.push(ToolbarItem::Separator);
+                        menu.push(MoreRow::Separator);
                     }
                 }
                 ToolbarItem::Button(c) => {
@@ -720,7 +739,8 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                     let button = ui
                         .add(ToolbarButton::icon_only(look, Icon::Search, f.name.clone()).on(open));
                     if button.clicked() {
-                        toggle(ui, find_open_id);
+                        find_asked = !open;
+                        set_open(ui, find_open_id, find_asked);
                     }
                     find_anchor = Some(button);
                     find_field = Some(f);
@@ -738,7 +758,7 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for item in menu {
                     match item {
-                        ToolbarItem::Button(c) => {
+                        MoreRow::Command(c) => {
                             let mut row =
                                 MenuItem::new(look, MenuKind::Light, c.text).enabled(c.enabled);
                             if let Some(icon) = c.icon {
@@ -748,15 +768,11 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                                 answer.pressed = Some(c.action);
                             }
                         }
-                        ToolbarItem::Find(f) => {
-                            let row = MenuItem::new(look, MenuKind::Light, f.name.clone())
-                                .icon(Icon::Search);
-                            if ui.add(row).clicked() {
-                                set_open(ui, find_open_id, true);
-                            }
-                            find_field = Some(f);
+                        MoreRow::Find(name) => {
+                            let row = MenuItem::new(look, MenuKind::Light, name).icon(Icon::Search);
+                            find_asked |= ui.add(row).clicked();
                         }
-                        ToolbarItem::Separator => {
+                        MoreRow::Separator => {
                             menu_separator(ui, MenuKind::Light);
                         }
                     }
@@ -766,20 +782,22 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                 find_anchor = Some(more.clone());
             }
         }
-        if let (Some(anchor), Some(f)) = (find_anchor, find_field)
-            && let Some((field, step, popup)) = find_popup(ui, look, find_open_id, &anchor, f)
-        {
-            answer.find = Some(field);
-            answer.step = answer.step.or(step);
-            answer.find_popup = Some(popup);
+        // The press that opens the field gives it the keyboard, as the find's command does.
+        if let (Some(anchor), Some(mut f)) = (find_anchor, find_field) {
+            f.focus |= find_asked;
+            if let Some((field, step, popup)) = find_popup(ui, look, find_open_id, &anchor, f) {
+                answer.find = Some(field);
+                answer.step = answer.step.or(step);
+                answer.find_popup = Some(popup);
+            }
         }
         answer
     }
 }
 
 /// The find field shown under `anchor` while the row has no room for it, open while `open_id`
-/// says so or a command asks the field to take the keyboard; a click outside it or Escape closes
-/// it.
+/// says so or it is asked for (`f`'s focus: its command, or the press that opens it), which gives
+/// it the keyboard; a later click outside it or Escape closes it.
 fn find_popup(
     ui: &Ui,
     look: &Look,
@@ -833,7 +851,7 @@ fn find_popup(
         })?;
     // A click outside or Escape closes it; Escape also takes the keyboard from the field.
     let escaped = ui.input(|i| i.key_pressed(Key::Escape));
-    if (shown.response.clicked_elsewhere() && !anchor.clicked()) || escaped {
+    if (shown.response.clicked_elsewhere() && !focus) || escaped {
         set_open(ui, open_id, false);
     }
     let (field, step) = shown.inner;
@@ -853,11 +871,6 @@ fn step_buttons(ui: &mut Ui, look: &Look, steps: FindSteps) -> Option<FindStep> 
         step = Some(FindStep::Next);
     }
     step
-}
-
-fn toggle(ui: &Ui, id: Id) {
-    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    set_open(ui, id, !open);
 }
 
 fn set_open(ui: &Ui, id: Id, open: bool) {
