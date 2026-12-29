@@ -5,5 +5,6 @@ mod common;
 mod authored_defaults;
 mod named_file;
 mod path_hash;
+mod pieces;
 mod plan_style;
 mod read_back;

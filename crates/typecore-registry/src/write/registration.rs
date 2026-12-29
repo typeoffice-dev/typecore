@@ -225,9 +225,16 @@ impl<'r> Writer<'r> {
 
     /// Writes a part's root element with the namespace declarations it needs.
     pub fn part(&mut self, ct: &str, qname: &str, node: &Node, path: &str) -> Option<String> {
+        self.rels.clear();
+        self.piece(ct, qname, node, path)
+    }
+
+    /// Writes one element of a part written element by element, as [`part`](Self::part) writes
+    /// a whole one: its relationships join those `rels` holds, the ones of the elements before
+    /// it.
+    pub fn piece(&mut self, ct: &str, qname: &str, node: &Node, path: &str) -> Option<String> {
         self.prefixes.clear();
         self.ids.clear();
-        self.rels.clear();
         self.wrote_preserved.clear();
         self.wrote_alternates.clear();
         self.key_stack.clear();
