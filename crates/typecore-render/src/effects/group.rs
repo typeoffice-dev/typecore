@@ -13,6 +13,10 @@
 //! under a blur the words of all the children are drawn once more, plain, over what the effect
 //! leaves of the group, those of a child under another among them
 //! (`testing/powerpoint-probes/effects-and-words`).
+//!
+//! A child of groups in groups is copied for the effects of each of them, so what the groups of a page
+//! copy is taken from an amount the page has once (`PAGE_COPIES`); a group past it is drawn without its
+//! effects.
 
 use typecore_draw::{Affine, DisplayList, Group, Item, Path, Rect};
 use typecore_model::element::ElementView;
@@ -25,8 +29,28 @@ use super::{Body, Cast, Casting, ElementEffects, Layers, filtered, layers};
 use crate::copies::unkeyed;
 use crate::error::RenderError;
 use crate::fill::Notes;
+use crate::page_work::PageWork;
 use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
+
+/// What the groups of one page copy together for their effects, counted as [`weight`] counts it: as much
+/// as one group around as many path commands as the geometries of a page may state.
+pub(crate) const PAGE_COPIES: u64 = 1 << 21;
+
+pub(crate) const EFFECTS_PAST_PAGE: &str =
+    "the effects of a group past the most the groups of a page copy, left out";
+
+/// What a copy of `items` takes: each one, each element of its path and each glyph.
+fn weight(items: &[Item]) -> u64 {
+    let of = |item: &Item| match item {
+        Item::Path(path) => path.path.elements().len() as u64,
+        Item::Glyphs(run) => run.glyphs().len() as u64,
+        Item::Picture(_) => 0,
+        Item::Group(group) => weight(&group.items),
+        Item::Warp(warp) => warp.cells().len() as u64 + weight(&warp.source().items),
+    };
+    items.iter().map(|item| 1 + of(item)).sum()
+}
 
 /// What a child gives the effects of the groups around it.
 #[derive(Debug, Clone)]
@@ -39,6 +63,8 @@ struct Child {
     outlines: Vec<Outline>,
     /// What the lines of its words cover.
     lines: Option<Rect>,
+    /// The [`weight`] of its face and its words.
+    weight: u64,
 }
 
 /// The children drawn so far of the groups whose effects are cast from them.
@@ -54,16 +80,17 @@ impl Gathered {
         !self.entered.is_empty()
     }
 
-    /// The children of the group entered last.
-    fn leave(&mut self) -> Vec<Child> {
-        let Some(first) = self.entered.pop() else {
-            return Vec::new();
-        };
+    /// Leaves the group entered last: its children where `work` has left what copying them takes, `None`
+    /// where it has not. They stay for a group around it.
+    fn leave(&mut self, work: &mut PageWork) -> Option<Vec<Child>> {
+        let first = self.entered.pop().unwrap_or(self.children.len());
+        let weight = self.children[first..].iter().map(|child| child.weight);
+        let held = work.take(weight.sum());
         if self.is_wanted() {
-            self.children[first..].to_vec()
-        } else {
-            self.children.split_off(first)
+            return held.then(|| self.children[first..].to_vec());
         }
+        let children = self.children.split_off(first);
+        held.then_some(children)
     }
 }
 
@@ -98,7 +125,7 @@ fn stated<'a>(group: &ElementView<'a>) -> Option<&'a a::GroupShapePropertiesChoi
 }
 
 impl<'a> Renderer<'a> {
-    /// Enters `group`, whose children are drawn next: its effects where it states a list of them,
+    /// Enters `group`, whose children are drawn next: its effects where it states a list of any,
     /// to be drawn by [`Renderer::leave_group`].
     pub fn enter_group(
         &mut self,
@@ -108,12 +135,15 @@ impl<'a> Renderer<'a> {
         let Some(a::GroupShapePropertiesChoice2Choice::EffectLst(list)) = stated(group) else {
             return Ok(None);
         };
-        let list = self.paints(part).effect_list(list, None)?;
-        self.gathered.entered.push(self.gathered.children.len());
-        Ok(Some(GroupEffects(EffectList {
+        let effects = GroupEffects(EffectList {
             inner_shadow: None,
-            ..list
-        })))
+            ..self.paints(part).effect_list(list, None)?
+        });
+        if effects.0.is_empty() {
+            return Ok(None);
+        }
+        self.gathered.entered.push(self.gathered.children.len());
+        Ok(Some(effects))
     }
 
     /// `children`, all that the group keyed `key` and entered last holds, with its `effects`.
@@ -124,14 +154,14 @@ impl<'a> Renderer<'a> {
         key: &str,
         children: Vec<Item>,
     ) -> Result<Vec<Item>, RenderError> {
-        let gathered = self.gathered.leave();
+        let Some(gathered) = self.gathered.leave(&mut self.copies) else {
+            self.approximated(key, EFFECTS_PAST_PAGE);
+            return Ok(children);
+        };
         let on_page = at.to_page.then(at.frame.affine());
         let (Some(from_page), Some(to_children)) = (on_page.inverse(), at.inner.inverse()) else {
             return Ok(children);
         };
-        if effects.0.is_empty() {
-            return Ok(children);
-        }
         let laid = |at: Affine, items: Vec<Item>| {
             let mut group = Group::new(items);
             group.transform = at;
@@ -225,6 +255,7 @@ impl<'a> Renderer<'a> {
         let face = effects.lit(face, extent, to_page, &mut self.list)?;
         self.gathered.children.push(Child {
             to_page,
+            weight: weight(&face) + weight(words),
             face,
             words: words.to_vec(),
             outlines: extent.outlines.clone(),
@@ -266,5 +297,57 @@ impl ElementEffects {
             Cast::default(),
         )?;
         Ok(laid.with(face.to_vec(), Vec::new()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_color::{ResolvedColor, Rgb};
+    use typecore_draw::{Fill, FillRule, Paint, PathItem};
+
+    use super::*;
+
+    fn square() -> Item {
+        Item::Path(PathItem::filled(
+            Path::rect(Rect::new(0.0, 0.0, 1.0, 1.0)).expect("a square"),
+            Fill {
+                paint: Paint::Solid(ResolvedColor::new(Rgb::new(0, 0, 0), 1.0)),
+                rule: FillRule::NonZero,
+            },
+        ))
+    }
+
+    #[test]
+    fn a_copy_takes_every_item_and_every_element_of_a_path() {
+        let one = weight(&[square()]);
+        assert!(one > 4, "{one}");
+        let pair = Item::Group(Group::new(vec![square(), square()]));
+        assert_eq!(weight(&[square(), pair]), 1 + 3 * one);
+    }
+
+    /// A child is copied for each of the groups it stands in, as long as the page has left what that
+    /// takes, and is let go with the outermost of them.
+    #[test]
+    fn groups_in_groups_copy_no_more_than_the_page_has_left() {
+        let face = vec![square()];
+        let weight = weight(&face);
+        let mut gathered = Gathered {
+            entered: vec![0; 100],
+            children: vec![Child {
+                to_page: Affine::IDENTITY,
+                face,
+                words: Vec::new(),
+                outlines: Vec::new(),
+                lines: None,
+                weight,
+            }],
+        };
+        let mut work = PageWork::new(3 * weight + 1);
+        let copied = (0..100).filter_map(|_| gathered.leave(&mut work));
+        assert_eq!(
+            copied.map(|children| children.len()).collect::<Vec<_>>(),
+            [1; 3]
+        );
+        assert!(!gathered.is_wanted() && gathered.children.is_empty());
     }
 }

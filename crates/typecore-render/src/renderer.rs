@@ -19,7 +19,7 @@ use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
 use crate::chart::PAGE_POINTS;
 use crate::copies::keyed_once;
-use crate::effects::group::Gathered;
+use crate::effects::group::{Gathered, PAGE_COPIES};
 use crate::element_style::{Composing, CropShown, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
@@ -304,6 +304,7 @@ pub struct PageLeft {
     points: PageWork,
     models: PageWork,
     solids: PageWork,
+    copies: PageWork,
 }
 
 /// The state of one page being drawn.
@@ -395,6 +396,8 @@ pub struct Renderer<'a> {
     pub(crate) models: PageWork,
     /// The planes left for the page's solids, and for its lines moved in from an outline.
     pub solids: PageWork,
+    /// What is left for the page's groups to copy for their effects.
+    pub(crate) copies: PageWork,
 }
 
 impl<'a> Renderer<'a> {
@@ -409,6 +412,7 @@ impl<'a> Renderer<'a> {
             points: self.points,
             models: self.models,
             solids: self.solids,
+            copies: self.copies,
         }
     }
 
@@ -421,6 +425,7 @@ impl<'a> Renderer<'a> {
         self.points = left.points;
         self.models = left.models;
         self.solids = left.solids;
+        self.copies = left.copies;
     }
 
     /// The style the element keyed `key` is drawn in ([`Renderer::style`]); `None` for one
@@ -689,6 +694,7 @@ impl<'a> Renderer<'a> {
             points: PageWork::new(PAGE_POINTS),
             models: PageWork::new(model3d::PAGE),
             solids: PageWork::new(PAGE_PLANES),
+            copies: PageWork::new(PAGE_COPIES),
         }
     }
 
