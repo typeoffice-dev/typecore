@@ -1,6 +1,7 @@
 //! Elements of an array literal added, removed and reordered, each separator kept as it was
 //! written.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use oxc::ast::AstKind;
@@ -145,6 +146,42 @@ pub fn array_remove(
     )
 }
 
+/// Takes the elements at `indexes` out of the array literal starting at `start`, each with one
+/// separator as [`array_remove`] takes one out: the patches of neighbours touch and do not
+/// overlap.
+pub fn array_remove_all(
+    path: &str,
+    source: &str,
+    start: usize,
+    indexes: &BTreeSet<usize>,
+) -> Result<Vec<Patch>, EditError> {
+    let items = array_items(path, source, start)?;
+    let n = items.len();
+    if let Some(none) = indexes.iter().find(|&&index| index >= n) {
+        return fail(format!(
+            "{path}: the array at byte {start} has {n} elements, so none at {none}"
+        ));
+    }
+    // Those that close the array go with the separator before them.
+    let kept = |i: &usize| !indexes.contains(i);
+    let tail = (0..n).rev().find(kept).map_or(0, |last| last + 1);
+    let mut cuts: Vec<Range<usize>> = indexes
+        .range(..tail)
+        .map(|&i| items[i].start..items[i + 1].start)
+        .collect();
+    if tail < n {
+        let last = items[n - 1].end;
+        cuts.push(match tail.checked_sub(1) {
+            Some(before) => items[before].end..last,
+            None => start + 1..source[last..].find(']').map_or(last, |i| last + i),
+        });
+    }
+    Ok(cuts
+        .into_iter()
+        .map(|range| Patch::new(path, range, ""))
+        .collect())
+}
+
 /// Moves the element at `from` of the array literal starting at `start` to `to`, its index
 /// once moved, as [`array_reorder`] writes the new order.
 pub fn array_move(
@@ -271,6 +308,35 @@ mod tests {
             "const items = [\n  { label: \"a\" },\n  { label: \"b\" },\n];\n"
         );
         assert_eq!(remove("x = [\n  1,\n];", 0), "x = [];");
+    }
+
+    #[test]
+    fn removed_elements_take_one_separator_each() {
+        let remove = |s: &str, indexes: &[usize]| {
+            let indexes = indexes.iter().copied().collect();
+            array_remove_all("a.ts", s, at(s), &indexes).map(|patches| apply(s, &patches))
+        };
+        for s in [INLINE, LINES] {
+            assert_eq!(remove(s, &[]).unwrap(), s);
+            for one in 0..3 {
+                let alone = apply(s, &[array_remove("a.ts", s, at(s), one).unwrap()]);
+                assert_eq!(remove(s, &[one]).unwrap(), alone);
+            }
+        }
+        assert_eq!(remove(INLINE, &[0, 1]).unwrap(), "const xs = [3];");
+        assert_eq!(remove(INLINE, &[1, 2]).unwrap(), "const xs = [1];");
+        assert_eq!(remove(INLINE, &[0, 2]).unwrap(), "const xs = [2];");
+        assert_eq!(remove(INLINE, &[0, 1, 2]).unwrap(), "const xs = [];");
+        assert_eq!(
+            remove(LINES, &[0, 2]).unwrap(),
+            "const items = [\n  { label: \"b\" },\n];\n"
+        );
+        assert_eq!(
+            remove(LINES, &[1, 2]).unwrap(),
+            "const items = [\n  { label: \"a\" },\n];\n"
+        );
+        assert_eq!(remove(LINES, &[0, 1, 2]).unwrap(), "const items = [];\n");
+        assert!(remove(INLINE, &[0, 3]).is_err());
     }
 
     #[test]

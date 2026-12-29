@@ -137,6 +137,41 @@ impl Value {
             _ => None,
         }
     }
+
+    /// Where the literals `reads` holds for are written in what `entries` lead to under this one:
+    /// keys of object literals, the outermost first. An item of an array literal stands where the
+    /// array does.
+    pub fn literals(
+        &self,
+        entries: &[&str],
+        reads: &dyn Fn(&Literal) -> bool,
+    ) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        self.literals_into(entries, reads, &mut out);
+        out
+    }
+
+    fn literals_into(
+        &self,
+        entries: &[&str],
+        reads: &dyn Fn(&Literal) -> bool,
+        out: &mut Vec<Range<usize>>,
+    ) {
+        match (self, entries) {
+            (Value::Literal(l), []) if reads(&l.value) => out.push(l.range.clone()),
+            (Value::Array { items, .. }, _) => {
+                for item in items {
+                    item.literals_into(entries, reads, out);
+                }
+            }
+            (Value::Object { entries: held, .. }, [first, rest @ ..]) => {
+                for (_, value) in held.iter().filter(|(key, _)| key == first) {
+                    value.literals_into(rest, reads, out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A literal and its range.
@@ -380,5 +415,40 @@ pub(crate) fn value(expression: &Expression<'_>) -> Value {
         Expression::JSXElement(el) => Value::Element(range(el.span)),
         Expression::JSXFragment(f) => Value::Element(range(f.span)),
         other => Value::Computed(range(other.span())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literals_are_found_in_the_entry_they_stand_in_and_in_every_item_of_a_list() {
+        let text = r#"const el = <Show slides={["a", "b", ...more, "a"]}
+  start={{ media: "a", bookmark: "a", from: at("a") }} name="a" />;
+"#;
+        let source = Source {
+            file: "deck.tsx".into(),
+            line: 1,
+            column: 12,
+            end_line: 1,
+            end_column: 12,
+        };
+        let element = element_at("deck.tsx", text, &source).unwrap().unwrap();
+        let found = |attribute: &str, entries: &[&str]| -> Vec<usize> {
+            let value = element.attribute(attribute).unwrap().value.as_ref();
+            let reads = |l: &Literal| *l == Literal::String("a".into());
+            let found = value.unwrap().literals(entries, &reads);
+            assert!(found.iter().all(|r| &text[r.clone()] == "\"a\""));
+            found.into_iter().map(|r| r.start).collect()
+        };
+        let at = |before: &str| text.find(before).unwrap() + before.len();
+        assert_eq!(found("slides", &[]), [at("slides={["), at("...more, ")]);
+        assert_eq!(found("start", &["media"]), [at("media: ")]);
+        assert_eq!(found("start", &["bookmark"]), [at("bookmark: ")]);
+        // What a call makes of a literal is no text written there.
+        assert_eq!(found("start", &["from"]), [0; 0]);
+        assert_eq!(found("start", &[]), [0; 0]);
+        assert_eq!(found("name", &[]), [at("name=")]);
     }
 }
