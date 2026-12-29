@@ -319,4 +319,4 @@ to a type's content model. `tools/model-gen/gen.py` reads every file here with t
 | File | Prefix | Namespace | [MS-PPTX] sections | SHA-256 |
 | --- | --- | --- | --- | --- |
 | `schemas_microsoft_com_office_powerpoint_2015_main.json` | `p16` | `http://schemas.microsoft.com/office/powerpoint/2015/main` | 2.2.17 (`designElem` in the `ext` of `p:nvPr`'s extension list), 2.5.1.1, 2.5.3.1, 5.6; placement only, the SDK describes the type | `32fb31a97c7843126f4184abbe711001f669e774e7ddb7e3a804c7b58ddd84e7` |
-| `schemas_microsoft_com_office_powerpoint_2015_09_main.json` | `p159` | `http://schemas.microsoft.com/office/powerpoint/2015/09/main` | 2.2.1 (`morph` in the choice of `p:CT_SlideTransition`), 2.6.1.1, 2.6.3.1, 2.6.4.1, 5.4 | `af6c5ba014af6d5efc3a1ceab700f2a6c3c7967d357ea31c9df2dbebf77854d2` |
+| `schemas_microsoft_com_office_powerpoint_2015_09_main.json` | `p159` | `http://schemas.microsoft.com/office/powerpoint/2015/09/main` | 2.2.1 (`morph` in the choice of `p:CT_SlideTransition`), 2.6.1.1, 2.6.3.1, 2.6.4.1, 5.4 | `b2a88b1edc521c1e18c6a44330a19c839c275990f699a2cb8a129f85186744e5` |
