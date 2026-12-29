@@ -19,10 +19,12 @@
 //! element selected when it draws words, or by typing over it, which writes after its last
 //! character (a shape stating no words draws an empty body in edit mode); a press elsewhere in them places the caret, a drag
 //! selects, and Escape leaves them with the element selected. A table's words are its cells':
-//! a press on a cell's characters, or anywhere in a cell of a table already selected, enters
-//! that cell, a press in another cell of the table being edited moves the caret there and
-//! reports the cell entered, and Enter on a selected table enters its first cell. A drag from
-//! one cell into another chooses the cells between them in place of words ([`Cells`]).
+//! a press anywhere in a cell enters that cell, whether the table is selected or not and whether
+//! a character is drawn there or not (PowerPoint 16.114, measured), a press in another cell of
+//! the table being edited moves the caret there and reports the cell entered, and Enter on a
+//! selected table enters its first cell. A drag from one cell into another chooses the cells
+//! between them in place of words ([`Cells`]). The table itself is taken by Escape out of a
+//! cell, or by a press on its frame once it is selected ([`Answers::table_spot`]).
 //!
 //! Locks are kept (typeslides-editor interactions.md, 「원칙」): an element locked against
 //! selection is passed over by Tab, ⌘A and a drag rectangle (and by a press, `crate::hit`), one
@@ -826,14 +828,15 @@ impl EditState {
     /// other press leaves them first. A press on a handle starts
     /// dragging it. A ⇧ or ⌘ press on an element adds it to the selection or takes it out; on
     /// nothing it starts a rectangle that adds to the selection. A plain press on one of an
-    /// element's drawn characters selects it and enters its words with the caret there; on a
-    /// selected element it starts moving every selected element; on another element it
-    /// selects that one alone and starts moving it; on nothing it clears the selection and
-    /// starts a rectangle. The element a press takes is the group a member is drawn in, until
-    /// that group or one of its members is selected. A plain press on nothing inside a layout's
-    /// frame selects the layout in place of clearing the selection. A plain press inside the
-    /// frame of the layout selected starts moving it, and does what it does elsewhere only once
-    /// it is released where it was ([`EditState::released`]).
+    /// element's drawn characters, or anywhere in a cell of a table, selects the element and
+    /// enters its words with the caret there; on a selected element it starts moving every
+    /// selected element; on another element it selects that one alone and starts moving it; on
+    /// nothing it clears the selection and starts a rectangle. The element a press takes is the
+    /// group a member is drawn in, until that group or one of its members is selected. A plain
+    /// press on nothing inside a layout's frame selects the layout in place of clearing the
+    /// selection. A plain press inside the frame of the layout selected starts moving it, and
+    /// does what it does elsewhere only once it is released where it was
+    /// ([`EditState::released`]).
     ///
     /// In a table a ⇧ press on another cell than the one the caret is in chooses the cells
     /// between them, and so does a drag that reaches another cell ([`EditState::drag_text`]). A
@@ -1065,11 +1068,10 @@ impl EditState {
                 });
             }
             (Some((key, glyph, cell)), false) => {
-                // A cell of a table already selected is entered by a press anywhere in it; text
-                // the document computes takes no caret.
+                // A cell of a table is entered by a press anywhere in it; text the document
+                // computes takes no caret.
                 let computed = linked::computed_at(&self.linked, slide, &key, cell, at);
-                let enters = (glyph || (cell.is_some() && self.selected == [key.clone()]))
-                    && computed.is_none();
+                let enters = (glyph || cell.is_some()) && computed.is_none();
                 self.pressed = computed.map(|range| PressedText {
                     key: key.clone(),
                     cell,
