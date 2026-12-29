@@ -59,7 +59,7 @@ impl SettingRow {
             Stroke::new(LINE_WIDTH, colors(ui).line_soft),
         );
         ui.add_space(PADDING);
-        let mut checkbox = Checkbox::new(look, checked, self.name);
+        let mut checkbox = Checkbox::new(look, checked, self.name).text_size(text::LARGE);
         if let Some(description) = self.description {
             checkbox = checkbox.description(description);
         }

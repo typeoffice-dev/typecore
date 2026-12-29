@@ -32,6 +32,8 @@ pub struct Checkbox<'a> {
     mixed: bool,
     box_only: bool,
     clears: bool,
+    /// The size of its label.
+    text_size: f32,
 }
 
 impl<'a> Checkbox<'a> {
@@ -47,7 +49,15 @@ impl<'a> Checkbox<'a> {
             mixed: false,
             box_only: false,
             clears: false,
+            text_size: text::SMALL,
         }
+    }
+
+    /// Draws the label `size` points high, as the place the checkbox stands in sets it.
+    #[must_use]
+    pub fn text_size(mut self, size: f32) -> Self {
+        self.text_size = size;
+        self
     }
 
     /// Draws the box alone, its label only read by screen readers: a box in a table's column,
@@ -98,8 +108,8 @@ impl Widget for Checkbox<'_> {
         let wrap_at = (ui.available_width() - BOX - GAP).clamp(0.0, PROSE_WIDTH);
         // A name longer than the room wraps under itself, the box beside its first line.
         let label = match self.box_only {
-            true => line_within(ui, "", text::SMALL, ink, wrap_at),
-            false => wrapped(ui, &self.text, text::SMALL, ink, wrap_at),
+            true => line_within(ui, "", self.text_size, ink, wrap_at),
+            false => wrapped(ui, &self.text, self.text_size, ink, wrap_at),
         };
         let description = self.description.as_ref().map(|d| {
             wrapped(

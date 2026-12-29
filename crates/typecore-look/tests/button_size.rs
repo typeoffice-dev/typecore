@@ -13,7 +13,9 @@ use typecore_font::AppFonts;
 use typecore_l10n::{Language, Localizer, ScreenText};
 use typecore_look::Look;
 use typecore_look::icons::Icon;
-use typecore_look::widgets::{Button, FailedPage, MessageBar, MessageKind, TextField};
+use typecore_look::widgets::{
+    Button, Checkbox, FailedPage, MessageBar, MessageKind, SettingRow, TextField,
+};
 
 use common::copy;
 
@@ -292,4 +294,55 @@ fn a_button_drawn_as_a_field_is_one_of_the_dialogs_fields() {
         let read = format!("{}: {}", words(name), words(value));
         h.get_by_role_and_label(Role::Button, &read);
     }
+}
+
+/// A settings row's check box is the row's name, so its line is as high as another row's name;
+/// a check box in a dialog and in a list keeps its own size.
+#[test]
+fn a_check_box_takes_the_text_size_of_the_place_it_stands_in() {
+    struct Boxes {
+        look: Look,
+        app: Arc<AppFonts>,
+        l10n: Localizer,
+        on: bool,
+    }
+    let state = Boxes {
+        look: Look::new(),
+        app: common::app_fonts(),
+        l10n: common::localizer(Language::Korean),
+        on: true,
+    };
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(600.0, 200.0))
+        .build_ui_state(
+            |ui, s: &mut Boxes| {
+                if s.look.fonts().is_none() {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                }
+                s.look.apply_once(ui.ctx());
+                let (look, l10n) = (&s.look, &s.l10n);
+                ui.add(Checkbox::new(look, &mut s.on, copy(l10n, "w-pdf-hidden")));
+                let name = copy(l10n, "w-pdf-hidden-setting");
+                SettingRow::new(name).checkbox(ui, look, &mut s.on);
+            },
+            state,
+        );
+    h.run();
+    let size = |id: &'static str| {
+        let words = copy(&h.state().l10n, id).as_str().to_owned();
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.text() == words => {
+                    Some(t.galley.job.sections[0].format.font_id.size)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("「{words}」 is not drawn"))
+    };
+    assert_eq!(size("w-pdf-hidden"), 12.0);
+    assert_eq!(size("w-pdf-hidden-setting"), 13.0);
 }
