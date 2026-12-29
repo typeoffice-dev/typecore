@@ -16,10 +16,14 @@
 //! One frame of a drag costs what one edit costs: its patches, one build of the parts they
 //! touch. Releasing costs the writes of the touched files and no build.
 //!
-//! Bound: the bytes of the files the draft touched, released when it is kept or dropped.
+//! Bound: the bytes of the files the draft touched and the model of the build before it, which
+//! shares every part the draft leaves alone with the build shown; both are released when it is
+//! kept or dropped.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
+use typecore_doc::SharedModel;
 use typecore_model::assets::AssetError;
 
 use super::{Session, Step};
@@ -27,11 +31,14 @@ use crate::PatchError;
 use crate::SessionError;
 use crate::{Change, Entry, Origin};
 
-/// The files a draft touched, each with the bytes it held before the draft's first change;
-/// none for a file the draft created.
-#[derive(Debug, Default)]
+/// What a draft was opened over.
+#[derive(Default)]
 pub(super) struct Draft {
+    /// The files it touched, each with the bytes it held before the draft's first change; none
+    /// for a file the draft created.
     before: BTreeMap<String, Option<Vec<u8>>>,
+    /// The document as it was built then; none where nothing was built.
+    model: Option<SharedModel>,
 }
 
 impl Draft {
@@ -74,8 +81,12 @@ impl Session {
         };
         entry.apply(&mut self.files)?;
         let touched = entry.files();
+        let built = self.built.as_ref();
         self.draft
-            .get_or_insert_with(Draft::default)
+            .get_or_insert_with(|| Draft {
+                before: BTreeMap::new(),
+                model: built.map(|built| Arc::clone(&built.model)),
+            })
             .before
             .extend(before);
         self.mark(touched);
@@ -95,6 +106,14 @@ impl Session {
     #[must_use]
     pub fn before_draft(&self, file: &str) -> Option<&[u8]> {
         self.draft.as_ref()?.before.get(file)?.as_deref()
+    }
+
+    /// The document as it was built when the open draft was opened; none when no draft is open.
+    /// A drag that states its whole change each frame counts it from here, not from the frame
+    /// before.
+    #[must_use]
+    pub fn model_before_draft(&self) -> Option<&SharedModel> {
+        self.draft.as_ref()?.model.as_ref()
     }
 
     /// Whether the open draft changed `file`.
