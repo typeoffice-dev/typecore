@@ -20,7 +20,6 @@ use typecore_look::keys::{
     ABOUT_VERSION, ABOUT_VERSION_ONLY,
 };
 use typecore_look::tokens::backstage::MENU_WIDTH;
-use typecore_look::tokens::settings::SETTING_VALUE_WIDTH;
 use typecore_look::widgets::page::info_page;
 use typecore_look::widgets::{
     Button, Dropdown, Edge, Label, Logo, MessageHost, SettingRow, SideMenu, SideMenuAnswer,
@@ -199,7 +198,7 @@ pub trait SettingsUiCore: AppHooks {
             let (_, picked) = SettingRow::new(name.clone())
                 .description(l10n.text(texts.settings_a11y_motion_description))
                 .show(ui, |ui| {
-                    Dropdown::new(look, name, options, chosen, SETTING_VALUE_WIDTH).show(ui)
+                    Dropdown::new(look, name, options, chosen, SettingRow::value_width(ui)).show(ui)
                 });
             if let Some(motion) = picked {
                 intents.push(Intent::Motion(motion));
@@ -242,7 +241,7 @@ pub trait SettingsUiCore: AppHooks {
         let (_, picked) = SettingRow::new(name.clone())
             .description(l10n.text(keys::APP_SETTINGS_PDF_FOLDER__DESCRIPTION))
             .show(ui, |ui| {
-                Dropdown::new(look, name, options, chosen, SETTING_VALUE_WIDTH).show(ui)
+                Dropdown::new(look, name, options, chosen, SettingRow::value_width(ui)).show(ui)
             });
         if let Some(folder) = picked {
             intents.push(Intent::PdfFolder(folder));
@@ -348,7 +347,12 @@ pub trait SettingsUiCore: AppHooks {
                                 intents.push(Intent::Menu);
                             }
                         }
-                        ui.add(PageTitle(l10n.text(section.label())));
+                        // A phone's about page begins with the logo: the path alone names it
+                        // (viewer.md 「휴대폰 등급」 설정).
+                        let phone = self.app().window_form.form().phone;
+                        if !phone || section != Section::About {
+                            ui.add(PageTitle(l10n.text(section.label())));
+                        }
                         scrolled(ui, ("typecore-app-settings", section), |ui| match section {
                             Section::General => self.general_rows(ui, &mut intents),
                             Section::Product(_) => {
@@ -398,7 +402,7 @@ pub trait SettingsUiCore: AppHooks {
             let (_, picked) = SettingRow::new(name.clone())
                 .description(l10n.text(texts.settings_language_description))
                 .show(ui, |ui| {
-                    Dropdown::new(look, name, options, chosen, SETTING_VALUE_WIDTH).show(ui)
+                    Dropdown::new(look, name, options, chosen, SettingRow::value_width(ui)).show(ui)
                 });
             if let Some(language) = picked {
                 intents.push(Intent::Language(language));
@@ -424,6 +428,8 @@ pub trait SettingsUiCore: AppHooks {
         self.title_bar(&ctx, &mut layout);
         {
             let sections = self.settings_sections();
+            // The narrow layout has no room for the menu beside the page.
+            let narrow = self.app().window_form.form().narrow();
             let App {
                 look,
                 l10n,
@@ -431,8 +437,9 @@ pub trait SettingsUiCore: AppHooks {
                 ..
             } = self.app_mut();
             let menu = App::settings_menu(look, l10n, sections, true, Section::About);
-            if let Some(answer) =
-                layout.pane(Edge::Left, MENU_WIDTH, Surface::Menu, |ui| menu.show(ui))
+            if !narrow
+                && let Some(answer) =
+                    layout.pane(Edge::Left, MENU_WIDTH, Surface::Menu, |ui| menu.show(ui))
             {
                 intents.push(menu_intent(answer));
             }
