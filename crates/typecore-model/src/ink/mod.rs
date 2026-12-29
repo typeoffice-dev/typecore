@@ -144,7 +144,7 @@ impl Default for InkBrush {
 }
 
 /// The `tip` brush property.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum InkTip {
     /// `ellipse`, the default.
     #[default]
@@ -207,7 +207,7 @@ impl InkEffect {
 }
 
 /// The `rasterOp` brush property.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum InkRasterOp {
     /// `copyPen`, the default: the stroke paints over what is beneath.
     #[default]

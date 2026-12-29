@@ -16,7 +16,9 @@
 //! `F` channel (`testing/powerpoint-probes/ink-brushes`). PowerPoint ends as it opens a file whose
 //! pencil trace has no `F` channel.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::hash::Hash;
 
 use super::time::format_time_string;
 use super::{InkBrush, InkRasterOp, InkTip, InkTrace, TimedTrace};
@@ -63,11 +65,16 @@ fn written(traces: &[Written<'_>]) -> String {
                 .all(|(t, _)| t.points.iter().all(|p| p.pressure.is_some())));
     let timed = traces.iter().any(|(_, times)| !times.is_empty());
     let mut brushes: Vec<&InkBrush> = Vec::new();
-    for (trace, _) in traces {
-        if !brushes.contains(&&trace.brush) {
-            brushes.push(&trace.brush);
-        }
-    }
+    let mut numbers = HashMap::new();
+    let drawn_with: Vec<usize> = traces
+        .iter()
+        .map(|(trace, _)| {
+            *numbers.entry(key(&trace.brush)).or_insert_with(|| {
+                brushes.push(&trace.brush);
+                brushes.len() - 1
+            })
+        })
+        .collect();
     let mut out = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <inkml:ink xmlns:inkml="http://www.w3.org/2003/InkML"><inkml:definitions><inkml:context xml:id="ctx0"><inkml:inkSource xml:id="inkSrc0"><inkml:traceFormat><inkml:channel name="X" type="integer" min="-2.14748E9" max="2.14748E9" units="cm"/><inkml:channel name="Y" type="integer" min="-2.14748E9" max="2.14748E9" units="cm"/>"#,
@@ -110,11 +117,7 @@ fn written(traces: &[Written<'_>]) -> String {
         write_brush(&mut out, i, brush);
     }
     out.push_str("</inkml:definitions>");
-    for (trace, times) in traces {
-        let brush = brushes
-            .iter()
-            .position(|b| *b == &trace.brush)
-            .unwrap_or_default();
+    for ((trace, times), brush) in traces.iter().zip(drawn_with) {
         let _ = write!(
             out,
             r##"<inkml:trace contextRef="#ctx0" brushRef="#br{brush}""##
@@ -150,6 +153,25 @@ fn written(traces: &[Written<'_>]) -> String {
 /// An EMU length in the written unit, as an integer.
 fn unit(emu: f64) -> i64 {
     (emu / EMU_PER_INK_UNIT).round() as i64
+}
+
+/// What `brush` is found by: brushes that are equal, and no others, have the same key.
+fn key(brush: &InkBrush) -> impl Eq + Hash {
+    let InkBrush {
+        color,
+        width,
+        height,
+        tip,
+        transparency,
+        raster_op,
+        ignore_pressure,
+        fit_to_curve,
+        effect,
+    } = *brush;
+    // The two zeros are one length.
+    let size = [width, height].map(|emu| (emu + 0.0).to_bits());
+    let drawn = (transparency, raster_op, effect);
+    (color, size, tip, drawn, ignore_pressure, fit_to_curve)
 }
 
 fn write_brush(out: &mut String, index: usize, brush: &InkBrush) {
@@ -188,4 +210,38 @@ fn write_brush(out: &mut String, index: usize, brush: &InkBrush) {
         );
     }
     out.push_str("</inkml:brush>");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two traces have each brush, whose lengths of zero are signed differently, and each trace names the
+    /// one it was drawn with.
+    #[test]
+    fn as_many_brushes_as_strokes_are_each_found_again() {
+        let traces: Vec<InkTrace> = (0..40_000_u32)
+            .map(|i| {
+                let [.., g, b] = (i / 2).to_be_bytes();
+                let brush = InkBrush {
+                    color: [0, g, b],
+                    height: if i % 2 == 0 { 0.0 } else { -0.0 },
+                    ..InkBrush::default()
+                };
+                InkTrace {
+                    brush,
+                    points: Vec::new(),
+                    at: None,
+                }
+            })
+            .collect();
+        let xml = write_inkml(&traces);
+        assert_eq!(xml.matches("<inkml:brush ").count(), traces.len() / 2);
+        let named = xml.split("brushRef=\"#br").skip(1);
+        let named: Vec<usize> = named
+            .map(|rest| rest.split('"').next().and_then(|n| n.parse().ok()))
+            .map(|number| number.expect("a brush's number"))
+            .collect();
+        assert_eq!(named, (0..traces.len()).map(|i| i / 2).collect::<Vec<_>>());
+    }
 }
