@@ -913,6 +913,8 @@ pub trait AppCore: AppHooks {
         self.app_mut().look.apply_once(ui.ctx());
         keep_clicks_over_slow_frames(ui.ctx());
         self.read_form(ui.ctx());
+        // The frame's own `Ui` took its style before the form was read.
+        ui.reset_style();
         // The theme the settings choose; the system's is followed by egui frame by frame. A
         // switch repaints the chrome in the other palette and rebuilds nothing.
         apply_theme(ui.ctx(), self.app_settings().appearance().dark());

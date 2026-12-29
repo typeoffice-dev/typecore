@@ -13,7 +13,8 @@ use crate::App;
 use crate::hooks::AppHooks;
 use egui::{Context, Event, InputOptions, Vec2};
 use typecore_look::form::{Form, InputKind, StatusBarSize};
-use typecore_look::tokens::touch::LONG_PRESS;
+use typecore_look::style::{scroll_style, set_scroll_style, touch_scroll_style};
+use typecore_look::tokens::touch::{LONG_PRESS, LONG_PRESS_REACH};
 
 /// How much shorter than the layout viewport the window must stand for the on-screen keyboard
 /// to be up: more than a browser's bars take.
@@ -34,6 +35,8 @@ pub struct FormState {
     form: Form,
     form_read: bool,
     pointer_click_duration: f64,
+    /// Whether the last press on a touch screen pushed what it was on ([`FormState::follow_pushes`]).
+    pushed: bool,
 }
 
 impl Default for FormState {
@@ -45,6 +48,7 @@ impl Default for FormState {
             form: Form::default(),
             form_read: false,
             pointer_click_duration: InputOptions::default().max_click_duration,
+            pushed: false,
         }
     }
 }
@@ -106,6 +110,17 @@ impl FormState {
             .is_some_and(|layout| layout.y - self.window_height > KEYBOARD)
     }
 
+    /// Notes whether the content moves under the finger: pushed further than a press may move, or
+    /// turned by a wheel. The next press ends it.
+    fn follow_pushes(&mut self, ctx: &Context) {
+        self.pushed = ctx.input(|i| {
+            let ends = i.pointer.press_origin().zip(i.pointer.latest_pos());
+            let pushed = ends.is_some_and(|(from, to)| from.distance(to) > LONG_PRESS_REACH);
+            let turned = i.smooth_scroll_delta() != Vec2::ZERO;
+            pushed || turned || (self.pushed && !i.pointer.any_pressed())
+        });
+    }
+
     /// Reads the form from `ctx`'s window with the status bar height `status` and hands it to
     /// the look's widgets.
     pub fn read(&mut self, ctx: &Context, status: StatusBarSize) {
@@ -126,6 +141,14 @@ impl FormState {
                     false => self.pointer_click_duration,
                 };
             });
+        }
+        // The windows of a context share its styles, so each frame begins with the scroll bars of
+        // its own window's input.
+        if form.touch() {
+            self.follow_pushes(ctx);
+            set_scroll_style(ctx, |theme| touch_scroll_style(theme, self.pushed));
+        } else {
+            set_scroll_style(ctx, scroll_style);
         }
         self.form = form;
         self.form_read = true;
@@ -167,5 +190,137 @@ impl App {
     /// Whether the on-screen keyboard is up.
     pub(crate) fn keyboard_up(&self) -> bool {
         self.window_form.keyboard_up()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::style::ScrollStyle;
+    use egui::{
+        Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, Theme,
+        TouchPhase, pos2, vec2,
+    };
+    use typecore_look::Look;
+
+    const AT: Pos2 = pos2(200.0, 400.0);
+
+    /// The windows of one context, each with the form it reads, and the clock their frames share.
+    struct Windows {
+        ctx: Context,
+        forms: Vec<FormState>,
+        time: f64,
+    }
+
+    impl Windows {
+        fn new(touch: &[bool]) -> Self {
+            let ctx = Context::default();
+            Look::new().apply(&ctx);
+            let forms = touch.iter().map(|touch| {
+                let mut form = FormState::default();
+                form.set_touch_input(*touch);
+                form
+            });
+            Windows {
+                ctx,
+                forms: forms.collect(),
+                time: 0.0,
+            }
+        }
+
+        /// The scroll bars the window `n` draws with in the frame `events` come in, `later`
+        /// seconds after the last one.
+        fn frame(&mut self, n: usize, later: f64, events: Vec<Event>) -> ScrollStyle {
+            self.time += later;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(390.0, 660.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let form = &mut self.forms[n];
+            let mut output = self.ctx.run_ui(input, |ui| {
+                form.read(ui.ctx(), StatusBarSize::default());
+            });
+            output.textures_delta.clear();
+            let [light, dark] =
+                [Theme::Light, Theme::Dark].map(|theme| self.ctx.style_of(theme).spacing.scroll);
+            assert_eq!(light.bar_width, dark.bar_width);
+            assert_eq!(
+                light.dormant_handle_opacity == 0.0,
+                dark.dormant_handle_opacity == 0.0
+            );
+            light
+        }
+    }
+
+    fn button(at: Pos2, pressed: bool) -> Vec<Event> {
+        let button = Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        match pressed {
+            true => vec![Event::PointerMoved(at), button],
+            false => vec![button, Event::PointerGone],
+        }
+    }
+
+    #[test]
+    fn a_touch_windows_bars_show_from_a_push_to_the_next_press() {
+        let mut w = Windows::new(&[true]);
+        let bars = |pushed| touch_scroll_style(Theme::Light, pushed);
+        assert_eq!(w.frame(0, 0.0, Vec::new()), bars(false), "at rest");
+        // A press, held as long as it may be, shows none; nor does a finger that trembles.
+        assert_eq!(w.frame(0, 0.1, button(AT, true)), bars(false));
+        let near = vec![Event::PointerMoved(AT + vec2(0.0, 9.0))];
+        assert_eq!(w.frame(0, 0.1, near), bars(false));
+        assert_eq!(w.frame(0, 1.0, Vec::new()), bars(false));
+        // Further than that the finger pushes, and still does where it began.
+        let far = vec![Event::PointerMoved(AT + vec2(0.0, 11.0))];
+        assert_eq!(w.frame(0, 0.1, far), bars(true));
+        let back = vec![Event::PointerMoved(AT)];
+        assert_eq!(w.frame(0, 0.1, back), bars(true));
+        // The bar fades after the finger is lifted, and the next press shows none.
+        assert_eq!(w.frame(0, 0.1, button(AT, false)), bars(true));
+        assert_eq!(w.frame(0, 1.0, Vec::new()), bars(true));
+        assert_eq!(w.frame(0, 0.1, button(AT, true)), bars(false));
+        assert_eq!(w.frame(0, 0.1, button(AT, false)), bars(false));
+        // A wheel or a trackpad moves the content as well.
+        let turned = vec![
+            Event::PointerMoved(AT),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -40.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Trackpad,
+                modifiers: Modifiers::NONE,
+            },
+        ];
+        assert_eq!(w.frame(0, 0.1, turned), bars(true));
+    }
+
+    /// Each window of a context draws with the bars of its own input, whichever drew before it.
+    #[test]
+    fn a_windows_bars_follow_its_own_input() {
+        let mut w = Windows::new(&[true, false]);
+        let (finger, pointer) = (
+            touch_scroll_style(Theme::Light, false),
+            scroll_style(Theme::Light),
+        );
+        for (n, wanted) in [(0, finger), (1, pointer), (1, pointer), (0, finger)] {
+            assert_eq!(w.frame(n, 0.1, Vec::new()), wanted, "window {n}");
+        }
+        w.forms[0].set_touch_input(false);
+        assert_eq!(w.frame(0, 0.1, Vec::new()), pointer);
+        // A pointer's bars stay whatever it does.
+        for events in [
+            button(AT, true),
+            vec![Event::PointerMoved(AT + vec2(0.0, 60.0))],
+            button(AT + vec2(0.0, 60.0), false),
+        ] {
+            assert_eq!(w.frame(1, 0.1, events), pointer);
+        }
     }
 }

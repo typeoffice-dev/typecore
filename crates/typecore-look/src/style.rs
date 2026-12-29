@@ -43,8 +43,9 @@ pub fn style(theme: Theme) -> Style {
     style
 }
 
-/// The scroll bars of every scroll area: a thumb that floats over the content's right edge and
-/// stays drawn at rest while the content runs past the area, in the palette's pane thumb colour.
+/// The scroll bars of every scroll area a pointer uses: a thumb that floats over the content's
+/// right edge and stays drawn at rest while the content runs past the area, in the palette's pane
+/// thumb colour.
 /// egui draws the thumb in the widgets' ink at an opacity, so the opacity is the one that lays the
 /// ink over the panel as the thumb colour.
 #[must_use]
@@ -67,6 +68,41 @@ pub fn scroll_style(theme: Theme) -> ScrollStyle {
         active_background_opacity: 0.0,
         interact_background_opacity: 0.0,
         ..ScrollStyle::floating()
+    }
+}
+
+/// How wide egui is told a bar is that takes no press: a rectangle of a width below none is under
+/// no pointer.
+const NO_PRESS: f32 = -1.0;
+
+/// The scroll bars of every scroll area on a touch screen, where a finger pushes the content in
+/// place of dragging a bar (viewer.md 「포인터 없이」): a press goes to what stands under a bar, and
+/// a bar is drawn only while the content moves. `pushed` says that the last press pushed the
+/// content; the bar it showed fades when the finger is lifted, and the next press shows none.
+#[must_use]
+pub fn touch_scroll_style(theme: Theme, pushed: bool) -> ScrollStyle {
+    let dragged = scroll_style(theme);
+    ScrollStyle {
+        // egui takes a press on a bar in `bar_width` and draws a bar no pointer is over in
+        // `floating_width`.
+        bar_width: NO_PRESS,
+        dormant_handle_opacity: 0.0,
+        active_handle_opacity: match pushed {
+            true => dragged.active_handle_opacity,
+            false => 0.0,
+        },
+        ..dragged
+    }
+}
+
+/// Gives the styles of `ctx` the scroll bars `bars` says for each theme, unless they have them
+/// already.
+pub fn set_scroll_style(ctx: &Context, bars: impl Fn(Theme) -> ScrollStyle) {
+    for theme in [Theme::Light, Theme::Dark] {
+        let bars = bars(theme);
+        if ctx.style_of(theme).spacing.scroll != bars {
+            ctx.style_mut_of(theme, |style| style.spacing.scroll = bars);
+        }
     }
 }
 
