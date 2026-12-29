@@ -123,17 +123,17 @@ fn open(
     ) {
         return Frame::Typed(parent);
     }
-    let Some((element, value_attr)) = child(parent, &name, extensions) else {
+    let Some(child) = parent.child(&name, extensions) else {
         return Frame::Unbound;
     };
-    if let Some(element) = element {
+    if let Some(element) = child.element {
         let ty = element();
         check_attributes(e, ty, stack, &name, facets, out);
         return Frame::Typed(ty);
     }
     // A simple element holds its value in its value attribute where it has one, as producers
     // write it (`<cx:axisId val="0"/>`), and as text otherwise.
-    match value_attr.and_then(|attr| attribute(e, attr)) {
+    match child.value_attr.and_then(|attr| attribute(e, attr)) {
         Some(value) => {
             if let Err(violation) = facets.check_child(parent.ct, &name, &value) {
                 out.push(Scanned {
@@ -164,27 +164,6 @@ fn close(stack: &mut Vec<(String, Frame)>, facets: &FacetTables, out: &mut Vec<S
             violation,
         });
     }
-}
-
-/// The element type and value attribute of the child element `name` of `ty`, as a field or
-/// as a variant of one of its choices, a product's element bound through `extensions`;
-/// `None` when `ty` declares no such child.
-#[allow(clippy::type_complexity)]
-fn child(
-    ty: TypeBinding,
-    name: &str,
-    extensions: Option<&ExtensionSet>,
-) -> Option<(Option<fn() -> TypeBinding>, Option<&'static str>)> {
-    ty.fields.iter().find_map(|f| match f.kind {
-        FieldKind::Child if f.xml == name => Some((f.element, f.value_attr)),
-        FieldKind::Choice => f.choice.and_then(|c| {
-            c().variants
-                .iter()
-                .find(|v| v.xml == name)
-                .map(|v| (v.element(extensions), v.value_attr))
-        }),
-        _ => None,
-    })
 }
 
 /// Checks every attribute of `e` that `ty` binds.

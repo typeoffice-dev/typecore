@@ -176,6 +176,28 @@ impl TypeBinding {
         self.declares(|xml| xml == qname)
     }
 
+    /// The child element the type declares by the qualified name `name`, a product's element at a
+    /// shared position found in `extensions`; `None` when the type declares no such child.
+    #[must_use]
+    pub fn child(&self, name: &str, extensions: Option<&ExtensionSet>) -> Option<ChildBinding> {
+        self.fields.iter().find_map(|field| {
+            let (element, value_attr) = match field.kind {
+                FieldKind::Child if field.xml == name => (field.element, field.value_attr),
+                FieldKind::Choice => {
+                    let variants = field.choice?().variants;
+                    let variant = variants.iter().find(|v| v.xml == name)?;
+                    (variant.element(extensions), variant.value_attr)
+                }
+                _ => return None,
+            };
+            Some(ChildBinding {
+                field,
+                element,
+                value_attr,
+            })
+        })
+    }
+
     fn declares(&self, named: impl Fn(&str) -> bool) -> bool {
         self.fields.iter().any(|f| match f.kind {
             FieldKind::Child => named(f.xml),
@@ -190,6 +212,18 @@ impl TypeBinding {
     pub fn declares_children(&self, children: &[(String, String)]) -> bool {
         children.iter().all(|(u, l)| self.declares_child(u, l))
     }
+}
+
+/// A child element a type declares, as a field or as a variant of one of its choices.
+#[derive(Debug, Clone, Copy)]
+pub struct ChildBinding {
+    /// The field that takes the element.
+    pub field: &'static FieldBinding,
+    /// The binding of the type the element holds; `None` for a simple element, and for a product's
+    /// element no set binds.
+    pub element: Option<fn() -> TypeBinding>,
+    /// As [`FieldBinding::value_attr`].
+    pub value_attr: Option<&'static str>,
 }
 
 /// A choice enum's variants and the element each reads.

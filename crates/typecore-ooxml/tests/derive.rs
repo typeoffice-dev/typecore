@@ -373,6 +373,23 @@ fn a_simple_element_with_a_value_attribute_reads_either_form_and_writes_the_attr
     );
 }
 
+#[test]
+fn a_type_answers_the_child_elements_it_declares_by_name() {
+    let run = <Run as typecore_ooxml::Bound>::binding();
+    let latin = run.child("a:latin", None).expect("a field");
+    assert_eq!(latin.field.field, "latin");
+    assert_eq!(latin.element.expect("a type")().ct, "a:CT_Font");
+    let fill = run.child("a:solidFill", None).expect("a variant");
+    assert_eq!(fill.field.field, "fill");
+    assert_eq!(fill.element.expect("a type")().ct, "a:CT_Font");
+    let text = run.child("a:t", None).expect("a simple element");
+    assert!(text.field.required && text.element.is_none());
+    assert!(run.child("a:r", None).is_none());
+    let bins = <ValBinning as typecore_ooxml::Bound>::binding();
+    let count = bins.child("a:binCount", None).expect("a simple variant");
+    assert_eq!((count.field.field, count.value_attr), ("bins", Some("val")));
+}
+
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_Latin")]
 struct WithLatin {
