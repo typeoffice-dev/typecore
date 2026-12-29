@@ -7,6 +7,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::sync::mpsc;
 
 use eframe::egui::{
     Context, RawInput, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo, pos2, vec2,
@@ -290,6 +292,31 @@ fn the_dock_icon_opens_a_window_only_when_none_is_shown() {
         1,
         "nothing more opens while a window is shown"
     );
+}
+
+/// A window that was moved draws a frame, where its place is read: every window shown is asked for
+/// one, the first window only while it is shown.
+#[cfg(target_os = "macos")]
+#[test]
+fn every_window_shown_draws_a_frame_after_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = document(dir.path(), "doc");
+    let ctx = Context::default();
+    let mut host = host_over(&ctx, TestProduct::default());
+    host.open(&ctx, ViewportId::ROOT, &doc, true);
+    let asked = |host: &Host<TestDesktop>| {
+        let ctx = Context::default();
+        let (tell, told) = mpsc::channel();
+        ctx.set_request_repaint_callback(move |asked| {
+            let _ = tell.send(asked.viewport_id);
+        });
+        host.draw_shown(&ctx);
+        told.try_iter().collect::<Vec<_>>()
+    };
+    let second = host.windows[1].id;
+    assert_eq!(asked(&host), [ViewportId::ROOT, second]);
+    host.close(&ctx, 0);
+    assert_eq!(asked(&host), [second], "the first window is hidden");
 }
 
 /// The paths given on the command line open in the order given: the first in the first window,

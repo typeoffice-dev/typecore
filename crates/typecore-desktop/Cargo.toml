@@ -10,8 +10,9 @@ publish = false
 
 # The workspace's lints, with unsafe denied rather than forbidden so that the modules that receive
 # macOS's events (src/open_documents.rs, the open-documents event, and src/click_counts.rs, the
-# click counts), the view that names a print's pages (src/print/sheets.rs) and the module that
-# shows the system's photo picker (src/photo_picker.rs) can allow it; nothing else may.
+# click counts), the view that names a print's pages (src/print/sheets.rs), the module that
+# shows the system's photo picker (src/photo_picker.rs) and the one that observes a moved window
+# (src/window_moves.rs) can allow it; nothing else may.
 [lints.rust]
 unsafe_code = "deny"
 

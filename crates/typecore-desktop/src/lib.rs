@@ -1,7 +1,7 @@
 //! The desktop shell an app built on the shared library runs in: what it asks of the system
 //! beside its windows.
 
-// One of the four modules of the crate that may use `unsafe`: it receives macOS's
+// One of the five modules of the crate that may use `unsafe`: it receives macOS's
 // open-documents events and nothing else (see its documentation).
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -15,6 +15,10 @@ pub mod click_counts;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod photo_picker;
+// The fifth: it observes macOS's notices of a moved window and does nothing else.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub mod window_moves;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod colour;

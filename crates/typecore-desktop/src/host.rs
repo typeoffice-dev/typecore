@@ -382,8 +382,9 @@ impl<P: DesktopProduct> Host<P> {
 
     /// The first window's logic, which runs whether or not any window is shown: hands the menu
     /// bar's choices to the window in front, opens the Finder's documents, opens the start page
-    /// when the Dock asks the app back with no window, shows the dialogs asked for and hands
-    /// their answers back, and runs what the first window's app asked for while it is hidden.
+    /// when the Dock asks the app back with no window, asks a frame of the windows after one was
+    /// moved, shows the dialogs asked for and hands their answers back, and runs what the first
+    /// window's app asked for while it is hidden.
     pub fn logic(&mut self, ctx: &Context) {
         #[cfg(target_os = "macos")]
         self.take_menu_choices(ctx);
@@ -395,6 +396,10 @@ impl<P: DesktopProduct> Host<P> {
         #[cfg(target_os = "macos")]
         if crate::open_documents::take_reopen() {
             self.reopen(ctx);
+        }
+        #[cfg(target_os = "macos")]
+        if crate::window_moves::take() {
+            self.draw_shown(ctx);
         }
         // A window that does not come forward within a second (the app is not let in front)
         // gets its dialog anyway, on the main window.
@@ -423,6 +428,14 @@ impl<P: DesktopProduct> Host<P> {
                 self.dialog_language = language;
                 crate::dialog_language::follow(language);
             }
+        }
+    }
+
+    /// Asks a frame of every window shown: where a window stands is read in its frame.
+    #[cfg(target_os = "macos")]
+    fn draw_shown(&self, ctx: &Context) {
+        for window in self.shown() {
+            ctx.request_repaint_of(window.id);
         }
     }
 
