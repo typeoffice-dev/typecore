@@ -127,6 +127,32 @@ fn fills_shapes(data: &ChartData<'_>, series: &ChartSeries<'_>) -> bool {
     }
 }
 
+/// The points of a series of `count` values, in their order, where `stated` are the ones it states: each
+/// one with a fill of its own.
+fn every_point(stated: Vec<ChartDataPoint<'_>>, count: usize) -> Vec<ChartDataPoint<'_>> {
+    let mut points = Vec::with_capacity(stated.len().max(count));
+    let mut stated = stated.into_iter().peekable();
+    for place in 0..count {
+        let idx = place as u32;
+        let own = stated.next_if(|point| point.idx == idx);
+        let mut point = own.unwrap_or_else(|| ChartDataPoint {
+            idx,
+            ..ChartDataPoint::default()
+        });
+        if point.look.fill.is_none() {
+            let (fill, color) = automatic(place);
+            point.look.fill = Some(fill);
+            point.color = Some(color);
+        }
+        points.push(point);
+        while let Some(again) = stated.next_if(|point| point.idx == idx) {
+            points.push(again);
+        }
+    }
+    points.extend(stated);
+    points
+}
+
 /// `data` with what its series leave to the chart stated as black and white draw it.
 pub(super) fn state(data: &mut ChartData<'_>) {
     let slices = matches!(
@@ -150,23 +176,8 @@ pub(super) fn state(data: &mut ChartData<'_>) {
             continue;
         }
         if varies {
-            for idx in 0..series.values.len() {
-                let (fill, color) = automatic(idx);
-                let idx = idx as u32;
-                let at = series.data_points.iter().position(|p| p.idx == idx);
-                let at = at.unwrap_or_else(|| {
-                    series.data_points.push(ChartDataPoint {
-                        idx,
-                        ..ChartDataPoint::default()
-                    });
-                    series.data_points.len() - 1
-                });
-                let point = &mut series.data_points[at];
-                if point.look.fill.is_none() {
-                    point.look.fill = Some(fill);
-                    point.color = Some(color);
-                }
-            }
+            let stated = std::mem::take(&mut series.data_points);
+            series.data_points = every_point(stated, series.values.len());
         } else if !series.color_stated {
             let place = series.index.map_or(place, |i| i as usize);
             let (fill, color) = automatic(place);

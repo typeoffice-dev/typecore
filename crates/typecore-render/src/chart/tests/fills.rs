@@ -142,6 +142,28 @@ fn automatic_fills_are_told_apart_by_patterns_in_black_and_white() {
     }
 }
 
+/// The points of a chart whose colours vary by point are told apart in black and white, the ones the file
+/// states anything of among them, in whichever order it states them.
+#[test]
+fn stated_points_keep_their_places_in_black_and_white() {
+    let point = |idx: u32, look: &str| format!(r#"<c:dPt><c:idx val="{idx}"/>{look}</c:dPt>"#);
+    let explosion = r#"<c:explosion val="10"/>"#;
+    let drawn = |points: &str| paints(&pie(points), false, state);
+    for stated in [
+        point(1, explosion),
+        point(2, explosion),
+        point(2, explosion) + &point(0, explosion),
+        point(2, "") + &point(1, explosion) + &point(0, ""),
+    ] {
+        assert_eq!(drawn(&stated), ["00", "FF", "P"], "{stated}");
+    }
+    assert_eq!(drawn(&point(2, SOLID)), ["00", "FF", "44"]);
+    assert_eq!(
+        drawn(&(point(5, SOLID) + &point(0, SOLID))),
+        ["44", "FF", "P"]
+    );
+}
+
 /// The lines of the series that state no colour are black.
 #[test]
 fn automatic_lines_are_black_in_black_and_white() {
