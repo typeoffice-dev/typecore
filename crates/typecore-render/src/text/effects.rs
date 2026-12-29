@@ -5,7 +5,8 @@
 //! Each layer is the run's drawing again inside a group whose filter keeps
 //! only the layer. A shadow's blur is the shape shadows' own share of its
 //! radius ([`crate::effects`]), and its blur and offset are drawn smaller on
-//! smaller letters ([`text_shadow_scale`]).
+//! smaller letters, those of an outer shadow otherwise than those of an inner
+//! one ([`text_outer_shadow_px`], [`text_inner_shadow_scale`]).
 
 use std::iter::once;
 
@@ -16,6 +17,7 @@ use typecore_draw::{
 };
 use typecore_text::applied::{Glow, RunEffects};
 
+use super::runs::PX_PER_PT;
 use crate::effects::{GlowSpread, INNER_SHADOW_BLUR_SHARE, OUTER_SHADOW_BLUR_SHARE, glow_spread};
 use crate::units::{degrees, emu_px};
 
@@ -34,15 +36,40 @@ pub(crate) fn text_glow_radius_px(radius_px: f64, size_pt: f64) -> f64 {
     radius_px * libm::pow(size_pt.max(1.0) / 96.0, 0.65)
 }
 
-/// The size, in points, of the letters whose shadow lies as far and is as soft as it states.
-const SHADOW_AS_STATED_PT: f64 = 90.0;
+/// The size, in points, of the letters whose outer shadow lies as far and is as soft as it states, the
+/// power of the size both grow with, and the first part of either, in points, which every size draws.
+const OUTER_SHADOW_AS_STATED_PT: f64 = 77.0;
+const OUTER_SHADOW_GROWTH: f64 = 0.7;
+const OUTER_SHADOW_KEPT_PT: f64 = 0.4;
 
-/// How much of its stated offset and blur a run's outer shadow is drawn with on letters of `size_pt`. In
-/// PowerPoint 16.114's PDFs hard shadows stood at 0.37, 0.39, 0.67 and 0.73 of their distance on letters
-/// of 12, 14, 40 and 48 pt, and blurred ones at 0.44 and 0.67 of it on 18 and 40 pt with their blur
-/// smaller by the same: the root of the size over 90 pt.
-pub(crate) fn text_shadow_scale(size_pt: f64) -> f64 {
-    libm::sqrt(size_pt.max(1.0) / SHADOW_AS_STATED_PT)
+/// The offset or the blur, in px, that a run's outer shadow is drawn with on letters of `size_pt` where
+/// it states `stated_px`: the first 0.4 pt of it and the rest times (`size_pt` / 77 pt) ^ 0.7.
+///
+/// Measured in PowerPoint 16.114's PDFs (`testing/powerpoint-probes/effects-and-words` of the builder):
+/// hard shadows of 3, 4, 9 and 27 pt on letters of 10 to 160 pt, along the line and at 45 degrees, stood
+/// within 0.06 pt of it, those of 27 pt within 0.13. Shadows of `@blurRad` 8 pt on 20, 40, 80 and 160 pt
+/// had deviations of 1.1, 1.8, 2.9 and 4.4 pt, a third of what it gives within the steps of the masks.
+pub(crate) fn text_outer_shadow_px(stated_px: f64, size_pt: f64) -> f64 {
+    let kept = stated_px.min(OUTER_SHADOW_KEPT_PT * PX_PER_PT);
+    let growth = libm::pow(
+        size_pt.max(1.0) / OUTER_SHADOW_AS_STATED_PT,
+        OUTER_SHADOW_GROWTH,
+    );
+    kept + (stated_px - kept) * growth
+}
+
+/// The size, in points, of the letters whose inner shadow lies as far and is as soft as it states.
+const INNER_SHADOW_AS_STATED_PT: f64 = 115.4;
+
+/// How much of its stated offset and blur a run's inner shadow is drawn with on letters of `size_pt`: as
+/// much as they have of 115.4 pt.
+///
+/// PowerPoint 16.114's PDFs hold it as a picture of 300 pixels to the inch. Hard ones of 1.5 to 27 pt on
+/// letters of 10 to 160 pt reached that far in from the edge to the pixel, in every direction and in two
+/// faces, and `@blurRad` 8 pt had deviations of 0.24, 0.45, 0.95, 1.8 and 3.7 pt on 10, 20, 40, 80 and
+/// 160 pt, a third of it. The inner shadow of a shape lay as far as it states.
+pub(crate) fn text_inner_shadow_scale(size_pt: f64) -> f64 {
+    size_pt.max(1.0) / INNER_SHADOW_AS_STATED_PT
 }
 
 /// The offset `distance` px along `direction` degrees (0 right, 90 down).
@@ -145,9 +172,9 @@ pub(crate) fn around(
     let mut out = Vec::new();
     if let Some(shadow) = &effects.outer_shadow {
         let e = shadow.effect;
-        let scale = text_shadow_scale(size_pt);
-        let (dx, dy) = offset(emu_px(e.dist) * scale, degrees(e.dir));
-        let blur = emu_px(e.blur_rad) * scale * OUTER_SHADOW_BLUR_SHARE;
+        let drawn = |stated| text_outer_shadow_px(emu_px(stated), size_pt);
+        let (dx, dy) = offset(drawn(e.dist), degrees(e.dir));
+        let blur = drawn(e.blur_rad) * OUTER_SHADOW_BLUR_SHARE;
         let mut p = vec![
             Primitive::GaussianBlur {
                 input: Input::SourceAlpha,
@@ -175,8 +202,9 @@ pub(crate) fn around(
     let over = match inner {
         Some(shadow) => {
             let e = shadow.effect;
-            let (dx, dy) = offset(emu_px(e.dist), degrees(e.dir));
-            let blur = emu_px(e.blur_rad) * INNER_SHADOW_BLUR_SHARE;
+            let scale = text_inner_shadow_scale(size_pt);
+            let (dx, dy) = offset(emu_px(e.dist) * scale, degrees(e.dir));
+            let blur = emu_px(e.blur_rad) * scale * INNER_SHADOW_BLUR_SHARE;
             // The outside of the silhouette blurred and moved against `@dir`,
             // kept only where the glyphs are: the shadow lies along the edge
             // `@dir` points to.

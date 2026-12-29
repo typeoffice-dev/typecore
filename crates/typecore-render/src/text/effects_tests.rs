@@ -9,8 +9,9 @@ use typecore_draw::{
 use typecore_model::schema::a;
 use typecore_text::applied::{Glow, InnerShadow, OuterShadow, RunEffects};
 
-use super::effects::{around, text_shadow_scale};
+use super::effects::{around, text_inner_shadow_scale, text_outer_shadow_px};
 use super::paint::solid;
+use super::runs::PX_PER_PT;
 use crate::test_support::xml;
 
 fn red(alpha: f64) -> ResolvedColor {
@@ -101,18 +102,64 @@ fn a_glow_grows_with_the_glyphs_it_surrounds() -> Result<(), DrawError> {
     Ok(())
 }
 
-/// The shadow of small letters lies nearer to them than that of large ones.
+/// The outer shadow of small letters lies nearer to them than that of large ones, by where PowerPoint
+/// drew it: the size of the letters, the distance stated and the distance drawn, in points.
 #[test]
-fn a_shadow_grows_with_the_root_of_the_size() {
-    for (size, share) in [(12.0, 0.365), (14.0, 0.394), (40.0, 0.667), (48.0, 0.730)] {
-        assert!((text_shadow_scale(size) - share).abs() < 1e-3, "{size}");
+fn an_outer_shadow_lies_where_powerpoint_draws_it() {
+    for (size, stated, drawn) in [
+        (10.0, 3.0, 1.006),
+        (10.0, 9.0, 2.403),
+        (14.0, 4.0, 1.468),
+        (20.0, 9.0, 3.777),
+        (28.0, 9.0, 4.687),
+        (40.0, 3.0, 2.034),
+        (40.0, 9.0, 5.8),
+        (48.0, 4.0, 2.977),
+        (60.0, 9.0, 7.609),
+        (80.0, 3.0, 3.076),
+        (80.0, 9.0, 9.25),
+        (120.0, 9.0, 12.12),
+        (160.0, 3.0, 4.745),
+        (160.0, 9.0, 14.775),
+    ] {
+        let ours = text_outer_shadow_px(stated * PX_PER_PT, size) / PX_PER_PT;
+        assert!((ours - drawn).abs() < 0.06, "{size} {stated}: {ours}");
+    }
+    let far = text_outer_shadow_px(27.0 * PX_PER_PT, 40.0) / PX_PER_PT;
+    assert!((far - 17.092).abs() < 0.14, "{far}");
+    assert_eq!(text_outer_shadow_px(0.0, 40.0), 0.0);
+}
+
+/// The inner shadow of letters lies as much nearer to the edge than it states as they are smaller than
+/// 115.4 pt, by the pixels of 0.24 pt PowerPoint drew it in: the size of the letters, the distance
+/// stated in points and the pixels drawn.
+#[test]
+fn an_inner_shadow_lies_where_powerpoint_draws_it() {
+    for (size, stated, pixels) in [
+        (10.0, 3.0, 1.0),
+        (10.0, 9.0, 3.0),
+        (20.0, 3.0, 2.0),
+        (20.0, 9.0, 6.0),
+        (28.0, 9.0, 9.0),
+        (40.0, 1.5, 2.0),
+        (40.0, 9.0, 13.0),
+        (40.0, 27.0, 39.0),
+        (80.0, 3.0, 9.0),
+        (80.0, 9.0, 26.0),
+        (120.0, 9.0, 39.0),
+        (160.0, 3.0, 18.0),
+        (160.0, 9.0, 52.0),
+        (160.0, 27.0, 156.0),
+    ] {
+        let ours = stated * text_inner_shadow_scale(size) / 0.24;
+        assert!((ours - pixels).abs() < 0.7, "{size} {stated}: {ours}");
     }
 }
 
 /// An outer shadow blurs by a third of its radius and falls along its
-/// direction, under the run, both by the share the size of the letters leaves
-/// them; an inner shadow moves the outside of the glyphs
+/// direction, under the run; an inner shadow moves the outside of the glyphs
 /// against its direction and keeps it where the glyphs are, over the run.
+/// Both are moved and blurred by what the size of the letters leaves them.
 #[test]
 fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), DrawError> {
     let outer: a::OuterShadowEffect = xml(
@@ -141,18 +188,18 @@ fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), Dra
     )?;
     assert_eq!(out.len(), 3);
     assert!(matches!(out[1], Item::Path(_)));
-    let share = (24.0_f64 / 90.0).sqrt();
+    let drawn = text_outer_shadow_px(4.0, 24.0);
     let o = layer(&out[0])
         .filter
         .as_deref()
         .expect("a filter")
         .primitives();
     assert!(
-        matches!(o[0], Primitive::GaussianBlur { input: Input::SourceAlpha, std_dev_x, .. } if (std_dev_x - 4.0 / 3.0 * share).abs() < 1e-9)
+        matches!(o[0], Primitive::GaussianBlur { input: Input::SourceAlpha, std_dev_x, .. } if (std_dev_x - drawn / 3.0).abs() < 1e-9)
     );
     match o[1] {
         Primitive::Offset { dx, dy, .. } => {
-            let d = 4.0 / 2.0_f64.sqrt() * share;
+            let d = drawn / 2.0_f64.sqrt();
             assert!((dx - d).abs() < 1e-9 && (dy - d).abs() < 1e-9, "{dx} {dy}");
         }
         _ => panic!("an offset"),
@@ -165,10 +212,15 @@ fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), Dra
     assert!(
         matches!(&i[0], Primitive::ComponentTransfer { a: Transfer::Table(t), .. } if t == &[1.0, 0.0])
     );
+    let share = text_inner_shadow_scale(24.0);
+    let softened = 63500.0 / 9525.0 / 3.0 * share;
+    assert!(
+        matches!(i[1], Primitive::GaussianBlur { std_dev_x, .. } if (std_dev_x - softened).abs() < 1e-9)
+    );
     match i[2] {
         Primitive::Offset { dx, dy, .. } => {
             assert!(
-                (dx + 50800.0 / 9525.0).abs() < 1e-9 && dy.abs() < 1e-9,
+                (dx + 50800.0 / 9525.0 * share).abs() < 1e-9 && dy.abs() < 1e-9,
                 "{dx} {dy}"
             );
         }
