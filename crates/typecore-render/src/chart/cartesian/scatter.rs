@@ -8,17 +8,16 @@ use typecore_model::chart::ChartSeries;
 
 use super::axes::value_axes_parts;
 use super::grid::error_bars;
-use super::line::line_segments;
 use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::blanks::{held, joined, runs};
-use crate::chart::common::colors::{point_color, varies_by_point};
+use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
-use crate::chart::common::smooth::{line_is_smooth, smooth_path};
+use crate::chart::common::smooth::line_is_smooth;
+use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
-use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
-use crate::chart::paint::{plain_line, polyline};
+use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
 use crate::chart::scale::{AxisScale, Padding, build_scale};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
@@ -135,18 +134,15 @@ pub(crate) fn scatter_parts(
                 (!x_val.is_nan()).then(|| (to_x(x_val), y + h - scale.ratio(y_val) * h))
             })
             .collect();
-        // A series whose `a:ln` holds `a:noFill` draws no line, as a line chart's does
-        // (same measurement, on a scatter series).
-        if !chart.line_hidden(s) {
-            if chart.env.marks.is_some() {
-                // With its parts apart the line is drawn a segment at a time, each keyed with
-                // the point it ends at, as a line chart's is.
-                for (point, segment) in scatter_segments(chart, s, &placed)? {
-                    out.extend(chart.env.mark(s_idx, Some(point), "s", segment)?);
-                }
-            } else {
-                out.extend(scatter_line(chart, s, &placed)?);
-            }
+        // With its parts apart the line is drawn a segment at a time, each keyed with the point it
+        // ends at, as a line chart's is.
+        let shape = LineShape {
+            smooth: line_is_smooth(s),
+            apart: chart.env.marks.is_some(),
+        };
+        let runs = runs(&placed, |i| joined(chart, s, i));
+        for (point, piece) in SeriesLine::of(chart, s)?.through(chart, s, &runs, shape)? {
+            out.extend(chart.env.mark(s_idx, Some(point), "s", piece)?);
         }
         let (markers, labels) = scatter_markers(
             chart,
@@ -167,7 +163,7 @@ pub(crate) fn scatter_parts(
             .map(|(i, v)| (scatter_x(xs, i), *v))
             .collect();
         let mut to_px = |vx: f64, vy: f64| (to_x(vx), y + h - scale.ratio(vy) * h);
-        let trends = trendlines(chart, &s.trendlines, &points, &s.color, frame, &mut to_px)?;
+        let trends = trendlines(chart, &s.trendlines, &points, frame, &mut to_px)?;
         out.extend(chart.env.mark(s_idx, None, "t", trends)?);
     }
     if !parts.series {
@@ -175,73 +171,6 @@ pub(crate) fn scatter_parts(
     }
     if parts.labels {
         out.extend(labels_out);
-    }
-    Ok(out)
-}
-
-/// The line of one scatter series through its placed points, each run a blank does not
-/// break drawn on its own.
-fn scatter_line(
-    chart: &Chart<'_, '_>,
-    s: &ChartSeries<'_>,
-    placed: &[Option<(f64, f64)>],
-) -> Result<Vec<Item>, RenderError> {
-    let line_px = chart.series_line_px(s);
-    let color = chart.series_line_color(s)?;
-    let stroke = chart.series_stroke(s, &color, line_px)?;
-    let segments_vary = chart.line_segments_vary(s)?;
-    let smooth = line_is_smooth(s);
-    let mut out = Vec::new();
-    for run in runs(placed, |i| joined(chart, s, i)) {
-        let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
-        if pts.len() < 2 {
-            continue;
-        }
-        if segments_vary {
-            for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
-                let segment = plain_line(point_color(chart, s, *end as u32), line_px);
-                out.extend(chart.env.path_item(path, None, Some(&segment))?);
-            }
-            continue;
-        }
-        let path = if smooth {
-            smooth_path(&pts)?
-        } else {
-            polyline(&pts)?
-        };
-        if let Some(path) = path {
-            out.extend(chart.env.path_item(path, None, Some(&stroke))?);
-        }
-    }
-    Ok(out)
-}
-
-/// The line of one scatter series a segment at a time, each with the point it ends at.
-fn scatter_segments(
-    chart: &Chart<'_, '_>,
-    s: &ChartSeries<'_>,
-    placed: &[Option<(f64, f64)>],
-) -> Result<Vec<(usize, Vec<Item>)>, RenderError> {
-    let line_px = chart.series_line_px(s);
-    let color = chart.series_line_color(s)?;
-    let stroke = chart.series_stroke(s, &color, line_px)?;
-    let segments_vary = chart.line_segments_vary(s)?;
-    let smooth = line_is_smooth(s);
-    let mut out = Vec::new();
-    for run in runs(placed, |i| joined(chart, s, i)) {
-        let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
-        if pts.len() < 2 {
-            continue;
-        }
-        for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
-            let segment = if segments_vary {
-                plain_line(point_color(chart, s, *end as u32), line_px)
-            } else {
-                stroke.clone()
-            };
-            let drawn = chart.env.path_item(path, None, Some(&segment))?;
-            out.push((*end, drawn.into_iter().collect()));
-        }
     }
     Ok(out)
 }
@@ -263,15 +192,9 @@ fn scatter_markers<'e>(
         let Some((px, py)) = *slot else {
             continue;
         };
-        let varied = varies_by_point(chart, s).then(|| point_color(chart, s, i as u32));
-        let mut point = series_marker(
-            chart,
-            s.marker.as_ref(),
-            look,
-            varied.as_ref(),
-            (px, py),
-            None,
-        )?;
+        let look = look.at(chart, s, i);
+        let marker = point_marker(s, i);
+        let mut point = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
         let value = s.values.get(i).copied().unwrap_or(0.0);
         point.extend(error_bars(chart, s, i, value, (px, py), to_y)?);
         out.extend(chart.env.mark(s_idx, Some(i), "", point)?);
@@ -291,10 +214,6 @@ fn scatter_markers<'e>(
                 .or(Some((i + 1) as f64)),
         });
         if let Some(text) = text {
-            let point_marker = s
-                .data_point(i as u32)
-                .and_then(|dp| dp.marker.as_ref())
-                .or(s.marker.as_ref());
             let label = point_label(
                 chart,
                 point,
@@ -303,7 +222,7 @@ fn scatter_markers<'e>(
                     Host::Point {
                         x: px,
                         y: py,
-                        radius: label_clearance(point_marker, look),
+                        radius: label_clearance(marker.as_ref(), &look),
                     },
                     point_color(chart, s, i as u32),
                 ),

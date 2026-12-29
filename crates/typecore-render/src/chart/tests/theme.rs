@@ -3,7 +3,7 @@
 
 use typecore_color::Rgb;
 use typecore_model::chart::{
-    BarDirection, ChartAxis, ChartData, ChartDataPoint, ChartType, TickMark,
+    BarDirection, ChartAxis, ChartData, ChartDataPoint, ChartType, ShapeLook, TickMark,
 };
 use typecore_model::resolve::Effects;
 use typecore_model::schema::a;
@@ -149,17 +149,21 @@ fn a_data_points_own_effects_draw_around_its_bar_alone() {
         vec![named("One", &[30.0, 42.0, 18.0], "4472C4")],
     );
     c.bar_direction = Some(BarDirection::Col);
-    let mut glowing = ChartDataPoint {
+    let look = |list| ShapeLook {
+        effects: Some(Effects::List(list)),
+        ..ShapeLook::default()
+    };
+    let glowing = ChartDataPoint {
         idx: 1,
+        look: Some(look(&glow)),
         ..ChartDataPoint::default()
     };
-    glowing.look.effects = Some(Effects::List(&glow));
-    let mut shadowed = ChartDataPoint {
+    let shadowed = ChartDataPoint {
         idx: 2,
         color: Some(colour("70AD47")),
+        look: Some(look(&shadow)),
         ..ChartDataPoint::default()
     };
-    shadowed.look.effects = Some(Effects::List(&shadow));
     c.series[0].data_points = vec![glowing, shadowed];
     let items = Rig::default().draw(&c, W, H);
     let drawn = groups(&items);

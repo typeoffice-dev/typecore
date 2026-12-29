@@ -12,10 +12,11 @@ use crate::chart::common::axis::{
     value_axis_parts,
 };
 use crate::chart::common::blanks::{joined, runs};
+use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::context::Chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
-use crate::chart::marker::{MarkerLook, series_marker};
-use crate::chart::paint::{plain_line, polyline, segment};
+use crate::chart::marker::{MarkerLook, point_marker, series_marker};
+use crate::chart::paint::segment;
 use crate::chart::scale::{Padding, axis_is_deleted, build_scale};
 use crate::error::RenderError;
 
@@ -180,17 +181,13 @@ pub(crate) fn stock_parts(
     // series state as a rule; PowerPoint drew a series with no `c:spPr` 2.25 pt wide in the
     // series' colour.
     for (s_idx, (s, pts)) in chart.series.iter().zip(&points).enumerate() {
-        if chart.line_hidden(s) || pts.len() < 2 {
-            continue;
-        }
-        let line = plain_line(chart.series_line_color(s)?, chart.series_line_px(s));
-        let mut drawn = Vec::new();
-        for run in runs(pts, |i| joined(chart, s, i)) {
-            let places: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
-            if let Some(path) = polyline(&places)? {
-                drawn.extend(chart.env.path_item(path, None, Some(&line))?);
-            }
-        }
+        let straight = LineShape {
+            smooth: false,
+            apart: false,
+        };
+        let runs = runs(pts, |i| joined(chart, s, i));
+        let pieces = SeriesLine::of(chart, s)?.through(chart, s, &runs, straight)?;
+        let drawn: Vec<Item> = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
         if !drawn.is_empty() {
             out.extend(chart.env.mark(s_idx, None, "", drawn)?);
         }
@@ -204,7 +201,8 @@ pub(crate) fn stock_parts(
             let Some((px, py)) = place else {
                 continue;
             };
-            let marker = series_marker(chart, s.marker.as_ref(), &look, None, (*px, *py), None)?;
+            let marker = point_marker(s, c);
+            let marker = series_marker(chart, marker.as_ref(), &look, (*px, *py), None)?;
             out.extend(chart.env.mark(s_idx, Some(c), "", marker)?);
         }
     }

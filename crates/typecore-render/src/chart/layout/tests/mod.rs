@@ -2,23 +2,31 @@
 //! same chart (the probe document's plot area, legend and title fills read back from its PDF),
 //! the text measured by the heuristic measurer SlideGlance 1 measured with.
 
+use std::sync::LazyLock;
+
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartCategoryLabel, ChartData, ChartDataTable, ChartLegend,
     ChartSeries, ChartType, LegendPosition,
 };
+use typecore_model::schema::c;
 
 use super::{ChartLayout, chart_layout};
-use crate::chart::rig::Rig;
+use crate::chart::rig::{Rig, category_source};
 use crate::chart::scale::Rect;
 
 /// Text is measured here by ratio, so a box may differ by a few px.
 const TOLERANCE: f64 = 4.0;
 
+/// What the series of the probe document name their categories by.
+static QUARTERS: LazyLock<c::AxDataSource> =
+    LazyLock::new(|| category_source(&["Q1", "Q2", "Q3", "Q4"]));
+
 fn series<'a>(name: &str, values: Vec<f64>) -> ChartSeries<'a> {
     ChartSeries {
         name: Some(name.to_owned()),
         values,
+        across: Some(&*QUARTERS),
         color: ResolvedColor::opaque(Rgb::new(0x44, 0x72, 0xC4)),
         smooth: Some(false),
         // The probe document states each series' colour; a pie's series states none, so its
@@ -245,7 +253,7 @@ fn a_plot_with_deleted_axes_takes_its_titles_and_the_legend_out_of_the_frame() {
     ));
     close(l.plot, [46.2, 54.2, 836.7, 439.5], "plot");
     close(
-        l.legend.expect("a legend"),
+        l.legend.expect("a legend").area,
         [897.6, 253.6, 54.4, 72.3],
         "legend",
     );
@@ -291,7 +299,7 @@ fn shown_axes_make_room_for_their_labels() {
     ));
     close(l.plot, [74.1, 54.4, 871.2, 380.5], "plot");
     close(
-        l.legend.expect("a legend"),
+        l.legend.expect("a legend").area,
         [402.0, 507.9, 155.9, 24.1],
         "legend",
     );
@@ -331,7 +339,7 @@ fn each_legend_position_takes_its_own_side() {
         let l = at(&probe(ChartType::Bar, Some(position), true, false, false));
         close(l.plot, plot, &format!("{position:?} plot"));
         close(
-            l.legend.expect("a legend"),
+            l.legend.expect("a legend").area,
             legend,
             &format!("{position:?} legend"),
         );
@@ -349,7 +357,8 @@ fn a_line_legend_is_wider_by_its_longer_keys() {
             false,
         ))
         .legend
-        .expect("a legend"),
+        .expect("a legend")
+        .area,
         [880.2, 233.8, 71.8, 72.3],
         "legend",
     );
@@ -362,7 +371,8 @@ fn a_line_legend_is_wider_by_its_longer_keys() {
             false,
         ))
         .legend
-        .expect("a legend"),
+        .expect("a legend")
+        .area,
         [370.8, 507.9, 218.4, 24.1],
         "legend",
     );
@@ -379,7 +389,7 @@ fn a_pie_draws_in_the_largest_centred_square() {
     ));
     close(l.plot, [201.5, 14.7, 510.7, 510.7], "plot");
     close(
-        l.legend.expect("a legend"),
+        l.legend.expect("a legend").area,
         [913.6, 221.8, 38.4, 96.4],
         "legend",
     );

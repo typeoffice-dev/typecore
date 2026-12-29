@@ -25,6 +25,34 @@ fn chart(base: Option<TimeUnit>, format: &str, dates: &[(i64, u32, u32)]) -> Cha
     }
 }
 
+/// A number is written as a date where its format writes one, and not where the format is a number's,
+/// writes a time of day or is longer than a spreadsheet accepts.
+#[test]
+fn a_serial_is_written_by_a_format_of_dates() {
+    let chart = chart(None, "General", &[]);
+    let text = |code: &str| serial_text(&chart, code, 45_292.0);
+    assert_eq!(text(r"yyyy\-mm\-dd").as_deref(), Some("2024-01-01"));
+    assert_eq!(
+        text("[$-x-sysdate]d mmm yyyy;@").as_deref(),
+        Some("1 Jan 2024")
+    );
+    assert_eq!(text(r#""Sheet "yyyy"#).as_deref(), Some("Sheet 2024"));
+    let long = "y".repeat(MAX_FORMAT_CHARS + 1);
+    for code in [
+        "General",
+        "0.00",
+        "h:mm",
+        "yyyy-mm-dd hh:mm",
+        "[h]:mm",
+        "[mm]:ss",
+        "",
+        &long,
+    ] {
+        assert_eq!(text(code), None, "{code}");
+    }
+    assert_eq!(serial_text(&chart, "yyyy", f64::NAN), None);
+}
+
 #[test]
 fn civil_round_trips() {
     for day in [-800_000, -1, 0, 1, 19_723, 60_000] {

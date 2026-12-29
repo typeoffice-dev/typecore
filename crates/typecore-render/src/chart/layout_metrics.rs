@@ -17,15 +17,11 @@ pub(super) const EDGE: f64 = 8.0;
 /// plus 8 px wide and its line plus 4 px high).
 pub(super) const TITLE_PAD_X: f64 = 4.0;
 pub(super) const TITLE_PAD_Y: f64 = 2.0;
-/// Between a top legend and the plot below it, and between the foot of
-/// the plot's labels and a bottom legend: 11.085 pt.
-pub(super) const LEGEND_GAP: f64 = 14.781;
-/// Between a right legend and the plot's right edge: 11.39 pt.
-pub(super) const LEGEND_GAP_RIGHT: f64 = 15.19;
-/// Between a top-right legend and the plot below it: 5 pt; such a legend
-/// also lifts the plot's bottom edge by 6 pt.
-pub(super) const TOP_RIGHT_GAP: f64 = 6.7;
-pub(super) const TOP_RIGHT_LIFT: f64 = 8.1;
+/// Between a legend at the top right corner and the plot under it, 5 pt, and what such a legend
+/// lifts the plot's foot by, 6 pt; the plot beside a higher one starts the gap under its top
+/// (`testing/powerpoint-probes/side-legend`).
+pub(super) const TOP_RIGHT_GAP: f64 = 20.0 / 3.0;
+pub(super) const TOP_RIGHT_LIFT: f64 = 8.0;
 /// Where tick labels up the left side start, untitled: 6.5 pt in from the
 /// frame, the plot standing their offset
 /// ([`crate::chart::common::axis::names::side_label_offset`]) past the widest, in
@@ -61,26 +57,6 @@ pub(super) const SECOND_AXIS_GAP: f64 = 8.0;
 /// of the height for the title along the bottom, of the width for the one up
 /// the left.
 pub(super) const AXIS_TITLE_SHARE: f64 = 0.2;
-/// A legend entry's key and the room before its text: 12.8 pt, and 13 pt
-/// more for a line series' longer key (15.6 pt more in a row).
-pub(super) const LEGEND_KEY: f64 = 17.1;
-pub(super) const LEGEND_LINE_KEY_COLUMN: f64 = 17.4;
-pub(super) const LEGEND_LINE_KEY_ROW: f64 = 20.8;
-/// A legend's padding after its longest text.
-pub(super) const LEGEND_PAD_RIGHT: f64 = 5.0;
-/// A legend row is its text's line plus 7.86 px tall: 24.1 px at 10 pt,
-/// 27.5 at 12 and 33.6 at 16 in PowerPoint 16.113 for Mac
-/// (`chart-text.pptx` slide 15).
-pub(super) const LEGEND_ROW_PAD: f64 = 7.86;
-/// The line height over the size that row stands on: Calibri's
-/// `usWinAscent` plus `usWinDescent` over its em.
-pub(super) const LEGEND_ROW_LINE: f64 = 1.2207;
-/// A row legend given a box by its manual layout: each entry is as wide as
-/// the widest, plus 15.5 pt, and its text sits 16.3 pt into its cell.
-pub(super) const LEGEND_ROW_EXTRA: f64 = 20.6;
-pub(super) const LEGEND_ROW_TEXT: f64 = 21.7;
-/// The top of a legend's first text below the legend's top.
-pub(crate) const LEGEND_TEXT_TOP: f64 = 3.5;
 
 /// A display-unit label beside a side axis: the room it adds to the
 /// label band beyond its own extent (9.3 pt), the gap between it and the

@@ -13,10 +13,10 @@ use typecore_model::chart::{
     MarkerSymbol,
 };
 
-use super::common::axis::unstated_line_px;
-use super::common::colors::automatic_color;
+use super::common::axis::{unstated_line_color, unstated_line_px};
+use super::common::colors::{automatic_color, point_color, varies_by_point};
 use super::context::Chart;
-use super::paint::{Outline, line_or, plain_line, polygon, rect_path, segment, solid};
+use super::paint::{Outline, line_or, polygon, rect_path, segment, solid};
 use super::scale::Rect;
 use crate::error::RenderError;
 use crate::spec::{FillSpec, OutlineSpec};
@@ -106,7 +106,7 @@ impl StyleMarkers {
 /// A marker stating no fill took the series' automatic colour even where the series' own
 /// `c:spPr` stated another (PowerPoint 16.113 for Mac: a third series stating `70AD47` drew
 /// `A5A5A5` markers), stated symbols and sizes included.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MarkerLook {
     pub symbol: MarkerSymbol,
     /// The width of a marker stating no size, in points.
@@ -115,16 +115,8 @@ pub(crate) struct MarkerLook {
     pub color: ResolvedColor,
     /// The outline width, px, of a marker stating none.
     pub outline_px: f64,
-    /// The width, px, of the series' line, which its legend key draws at most
-    /// [`LEGEND_LINE_MAX_PT`] wide.
-    pub line_px: f64,
     pub style: StyleMarkers,
 }
-
-/// The widest, in points, a legend key draws its series' line: PowerPoint 16.113 for Mac
-/// drew the keys of 6 pt series lines 4 pt wide, and the keys of 2.25 and 3.75 pt lines as
-/// wide as the lines.
-pub(crate) const LEGEND_LINE_MAX_PT: f64 = 4.0;
 
 impl MarkerLook {
     /// The look of `series`, the one at `index` in the chart's series: its `c:idx` chooses
@@ -138,10 +130,42 @@ impl MarkerLook {
             size_pt: auto_marker_pt(line_px * 72.0 / 96.0),
             color: automatic_color(chart, slot, chart.series.len()),
             outline_px: unstated_line_px(chart),
-            line_px,
             style: StyleMarkers::of(chart.style),
         }
     }
+
+    /// This look of `series` at its point `index`: where the points vary, the symbol and the colour
+    /// of the series in that place of as many series as it has points. PowerPoint 16.114 for Mac gave
+    /// the points of the only series of a line, a scatter and a radar chart a diamond, a square, a
+    /// triangle and an x in the first four accents (`testing/powerpoint-probes/side-legend`).
+    pub(crate) fn at(self, chart: &Chart<'_, '_>, series: &ChartSeries<'_>, index: usize) -> Self {
+        if !varies_by_point(chart, series) {
+            return self;
+        }
+        Self {
+            symbol: AUTO_SYMBOLS[index % AUTO_SYMBOLS.len()],
+            color: point_color(chart, series, index as u32),
+            ..self
+        }
+    }
+}
+
+/// The marker point `index` of `series` states: its own `c:marker`, with the series' symbol, size and
+/// `c:spPr` where it has none, else its series'.
+///
+/// PowerPoint 16.114 for Mac drew a point stating a size alone in the symbol and the fill of its
+/// series' marker, and one whose marker stated a fill without the line its series' marker stated
+/// (`testing/powerpoint-probes/side-legend`).
+pub(crate) fn point_marker<'e>(series: &ChartSeries<'e>, index: usize) -> Option<ChartMarker<'e>> {
+    let own = series.data_point(index as u32).and_then(|p| p.marker);
+    let (Some(own), Some(all)) = (own, series.marker) else {
+        return own.or(series.marker);
+    };
+    Some(ChartMarker {
+        symbol: own.symbol.or(all.symbol),
+        size: own.size.or(all.size),
+        look: own.look.or(all.look),
+    })
 }
 
 /// The size, in points, a marker draws at: its own, held between 2 and 72, else the look's.
@@ -171,15 +195,13 @@ pub(crate) fn label_clearance(marker: Option<&ChartMarker<'_>>, look: &MarkerLoo
 }
 
 /// One point's marker of a line or scatter series at `(cx, cy)`: what `marker` states, with
-/// [`MarkerLook`] filling in what it leaves out. `color` replaces the look's colour where
-/// the chart varies its points. `max_pt` caps the width (a legend key's). A marker stating
-/// `none` draws nothing, `picture` the marker's picture fill where it states one, and one
+/// [`MarkerLook`] filling in what it leaves out. `max_pt` caps the width (a legend key's). A marker
+/// stating `none` draws nothing, `picture` the marker's picture fill where it states one, and one
 /// stating no symbol draws nothing under a style that hides such markers.
 pub(crate) fn series_marker(
     chart: &Chart<'_, '_>,
     marker: Option<&ChartMarker<'_>>,
     look: &MarkerLook,
-    color: Option<&ResolvedColor>,
     center: (f64, f64),
     max_pt: Option<f64>,
 ) -> Result<Vec<Item>, RenderError> {
@@ -196,23 +218,15 @@ pub(crate) fn series_marker(
         Some(MarkerSymbol::None) => return Ok(Vec::new()),
         Some(stated) => stated,
     };
-    let base = color.copied().unwrap_or(look.color);
-    let stated_fill = match marker {
-        Some(m) => chart.env.fill(m.look.fill)?,
-        None => None,
-    };
+    let base = look.color;
+    let stated = marker.and_then(|m| m.look).unwrap_or_default();
+    let stated_fill = chart.env.fill(stated.fill)?;
     let fill = match &stated_fill {
         Some(FillSpec::Solid(c)) => *c,
         _ => base,
     };
-    let stated_line: Option<Outline> = match marker {
-        Some(m) => chart.env.drawn_outline(m.look.line)?,
-        None => None,
-    };
-    let stroke = match stated_line.as_ref() {
-        Some(o) => line_or(Some(o), fill, look.outline_px),
-        None => Some(plain_line(fill, look.outline_px)),
-    };
+    let stated_line = chart.env.outline(stated.line)?;
+    let stroke = line_or(stated_line.as_ref(), base, look.outline_px);
     let fill_stated = stated_fill.is_some();
     let shown = (fill_stated || look.style != StyleMarkers::Hollow).then_some(fill);
     symbol_items(
@@ -235,10 +249,10 @@ fn picture(
     (cx, cy): (f64, f64),
     size: f64,
 ) -> Result<Vec<Item>, RenderError> {
-    let Some(m) = marker else {
+    let Some(look) = marker.and_then(|m| m.look) else {
         return Ok(Vec::new());
     };
-    let fill = chart.env.fill(m.look.fill)?;
+    let fill = chart.env.fill(look.fill)?;
     let Some(fill @ FillSpec::Picture(_)) = fill else {
         return Ok(Vec::new());
     };
@@ -398,11 +412,9 @@ fn standard_error(values: &[f64]) -> f64 {
     standard_deviation(values) / (values.len() as f64).sqrt()
 }
 
-/// The colour of an error bar stating no line: 595959, one pixel.
-const ERROR_BAR: Rgb = Rgb::new(0x59, 0x59, 0x59);
-
 /// One error bar from `(px, py)` out to the pixel positions the plus and minus amounts land
-/// on, already converted by the caller's own value-to-pixel mapping.
+/// on, already converted by the caller's own value-to-pixel mapping, what its line does not state
+/// as the chart's other unstated lines have it ([`line_or`]).
 pub(crate) fn error_bar(
     chart: &Chart<'_, '_>,
     bars: &ChartErrorBars<'_>,
@@ -411,8 +423,12 @@ pub(crate) fn error_bar(
     minus_px: f64,
 ) -> Result<Vec<Item>, RenderError> {
     let horizontal = bars.direction == Some(ErrorBarDirection::X);
-    let stated = chart.env.drawn_outline(bars.line)?;
-    let line = line_or(stated.as_ref(), ResolvedColor::opaque(ERROR_BAR), 1.0);
+    let stated = chart.env.outline(bars.line)?;
+    let line = line_or(
+        stated.as_ref(),
+        unstated_line_color(chart),
+        unstated_line_px(chart),
+    );
     let cap = 3.0;
     let mut out = Vec::new();
     let mut draw = |from: (f64, f64), to: (f64, f64)| -> Result<(), RenderError> {

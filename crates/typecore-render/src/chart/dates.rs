@@ -29,7 +29,7 @@
 use typecore_model::chart::{AxisKind, ChartAxis, ChartData, TimeUnit};
 
 pub(super) use self::calendar::format_date;
-use self::calendar::{civil_from_days, days_from_civil};
+use self::calendar::{civil_from_days, days_from_civil, writes_time};
 
 mod calendar;
 
@@ -162,6 +162,15 @@ fn date_code<'x>(axis: &'x ChartAxis<'_>) -> &'x str {
         .map(|f| f.format_code.as_str())
         .filter(|code| code.chars().count() <= MAX_FORMAT_CHARS)
         .unwrap_or("m/d/yyyy")
+}
+
+/// `value` written in the format `code` as the date of `chart` whose serial it is; `None` where `code`
+/// writes no date, or a time of day, or is longer than a spreadsheet accepts.
+pub(crate) fn serial_text(chart: &ChartData<'_>, code: &str, value: f64) -> Option<String> {
+    if code.chars().count() > MAX_FORMAT_CHARS || writes_time(code) {
+        return None;
+    }
+    format_date(code, DateSystem::of(chart).day_number(value)?)
 }
 
 /// What the labels of a date axis are set by: how many slots it has, its first label, and the

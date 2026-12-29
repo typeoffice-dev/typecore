@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use typecore_color::{ResolvedColor, Rgb};
+
 use crate::chart::data::{
     ChartBandFormat, ChartDataTable, ChartLines, ChartSurface, ChartUpDownBars, ChartView3d,
     ShapeLook,
@@ -13,7 +15,7 @@ use crate::chart::labels::{
 use crate::chart::series::{
     ChartDataPoint, ChartErrorBars, ChartMarker, ChartTrendline, ChartTrendlineLabel,
 };
-use crate::resolve::{ColorError, Palette};
+use crate::resolve::{ColorError, Fill, Palette};
 use crate::schema::{c, c15};
 
 use super::cache::{held, num_data, numbers, rich};
@@ -185,13 +187,16 @@ pub(super) fn marker(m: &c::Marker) -> ChartMarker<'_> {
             .as_deref()
             .and_then(|s| s.val)
             .and_then(|v| u32::try_from(v).ok()),
-        look: ShapeLook::of(m.sp_pr.as_deref()),
+        look: m.sp_pr.as_deref().map(ShapeLook::from),
     }
 }
 
-/// Each `c:dPt` stating its `c:idx`, in order of their points, its solid fill's colour resolved.
+/// Each `c:dPt` stating its `c:idx`, in order of their points, its solid fill's colour resolved
+/// where the series `fills` anything. PowerPoint 16.114 for Mac drew no column for a point of no fill
+/// in a series filled in a colour (`testing/powerpoint-probes/side-legend`).
 pub(super) fn data_points<'a>(
     points: &'a [c::DPt],
+    fills: bool,
     palette: &Palette,
 ) -> Result<Vec<ChartDataPoint<'a>>, ColorError> {
     let mut out = Vec::with_capacity(points.len());
@@ -199,16 +204,16 @@ pub(super) fn data_points<'a>(
         let Some(idx) = unsigned(p.idx.as_deref()) else {
             continue;
         };
-        let look = ShapeLook::of(p.sp_pr.as_deref());
-        let color = match look.fill {
-            Some(crate::resolve::Fill::Solid(f)) if f.choice.is_some() => {
-                Some(palette.solid(f, None)?)
-            }
+        let look = p.sp_pr.as_deref().map(ShapeLook::from);
+        let color = match look.and_then(|look| look.fill) {
+            Some(Fill::Solid(f)) if fills && f.choice.is_some() => Some(palette.solid(f, None)?),
+            Some(Fill::None) if fills => Some(ResolvedColor::new(Rgb::new(0, 0, 0), 0.0)),
             _ => None,
         };
         out.push(ChartDataPoint {
             idx,
             color,
+            formatted: p.sp_pr.is_some() || p.marker.is_some(),
             explosion: unsigned(p.explosion.as_deref()).map(f64::from),
             invert_if_negative: flag(p.invert_if_negative.as_deref()),
             bubble_3d: flag(p.bubble3_d.as_deref()),

@@ -57,14 +57,15 @@ impl Chart<'_, '_> {
         }
     }
 
-    /// `series`' picture fill over `bar`, or `None` when the series states no picture fill
-    /// (or one whose bytes are not in the document).
+    /// The picture point `index` of `series` is filled with over `bar`, its own or its series'; `None`
+    /// when it is filled with none (or one whose bytes are not in the document).
     pub(crate) fn picture_bar(
         &self,
         series: &ChartSeries<'_>,
+        index: u32,
         bar: &PictureBar,
     ) -> Result<Option<Vec<Item>>, RenderError> {
-        let Some(mut picture) = self.picture_fill(series)? else {
+        let Some(mut picture) = self.picture_fill(&series.point_look(index))? else {
             return Ok(None);
         };
         // Each copy is the whole picture stretched over its own box.
@@ -74,7 +75,10 @@ impl Chart<'_, '_> {
         if !(w > 0.0 && h > 0.0) {
             return Ok(Some(Vec::new()));
         }
-        let options = series.picture_options.as_ref();
+        let own = series.data_point(index).filter(|p| p.look.is_some());
+        let options = own
+            .and_then(|p| p.picture_options.as_ref())
+            .or(series.picture_options.as_ref());
         let format = options
             .and_then(|o| o.format)
             .unwrap_or(PictureFormat::Stretch);

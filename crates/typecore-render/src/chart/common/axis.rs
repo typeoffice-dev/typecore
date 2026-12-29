@@ -7,8 +7,6 @@ use typecore_model::chart::{ChartAxis, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 
 pub(crate) use self::names::{AxisText, Stand, axis_text};
-#[cfg(test)]
-pub(crate) use self::setting::NameLine;
 pub(crate) use self::setting::{END_MARGIN, NameRoom, Names};
 use super::values::value_text;
 use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};

@@ -124,6 +124,7 @@ fn an_unstated_title_is_black_and_seated_as_powerpoint_seats_it() {
 #[test]
 fn unstated_titles_draw_at_18_pt_and_an_unstated_legend_at_10_pt() {
     let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0], "000000")]);
+    c.vary_colors = Some(false);
     c.title = Some("Revenue".to_owned());
     c.category_axis = Some(ChartAxis {
         delete: Some(false),

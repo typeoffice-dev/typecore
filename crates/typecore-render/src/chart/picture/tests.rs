@@ -50,7 +50,7 @@ fn column(h: f64) -> PictureBar {
 /// The copies `s` paints over `bar`, `None` where it states no picture.
 fn drawn(rig: &Rig, s: &ChartSeries<'_>, bar: &PictureBar) -> Option<Vec<Item>> {
     rig.with(&ChartData::default(), |c| {
-        c.picture_bar(s, bar).expect("a picture bar")
+        c.picture_bar(s, 0, bar).expect("a picture bar")
     })
 }
 
@@ -175,14 +175,26 @@ fn a_chart_shares_one_budget_of_copies_among_its_bars() {
     let rig = rig();
     let drawn: Vec<usize> = rig.with(&ChartData::default(), |c| {
         (0..20)
-            .map(|_| copies(&c.picture_bar(&s, &long).expect("a bar").expect("a picture")).len())
+            .map(|_| {
+                copies(
+                    &c.picture_bar(&s, 0, &long)
+                        .expect("a bar")
+                        .expect("a picture"),
+                )
+                .len()
+            })
             .collect()
     });
     assert_eq!(drawn.iter().sum::<usize>(), MAX_CHART_COPIES + 10);
     assert_eq!(drawn[..10], [2_000; 10]);
     assert_eq!(drawn[10..], [1; 10]);
     let again = rig.with(&ChartData::default(), |c| {
-        copies(&c.picture_bar(&s, &long).expect("a bar").expect("a picture")).len()
+        copies(
+            &c.picture_bar(&s, 0, &long)
+                .expect("a bar")
+                .expect("a picture"),
+        )
+        .len()
     });
     assert_eq!(again, 2_000);
 }

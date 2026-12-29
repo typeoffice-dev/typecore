@@ -7,7 +7,8 @@ use typecore_color::Rgb;
 
 use super::axis::ChartAxis;
 use super::labels::{ChartDataLabels, ChartLegend};
-use super::series::{ChartCategoryLabel, ChartSeries};
+use super::read::point_names;
+use super::series::{ChartCategoryLabel, ChartSeries, PointName};
 use crate::resolve::{Effects, Fill};
 use crate::schema::a;
 
@@ -27,6 +28,25 @@ pub enum ChartType {
     Stock,
     Surface,
     OfPie,
+}
+
+impl ChartType {
+    /// Whether such a chart draws its series as lines rather than as shapes it fills: a line chart
+    /// but in depth (`three_d`), where they are ribbons, and a radar chart but a filled one.
+    pub fn draws_lines(self, three_d: bool, radar: Option<RadarStyle>) -> bool {
+        match self {
+            Self::Line => !three_d,
+            Self::Scatter | Self::Stock => true,
+            Self::Radar => radar != Some(RadarStyle::Filled),
+            Self::Bar
+            | Self::Pie
+            | Self::Doughnut
+            | Self::Bubble
+            | Self::Area
+            | Self::Surface
+            | Self::OfPie => false,
+        }
+    }
 }
 
 /// A chart's values, read from its `c:chartSpace` with the hosting slide's theme.
@@ -149,6 +169,22 @@ pub struct ChartData<'a> {
     /// The title's `c:spPr`: its box's fill and border.
     pub title_look: ShapeLook<'a>,
     pub data_table: Option<ChartDataTable<'a>>,
+}
+
+impl ChartData<'_> {
+    /// Whether the chart draws its series as lines ([`ChartType::draws_lines`]); a combined chart
+    /// as its first sub-chart does.
+    pub fn draws_lines(&self) -> bool {
+        self.chart_type.draws_lines(self.three_d, self.radar_style)
+    }
+
+    /// The names of the points of the first series, one for each of its values: those the caches the
+    /// categories are read from give, each empty where they hold none, and the points' own numbers
+    /// from 1 where no series states any.
+    pub fn point_names(&self) -> Vec<PointName> {
+        let count = self.series.first().map_or(0, |series| series.values.len());
+        point_names(self.series.iter().map(|series| series.across), count)
+    }
 }
 
 /// What a chart element's `c:spPr` states, each part `None` where it states none.

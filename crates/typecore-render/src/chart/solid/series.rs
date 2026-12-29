@@ -15,6 +15,7 @@ use super::light::Light;
 use super::plot::Plot3d;
 use super::space::{P3, Space};
 use crate::chart::common::blanks::held;
+use crate::chart::common::colors::point_color;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
@@ -103,18 +104,29 @@ pub(crate) fn line_or_area_chart(
                 Kind::Area => (a.1.min(a.2), b.1.min(b.2)),
             };
             let corners = quad_between([a.0, left, z0], [b.0, right, z0], z1 - z0);
-            series_faces.push((corners, k as f64));
+            series_faces.push((corners, k));
         }
         match kind {
             Kind::Line => {
                 for (corners, k) in series_faces {
                     let corners = toward_viewer(&box3d, corners);
+                    // A strip takes the colour of the point it ends at, as the segment of a flat line
+                    // does (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`).
+                    let end = if box3d.layout.categories_turned {
+                        at.len() - 1 - k
+                    } else {
+                        k + 1
+                    };
+                    let edge = match s.data_point(end as u32).and_then(|p| p.look) {
+                        Some(own) => chart.env.outline(own.line)?.and_then(|o| o.spec()),
+                        None => line.clone(),
+                    };
                     faces.push(face(
                         (&box3d.space, &light),
                         corners,
-                        fill,
-                        line.clone(),
-                        order(k),
+                        Some(point_color(chart, s, end as u32)),
+                        edge,
+                        order(k as f64),
                     ));
                 }
             }
@@ -129,7 +141,8 @@ pub(crate) fn line_or_area_chart(
                 }
                 for (corners, k) in series_faces {
                     let corners = toward_viewer(&box3d, corners);
-                    faces.push(face((&box3d.space, &light), corners, fill, None, order(k)));
+                    let order = order(k as f64);
+                    faces.push(face((&box3d.space, &light), corners, fill, None, order));
                 }
                 // The side the viewer sees of the front and the back (`sides` slides 18 and 19):
                 // along the top, then back along the base.

@@ -5,7 +5,7 @@
 //! `@idx` puts it: a cache holds no point for a blank cell, and PowerPoint 16.114 left that
 //! category of a column and a line chart empty (`testing/powerpoint-probes/chart-blank-cells`).
 
-use crate::chart::series::{ChartCategoryLabel, MAX_CATEGORY_LEVELS};
+use crate::chart::series::{ChartCategoryLabel, MAX_CATEGORY_LEVELS, PointName};
 use crate::schema::{a, c};
 
 use super::tokens::cell_format;
@@ -216,6 +216,82 @@ pub(super) fn categories<'s>(
         }
     }
     (Vec::new(), Vec::new(), None)
+}
+
+/// The names of `count` points: those the first of `sources` that holds any gives, an empty text
+/// for a point past them, and the points' own numbers from 1 where none holds one.
+pub(crate) fn point_names<'s>(
+    sources: impl IntoIterator<Item = Option<&'s c::AxDataSource>>,
+    count: usize,
+) -> Vec<PointName> {
+    for source in sources {
+        let mut names: Vec<PointName> = if let Some(data) = axis_num_data(source) {
+            let format = data.format_code.as_deref();
+            let points = number_points(Some(data)).into_iter().take(count);
+            points.map(|pt| number_name(pt, format)).collect()
+        } else {
+            let (mut texts, over, _) = categories([source]);
+            texts.truncate(count);
+            let texts = under(texts, &over).into_iter();
+            texts.map(PointName::Text).collect()
+        };
+        if !names.is_empty() {
+            names.resize(count, PointName::Text(String::new()));
+            return names;
+        }
+    }
+    let number = |place| PointName::Number {
+        value: place as f64,
+        format: None,
+    };
+    (1..=count).map(number).collect()
+}
+
+/// The most characters the names over its categories add to the names of a chart's points together,
+/// each of them standing in the name of every point of its group.
+const OVER_CHARACTERS: usize = 1 << 20;
+
+/// `names`, each after the names `levels` give the groups it stands in, the outermost first and a
+/// blank between two; of `levels` the nearest comes first.
+///
+/// PowerPoint 16.114 for Mac named the points of a column and of a pie chart whose categories stand
+/// in groups 2024 and 2025 "2024 Q1", "2024 Q2", "2025 Q3" and "2025 Q4"
+/// (`testing/powerpoint-probes/side-legend`).
+fn under(mut names: Vec<String>, levels: &[Vec<ChartCategoryLabel>]) -> Vec<String> {
+    let mut left = OVER_CHARACTERS;
+    for level in levels {
+        let mut groups = level.iter().peekable();
+        let (mut over, mut length) = ("", 0);
+        for (point, name) in (0..).zip(&mut names) {
+            while let Some(group) = groups.next_if(|group| group.idx <= point) {
+                over = &group.label;
+                length = over.chars().count() + 1;
+            }
+            if over.is_empty() {
+                continue;
+            }
+            let Some(rest) = left.checked_sub(length) else {
+                return names;
+            };
+            left = rest;
+            *name = held(Some(&format!("{over} {name}"))).unwrap_or_default();
+        }
+    }
+    names
+}
+
+/// The name the cell of `point` gives, shown in `format` where the point states none of its own.
+fn number_name(point: Option<&c::NumVal>, format: Option<&str>) -> PointName {
+    let text = point
+        .and_then(|pt| held(pt.v.as_deref()))
+        .unwrap_or_default();
+    match text.trim().parse::<f64>() {
+        Ok(value) if value.is_finite() => PointName::Number {
+            value,
+            format: cell_format(point.and_then(|pt| pt.format_code.as_deref()).or(format)),
+        },
+        _ => PointName::Text(text),
+    }
 }
 
 /// One outer level's labels in point order; a point stating no index is left out.

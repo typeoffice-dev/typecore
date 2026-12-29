@@ -153,7 +153,7 @@ impl Bars<'_, '_, '_> {
         shadows: &mut Vec<Item>,
     ) -> Result<(), RenderError> {
         let chart = self.chart;
-        if let Some(items) = chart.picture_bar(bar.series, &bar.picture)? {
+        if let Some(items) = chart.picture_bar(bar.series, bar.index, &bar.picture)? {
             out.extend(items);
             return Ok(());
         }
@@ -484,7 +484,6 @@ impl Bars<'_, '_, '_> {
                 chart,
                 &s.trendlines,
                 &category_points(&s.values, self.slot_of),
-                &s.color,
                 self.frame,
                 &mut to_px,
             )?);

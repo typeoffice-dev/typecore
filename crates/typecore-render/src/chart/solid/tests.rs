@@ -307,6 +307,42 @@ fn a_three_d_line_is_an_edged_ribbon() {
     assert_eq!(edged, 2, "two strips between three points");
 }
 
+/// Each strip of the only series of a 3D line chart whose points vary is lit in the colour of the point it
+/// ends at, whichever way the categories run.
+#[test]
+fn a_strip_of_a_varying_line_takes_the_colour_of_the_point_it_ends_at() {
+    let edge = line(
+        r#"<a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="28575"><a:solidFill><a:srgbClr val="E04040"/></a:solidFill></a:ln>"#,
+    );
+    // The strips from the left to the right.
+    let strips = |stated: Option<&str>, turned: bool| -> Vec<Rgb> {
+        let mut one = series(&[1.0, 4.0, 2.0], stated.unwrap_or("000000"));
+        one.color_stated = stated.is_some();
+        one.look.line = Some(&edge);
+        let mut c = chart_data(ChartType::Line, vec![one]);
+        c.three_d = true;
+        c.category_axis = Some(ChartAxis {
+            reverse_order: Some(turned),
+            ..ChartAxis::default()
+        });
+        let mut drawn = paths(&Rig::default().draw(&c, 960.0, 540.0));
+        drawn.retain(|d| {
+            d.stroke
+                .is_some_and(|(c, _)| c.rgb == Rgb::new(0xE0, 0x40, 0x40))
+        });
+        drawn.sort_by(|a, b| a.bounds.x.total_cmp(&b.bounds.x));
+        let lit = drawn.iter().filter_map(|d| d.fill);
+        lit.map(|colour| colour.rgb).collect()
+    };
+    let accents = ["4472C4", "ED7D31", "A5A5A5"];
+    for (turned, ends) in [(false, [1, 2]), (true, [2, 1])] {
+        let expected: Vec<Rgb> = (0..2)
+            .map(|strip| strips(Some(accents[ends[strip]]), turned)[strip])
+            .collect();
+        assert_eq!(strips(None, turned), expected, "turned: {turned}");
+    }
+}
+
 /// A surface of two series over two categories, seen from the top as a flat surface chart.
 fn surface_of(values: [[f64; 2]; 2]) -> ChartData<'static> {
     let mut c = chart_data(

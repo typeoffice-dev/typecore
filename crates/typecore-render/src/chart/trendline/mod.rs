@@ -11,26 +11,29 @@
 //! A curve is drawn as a polyline sampled every two pixels along its X span. `c:forward`
 //! and `c:backward` run the fitted curve past the data at either end, `c:intercept` forces
 //! it through `(0, intercept)`, and `c:dispEq` and `c:dispRSqr` draw the equation and the
-//! R squared beside it. A trendline that states no outline is drawn dashed (`4,3`) at
-//! 1.5 px and 80% opacity.
+//! R squared beside it. What a trendline does not state of its line it takes as the chart's
+//! other unstated lines do.
 
 mod fit;
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::Item;
+use typecore_draw::{Item, PathBuilder};
 use typecore_model::chart::{ChartTrendline, TrendlineType};
 use typecore_text::chart::{ChartText, TextLook};
 use typecore_text::drawn::label::Anchor;
 use typecore_units::Pt;
 
+use super::common::axis::{unstated_line_color, unstated_line_px};
 use super::common::colors::text_body_text;
 use super::context::Chart;
 use super::frame::text_box;
 use super::layout::axes::padded;
-use super::paint::{line_or, plain_line, polyline, segment};
+use super::paint::{line_or, polyline, segment};
 use super::scale::{Rect, resolve_layout};
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
+use crate::spec::line::{Cap, Join};
+use crate::ui_language::filled;
 use fit::{Model, Numbers, build_model, compute_moving_average, r_squared, sample_curve};
 
 /// The most trendlines one series draws. Each is a fit over every point and a curve of
@@ -66,7 +69,6 @@ pub(crate) fn trendlines(
     chart: &Chart<'_, '_>,
     trendlines: &[ChartTrendline<'_>],
     points: &[(f64, f64)],
-    color: &ResolvedColor,
     frame: (f64, f64),
     to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
@@ -77,7 +79,7 @@ pub(crate) fn trendlines(
     }
     let (first_x, last_x) = x_span(&points);
     for tl in trendlines.iter().take(MAX_TRENDLINES) {
-        let stroke = stroke(chart, tl, color)?;
+        let stroke = stroke(chart, tl)?;
         if tl.trendline_type == TrendlineType::MovingAvg {
             let ma = compute_moving_average(&points, tl.period.unwrap_or(2));
             out.extend(moving_average(chart, &ma, stroke.as_ref(), to_px)?);
@@ -151,39 +153,49 @@ pub(crate) fn trendline_extent(
     extent
 }
 
-/// The line a trendline is drawn in: its own `a:ln` where it states one, else a 1.5 px
-/// line in the series' colour at 80% opacity dashed 4 px on and 3 off.
+/// The line a trendline is drawn in: its own, what it does not state as the chart's other unstated
+/// lines have it, with round ends and corners where it states no others.
+///
+/// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/side-legend`) drew the trendline of a blue
+/// series black and solid, as wide as the theme's first line style, where it stated no line.
 pub(crate) fn stroke(
     chart: &Chart<'_, '_>,
     tl: &ChartTrendline<'_>,
-    color: &ResolvedColor,
 ) -> Result<Option<OutlineSpec>, RenderError> {
-    Ok(match chart.env.drawn_outline(tl.line)? {
-        Some(outline) => line_or(Some(&outline), *color, 1.5),
-        None => {
-            let mut line = plain_line(ResolvedColor::new(color.rgb, color.alpha * 0.8), 1.5);
-            line.custom_dash = Some(vec![4.0 / 1.5, 3.0 / 1.5]);
-            Some(line)
-        }
-    })
+    let stated = chart.env.outline(tl.line)?;
+    let line = line_or(
+        stated.as_ref(),
+        unstated_line_color(chart),
+        unstated_line_px(chart),
+    );
+    Ok(line.map(|line| OutlineSpec {
+        cap: line.cap.or(Some(Cap::Round)),
+        join: line.join.or(Some(Join::Round)),
+        ..line
+    }))
 }
 
 /// The name a trendline carries in the legend: its own `c:name`, or the kind of curve and
 /// the series it fits, as PowerPoint names an unnamed trendline ("Linear (Sales)", "3 per.
-/// Mov. Avg. (Orders)"), in English.
-pub(crate) fn legend_name(tl: &ChartTrendline<'_>, series: &str) -> String {
+/// Mov. Avg. (Orders)"), in the chart's own language ([`Chart::own_language`]).
+///
+/// PowerPoint 16.114 for Mac wrote those names in its interface's language
+/// (`testing/powerpoint-probes/side-legend`).
+pub(crate) fn legend_name(chart: &Chart<'_, '_>, tl: &ChartTrendline<'_>, series: &str) -> String {
     if let Some(name) = tl.name.as_deref().filter(|n| !n.is_empty()) {
         return name.to_string();
     }
     let kind = match tl.trendline_type {
-        TrendlineType::Linear => "Linear".to_string(),
-        TrendlineType::Exp => "Expon.".to_string(),
-        TrendlineType::Log => "Log.".to_string(),
-        TrendlineType::Poly => "Poly.".to_string(),
-        TrendlineType::Power => "Power".to_string(),
-        TrendlineType::MovingAvg => format!("{} per. Mov. Avg.", tl.period.unwrap_or(2)),
+        TrendlineType::Linear => "chart-trendline-linear",
+        TrendlineType::Exp => "chart-trendline-exp",
+        TrendlineType::Log => "chart-trendline-log",
+        TrendlineType::Poly => "chart-trendline-poly",
+        TrendlineType::Power => "chart-trendline-power",
+        TrendlineType::MovingAvg => "chart-trendline-movingAvg",
     };
-    format!("{kind} ({series})")
+    let period = tl.period.unwrap_or(2).to_string();
+    let values = [("series", series), ("period", &period)];
+    filled(chart.own_language(), kind, &values)
 }
 
 /// The colour and size of a trendline's label: 595959 at 11 px, its raised runs at
@@ -288,35 +300,32 @@ fn label(
     Ok(out)
 }
 
-/// The moving average as `(x, y)` points, drawn as one path of a segment per pair of
-/// consecutive points.
+/// The moving average as `(x, y)` points, drawn as one path: a line through every run of them.
 fn moving_average(
     chart: &Chart<'_, '_>,
     ma: &[Option<(f64, f64)>],
     stroke: Option<&OutlineSpec>,
     to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    let mut prev: Option<(f64, f64)> = None;
-    let mut b = typecore_draw::PathBuilder::new();
+    let mut path = PathBuilder::new();
     let mut any = false;
-    for point in ma {
-        let Some((x, y)) = point else {
-            prev = None;
+    for run in ma.split(Option::is_none) {
+        let mut points = run.iter().flatten().map(|(x, y)| to_px(*x, *y));
+        let (Some(first), Some(second)) = (points.next(), points.next()) else {
             continue;
         };
-        let pt = to_px(*x, *y);
-        if let Some((px, py)) = prev {
-            b.move_to(px, py).line_to(pt.0, pt.1);
-            any = true;
+        path.move_to(first.0, first.1).line_to(second.0, second.1);
+        for (x, y) in points {
+            path.line_to(x, y);
         }
-        prev = Some(pt);
+        any = true;
     }
     if !any {
         return Ok(Vec::new());
     }
     Ok(chart
         .env
-        .path_item(b.finish()?, None, stroke)?
+        .path_item(path.finish()?, None, stroke)?
         .into_iter()
         .collect())
 }

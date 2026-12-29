@@ -1,15 +1,15 @@
-//! What the chart's parts share: legend keys, bar paint, the smoothed curve, tick marks,
+//! What the chart's parts share: bar paint, the smoothed curve, tick marks,
 //! numbers, varied colours, stacking, bar slots, blanks and data label settings
 //! (SlideGlance 1's chart `common.rs` tests).
 
 use std::f64::consts::PI;
+use std::ops::Range;
 use std::sync::Arc;
 
 use typecore_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
 use typecore_draw::PathEl;
 use typecore_model::chart::{
-    ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartTrendline,
-    ChartType, NumberFormat, TrendlineType,
+    ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartType, NumberFormat,
 };
 use typecore_model::resolve::Effects;
 
@@ -18,9 +18,7 @@ use crate::chart::common::colors::{first_slice_angle, pie_slice_color, point_col
 use crate::chart::common::labels::{
     compose_point_label, resolve_point_label, resolve_series_data_labels,
 };
-use crate::chart::common::legend::{legend_entries, legend_key_room, line_key_extra};
-use crate::chart::common::pt_px;
-use crate::chart::common::smooth::smooth_path;
+use crate::chart::common::smooth::line_path;
 use crate::chart::common::values::{
     Stacking, bar_slots, general_number, stack_layout, stacking, value_text,
 };
@@ -28,52 +26,6 @@ use crate::chart::rig::{Rig, effects, groups, near};
 use crate::chart::scale::Rect;
 use crate::spec::{FillSpec, GradientSpec};
 use crate::spec::{fill::GradientKind, fill::Mirror, fill::Stop};
-
-/// `chart-look.pptx` slide 8: a legend that lists a trendline draws the series' key as long
-/// as the trendline's, 25.2 pt; without one the series' key is 19.2 pt.
-#[test]
-fn a_legend_with_a_trendline_draws_every_line_key_at_its_length() {
-    let mut chart = ChartData {
-        chart_type: ChartType::Line,
-        series: vec![ChartSeries {
-            name: Some("Orders".to_owned()),
-            values: vec![3.0, 5.0, 4.0],
-            ..ChartSeries::default()
-        }],
-        categories: vec!["J".to_owned(), "F".to_owned(), "M".to_owned()],
-        ..ChartData::default()
-    };
-    Rig::default().with(&chart, |c| {
-        let plain = legend_entries(c).expect("entries");
-        assert_eq!(plain.len(), 1);
-        assert!(near(plain[0].key_pt, 19.2, 1e-9));
-        assert!(near(line_key_extra(&plain), 0.0, 1e-9));
-    });
-    chart.series[0].trendlines = vec![ChartTrendline {
-        trendline_type: TrendlineType::MovingAvg,
-        period: Some(3),
-        name: Some("Three-point average".to_owned()),
-        ..ChartTrendline::default()
-    }];
-    Rig::default().with(&chart, |c| {
-        let with = legend_entries(c).expect("entries");
-        assert_eq!(with.len(), 2);
-        assert!(with.iter().all(|e| near(e.key_pt, 25.2, 1e-9)));
-        assert!(near(line_key_extra(&with), pt_px(6.0), 1e-9));
-        // A key's room is its length and the gap, the same for both.
-        let font = 13.33;
-        assert!(near(
-            legend_key_room(&with[0], font),
-            legend_key_room(&with[1], font),
-            1e-9
-        ));
-        assert!(near(
-            legend_key_room(&with[0], font),
-            pt_px(25.2) + 2.7,
-            1e-9
-        ));
-    });
-}
 
 /// A column series' own shadow that flattens and leans is drawn under the bar as a
 /// transformed copy of the bar's rectangle, as PowerPoint 16.113.2 drew it; the filter chain
@@ -125,21 +77,27 @@ fn a_smoothed_line_takes_powerpoints_control_points() {
         [638.449, 450.497, 682.408, 423.181, 720.571, 394.88],
         [760.667, 365.147, 800.762, 281.893, 840.857, 225.4],
     ];
-    let path = smooth_path(&points).expect("a path").expect("a curve");
-    let drawn: Vec<[f64; 6]> = path
-        .elements()
-        .iter()
-        .filter_map(|e| match e {
-            PathEl::CubicTo(a, b, c) => Some([a.x, a.y, b.x, b.y, c.x, c.y]),
-            _ => None,
-        })
-        .collect();
+    let part = |segments: Range<usize>| -> Vec<[f64; 6]> {
+        let path = line_path(&points, segments, true).expect("a path");
+        path.expect("a curve")
+            .elements()
+            .iter()
+            .filter_map(|e| match e {
+                PathEl::CubicTo(a, b, c) => Some([a.x, a.y, b.x, b.y, c.x, c.y]),
+                _ => None,
+            })
+            .collect()
+    };
+    let drawn = part(0..6);
     assert_eq!(drawn.len(), powerpoint.len());
     for (got, want) in drawn.iter().zip(powerpoint) {
         for (g, w) in got.iter().zip(want) {
             assert!(near(*g, w, 0.01), "{got:?} against {want:?}");
         }
     }
+    // A part of it runs along the same curve.
+    assert_eq!(part(2..4), drawn[2..4]);
+    assert!(line_path(&points, 3..3, true).expect("no error").is_none());
 }
 
 /// A gradient of `stops`, grey levels at positions.
@@ -259,22 +217,17 @@ fn points_vary_as_powerpoint_drew_them() {
 /// none takes a colour per slice, and so does every ring of a doughnut.
 #[test]
 fn slices_vary_unless_the_series_states_a_fill() {
-    assert_eq!(
-        pie_slice_color(2, &varying(None, true, 1)).rgb,
-        Rgb::new(9, 9, 9)
-    );
-    assert_eq!(
-        pie_slice_color(2, &varying(None, false, 1)).rgb,
-        OFFICE_ACCENTS[2]
-    );
-    assert_eq!(
-        pie_slice_color(2, &varying(None, false, 2)).rgb,
-        OFFICE_ACCENTS[2]
-    );
-    assert_eq!(
-        pie_slice_color(2, &varying(Some(false), false, 1)).rgb,
-        Rgb::new(9, 9, 9)
-    );
+    let third = |vary: Option<bool>, stated: bool, count: usize| {
+        let pie = ChartData {
+            chart_type: ChartType::Pie,
+            ..varying(vary, stated, count)
+        };
+        pie_slice_color(2, &pie).rgb
+    };
+    assert_eq!(third(None, true, 1), Rgb::new(9, 9, 9));
+    assert_eq!(third(None, false, 1), OFFICE_ACCENTS[2]);
+    assert_eq!(third(None, false, 2), OFFICE_ACCENTS[2]);
+    assert_eq!(third(Some(false), false, 1), Rgb::new(9, 9, 9));
 }
 
 #[test]

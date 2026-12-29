@@ -1,12 +1,12 @@
-//! The bands the axes take between the room the title and the legend leave and the plot,
-//! the legend's box, and the plot a manual layout places.
+//! The bands the axes take between the room the title and the legend leave and the plot, and the
+//! plot a manual layout places.
 
-use typecore_model::chart::{LayoutTarget, LegendPosition, ManualLayout};
+use typecore_model::chart::{LayoutTarget, ManualLayout};
 
 use super::axes::is_factor;
 use super::sides::AxisSides;
 use crate::chart::common::axis::END_MARGIN;
-use crate::chart::layout_metrics::{EDGE, INSET, LABEL_TITLE_GAP};
+use crate::chart::layout_metrics::{INSET, LABEL_TITLE_GAP};
 use crate::chart::scale::{Rect, resolve_layout};
 
 /// Where a plot area laid out in `factor` mode starts before its `x` and `y` move it: the
@@ -131,24 +131,6 @@ impl Bands {
 /// The gap added to a labelled band when a title stands beyond it.
 pub(super) fn title_gap(titled: bool) -> f64 {
     if titled { LABEL_TITLE_GAP } else { 0.0 }
-}
-
-/// The legend's box in a `w` by `h` frame under a title band ending at `top_base`.
-pub(super) fn legend_box(
-    position: LegendPosition,
-    w: f64,
-    h: f64,
-    top_base: f64,
-    lw: f64,
-    lh: f64,
-) -> Rect {
-    match position {
-        LegendPosition::R => Rect::new(w - EDGE - lw, top_base + (h - top_base - lh) / 2.0, lw, lh),
-        LegendPosition::L => Rect::new(EDGE, top_base + (h - top_base - lh) / 2.0, lw, lh),
-        LegendPosition::T => Rect::new((w - lw) / 2.0, top_base + EDGE, lw, lh),
-        LegendPosition::B => Rect::new((w - lw) / 2.0, h - EDGE - lh, lw, lh),
-        LegendPosition::Tr => Rect::new(w - EDGE - lw, top_base + EDGE, lw, lh),
-    }
 }
 
 /// Whether `layout` places the plot: one stating neither its place nor its width leaves it where

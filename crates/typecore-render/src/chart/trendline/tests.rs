@@ -1,13 +1,13 @@
 //! SlideGlance 1's tests of drawing trendlines.
 
-use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::{Item, LineCap};
 use typecore_model::chart::{
     ChartData, ChartTrendline, ChartTrendlineLabel, NumberFormat, TrendlineType,
 };
 
 use super::{MAX_TRENDLINES, trendline_extent, trendlines};
-use crate::chart::rig::{Rig, body, near, paths, runs};
+use crate::chart::rig::{Drawn, Rig, body, line, near, paths, runs};
 
 const FRAME: (f64, f64) = (400.0, 300.0);
 
@@ -27,12 +27,10 @@ fn categories(values: &[f64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// `tls` drawn over `points` in black, ten px a category, the value as y.
-fn render(tls: &[ChartTrendline<'_>], points: &[(f64, f64)], color: &str) -> Vec<Item> {
-    let color = ResolvedColor::opaque(Rgb::from_hex(color).expect("a colour"));
+/// `tls` drawn over `points`, ten px a category, the value as y.
+fn render(tls: &[ChartTrendline<'_>], points: &[(f64, f64)]) -> Vec<Item> {
     Rig::default().with_fonts(&ChartData::default(), |chart| {
-        trendlines(chart, tls, points, &color, FRAME, &mut |x, y| (x * 10.0, y))
-            .expect("trendlines")
+        trendlines(chart, tls, points, FRAME, &mut |x, y| (x * 10.0, y)).expect("trendlines")
     })
 }
 
@@ -42,17 +40,13 @@ fn texts(items: &[Item]) -> Vec<String> {
 
 #[test]
 fn no_trendline_draws_nothing() {
-    assert!(render(&[], &categories(&[1.0, 2.0, 3.0]), "000000").is_empty());
+    assert!(render(&[], &categories(&[1.0, 2.0, 3.0])).is_empty());
 }
 
-/// An unstated extent spans exactly the data, categories 1 to 4, dashed 4 on 3 off.
+/// An unstated extent spans exactly the data, categories 1 to 4.
 #[test]
-fn a_linear_trendline_is_one_dashed_line() {
-    let lines = paths(&render(
-        &[linear()],
-        &categories(&[1.0, 2.0, 3.0, 4.0]),
-        "000000",
-    ));
+fn a_linear_trendline_is_one_line_over_the_data() {
+    let lines = paths(&render(&[linear()], &categories(&[1.0, 2.0, 3.0, 4.0])));
     assert_eq!(lines.len(), 1);
     let l = &lines[0];
     assert!(
@@ -60,7 +54,47 @@ fn a_linear_trendline_is_one_dashed_line() {
         "{:?}",
         l.points
     );
-    assert!(near(l.dash[0], 4.0, 1e-9) && near(l.dash[1], 3.0, 1e-9));
+}
+
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`: under a first line style of
+/// 0.5 pt the trendlines of a blue series that stated no line, a width of 3 pt, a green colour or a
+/// dash and nothing else.
+#[test]
+fn a_trendline_leaves_what_it_does_not_state_to_the_charts_unstated_lines() {
+    let drawn = |stated: Option<&str>| {
+        let stated = stated.map(line);
+        let tls = [ChartTrendline {
+            line: stated.as_ref(),
+            ..linear()
+        }];
+        let chart = ChartData {
+            theme_line_width: Some(6_350),
+            ..ChartData::default()
+        };
+        let items = Rig::default().with(&chart, |chart| {
+            let points = categories(&[1.0, 2.0, 3.0]);
+            trendlines(chart, &tls, &points, FRAME, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+        });
+        paths(&items)
+    };
+    let look = |stated: Option<&str>| {
+        let [
+            Drawn {
+                stroke, dash, cap, ..
+            },
+        ] = drawn(stated).try_into().expect("one line");
+        let (colour, px) = stroke.expect("a line");
+        assert_eq!(cap, Some(LineCap::Round), "{stated:?}");
+        (colour.rgb, (px * 75.0).round() / 100.0, !dash.is_empty())
+    };
+    let (black, green) = (Rgb::new(0, 0, 0), Rgb::new(0x70, 0xAD, 0x47));
+    assert_eq!(look(None), (black, 0.5, false));
+    assert_eq!(look(Some(r#"<a:ln w="38100"/>"#)), (black, 3.0, false));
+    let coloured = r#"<a:ln><a:solidFill><a:srgbClr val="70AD47"/></a:solidFill></a:ln>"#;
+    assert_eq!(look(Some(coloured)), (green, 0.5, false));
+    let dashed = r#"<a:ln><a:prstDash val="sysDash"/></a:ln>"#;
+    assert_eq!(look(Some(dashed)), (black, 0.5, true));
+    assert!(drawn(Some("<a:ln><a:noFill/></a:ln>")).is_empty());
 }
 
 #[test]
@@ -70,7 +104,7 @@ fn forward_and_backward_extend_the_line() {
         backward: Some(1.0),
         ..linear()
     }];
-    let l = &paths(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0]), "000000"))[0];
+    let l = &paths(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0])))[0];
     assert!(
         near(l.points[0].0, 0.0, 1e-9) && near(l.points[1].0, 60.0, 1e-9),
         "{:?}",
@@ -87,7 +121,7 @@ fn an_intercept_forces_the_line_through_x_zero() {
         backward: Some(1.0),
         ..linear()
     }];
-    let l = &paths(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0]), "000000"))[0];
+    let l = &paths(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0])))[0];
     assert!(
         near(l.points[0].0, 0.0, 1e-9) && near(l.points[0].1, 10.0, 1e-9),
         "{:?}",
@@ -107,7 +141,7 @@ fn category_fits_count_categories_from_one() {
         display_equation: Some(true),
         ..ChartTrendline::default()
     }];
-    let drawn = runs(&render(&tls, &categories(&values), "000000"));
+    let drawn = runs(&render(&tls, &categories(&values)));
     assert!(drawn.iter().any(|r| r.text == "y = 2e"), "{drawn:?}");
     let raised = drawn
         .iter()
@@ -125,7 +159,7 @@ fn a_curve_is_sampled_along_its_pixel_span() {
         order: Some(2),
         ..ChartTrendline::default()
     }];
-    let curve = &paths(&render(&tls, &categories(&[1.0, 4.0, 9.0, 16.0]), "000000"))[0];
+    let curve = &paths(&render(&tls, &categories(&[1.0, 4.0, 9.0, 16.0])))[0];
     assert_eq!(curve.points.len(), 16);
 }
 
@@ -136,21 +170,14 @@ fn the_equation_and_r_squared_are_drawn_when_asked() {
         display_r_squared: Some(true),
         ..linear()
     }];
-    let drawn = texts(&render(&tls, &categories(&[2.0, 3.0, 4.0, 5.0]), "000000"));
+    let drawn = texts(&render(&tls, &categories(&[2.0, 3.0, 4.0, 5.0])));
     assert!(drawn.iter().any(|t| t.contains("y = 1x + 1")), "{drawn:?}");
     assert!(drawn.iter().any(|t| t.contains("R² = 1")), "{drawn:?}");
 }
 
 #[test]
 fn unstated_equation_flags_draw_no_text() {
-    assert!(
-        texts(&render(
-            &[linear()],
-            &categories(&[1.0, 2.0, 3.0, 4.0]),
-            "000000"
-        ))
-        .is_empty()
-    );
+    assert!(texts(&render(&[linear()], &categories(&[1.0, 2.0, 3.0, 4.0]))).is_empty());
 }
 
 /// `chart-3d` `g0` slides 4 to 6: the label's number format writes every number of the
@@ -170,7 +197,7 @@ fn the_label_number_format_writes_the_equation() {
         ..linear()
     };
     let points = categories(&[18.0, 30.0, 12.0, 26.0]);
-    let joined = |code: &str| texts(&render(&[format(code)], &points, "000000")).concat();
+    let joined = |code: &str| texts(&render(&[format(code)], &points)).concat();
     let fixed = joined("0.000");
     assert!(fixed.contains("y = 0.600x + 20.000"), "{fixed}");
     assert!(fixed.contains("R² = 0.009"), "{fixed}");
@@ -191,24 +218,20 @@ fn a_typed_label_replaces_the_equation() {
         }),
         ..linear()
     }];
-    let drawn = texts(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0]), "000000"));
+    let drawn = texts(&render(&tls, &categories(&[1.0, 2.0, 3.0, 4.0])));
     assert!(drawn.contains(&"Forecast".to_owned()) && !drawn.iter().any(|t| t.contains("y =")));
 }
 
 #[test]
-fn a_moving_average_is_one_path_in_the_series_colour() {
+fn a_moving_average_is_one_path() {
     let tls = [ChartTrendline {
         trendline_type: TrendlineType::MovingAvg,
         period: Some(2),
         ..ChartTrendline::default()
     }];
-    let drawn = paths(&render(&tls, &categories(&[1.0, 3.0, 5.0, 7.0]), "FF0000"));
+    let drawn = paths(&render(&tls, &categories(&[1.0, 3.0, 5.0, 7.0])));
     assert_eq!(drawn.len(), 1);
-    assert!(
-        drawn[0]
-            .stroke
-            .is_some_and(|(c, _)| c.rgb == Rgb::new(0xFF, 0, 0))
-    );
+    assert_eq!(drawn[0].points.len(), 3);
 }
 
 /// A series states at most `MAX_TRENDLINES` trendlines that are drawn; the rest of a document's
@@ -218,7 +241,6 @@ fn a_series_draws_no_more_than_the_trendline_cap() {
     let drawn = paths(&render(
         &vec![linear(); 1_000],
         &categories(&[1.0, 2.0, 4.0]),
-        "000000",
     ));
     assert_eq!(drawn.len(), MAX_TRENDLINES);
 }

@@ -114,6 +114,34 @@ pub(in crate::chart) fn format_date(code: &str, day: i64) -> Option<String> {
     dated.then_some(out)
 }
 
+/// Whether the spreadsheet format `code` writes a time of day, which [`format_date`] does not: an hour or
+/// a second outside its quoted text, its escaped characters and its brackets, or a count of hours, minutes
+/// or seconds, which stands in brackets.
+pub(super) fn writes_time(code: &str) -> bool {
+    let time = |c: char| matches!(c, 'h' | 'H' | 's' | 'S');
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                let _ = chars.by_ref().find(|c| *c == '"');
+            }
+            '\\' => {
+                let _ = chars.next();
+            }
+            '[' => {
+                let inside: Vec<char> = chars.by_ref().take_while(|c| *c != ']').collect();
+                let counts = |c: &char| time(*c) || matches!(c, 'm' | 'M');
+                if !inside.is_empty() && inside.iter().all(counts) {
+                    return true;
+                }
+            }
+            c if time(c) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The civil date `(year, month, day)` of day number `z` (days since
 /// 1970-01-01), by Howard Hinnant's `civil_from_days`.
 pub(super) fn civil_from_days(z: i64) -> (i64, u32, u32) {

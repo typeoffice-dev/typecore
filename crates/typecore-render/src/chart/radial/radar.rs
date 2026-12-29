@@ -8,15 +8,16 @@ use typecore_model::chart::{ChartSeries, MarkerSymbol, RadarStyle};
 use typecore_text::drawn::label::Anchor;
 
 use crate::chart::common::axis::axis_text;
-use crate::chart::common::blanks::{joined, runs};
-use crate::chart::common::colors::{point_color, varies_by_point};
+use crate::chart::common::blanks::{Run, joined, runs};
+use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::common::values::get_max_value;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
-use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
-use crate::chart::paint::{circle, plain_line, polygon, polyline, segment};
+use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
+use crate::chart::paint::{circle, plain_line, polygon, segment};
 use crate::error::RenderError;
 
 /// The half-width of the marker a radar label keeps clear of when its series draws none:
@@ -32,46 +33,21 @@ fn spoke_angle(i: usize, count: usize) -> f64 {
     (i as f64 / count as f64) * 2.0 * PI - PI / 2.0
 }
 
-/// The outline of `s` where some of its points, `placed` by spoke, are blank: its runs, the last
-/// spoke's point joined to the first's where both are held. Under `span` PowerPoint 16.114 closed
-/// no outline past a blank first or last spoke.
-fn open_outline(
-    chart: &Chart<'_, '_>,
-    s: &ChartSeries<'_>,
-    placed: &[Option<(f64, f64)>],
-) -> Result<Vec<Item>, RenderError> {
+/// The runs the outline of `s` is drawn in, its points `placed` by spoke: it begins at the last spoke's
+/// point, where that one and the first's are held, and closes there where no blank breaks it. Under
+/// `span` PowerPoint 16.114 closed no outline past a blank first or last spoke.
+///
+/// PowerPoint 16.114 for Mac began the dashes of an outline at the last spoke's point, and drew the side
+/// from there to the first's apart from the others where the point after it states a line of its own
+/// (`testing/powerpoint-probes/side-legend`).
+fn outline(chart: &Chart<'_, '_>, s: &ChartSeries<'_>, placed: &[Option<(f64, f64)>]) -> Vec<Run> {
     let mut runs = runs(placed, |i| joined(chart, s, i));
-    let round = matches!(placed, [Some(_), .., Some(_)]);
-    if round && runs.len() > 1 {
-        let first = runs.remove(0);
-        if let Some(last) = runs.last_mut() {
-            last.extend(first);
-        }
-    } else if round && let Some(run) = runs.first_mut() {
-        run.extend(run.first().copied());
+    if let [Some(_), .., Some(last)] = placed
+        && let Some(run) = runs.first_mut()
+    {
+        run.insert(0, (placed.len() - 1, *last));
     }
-    let px = chart.series_line_px(s);
-    let varies = chart.line_segments_vary(s)?;
-    let color = chart.series_line_color(s)?;
-    let mut out = Vec::new();
-    for run in runs {
-        for pair in run.windows(2) {
-            let ((_, from), (end, to)) = (pair[0], pair[1]);
-            if varies {
-                let line = plain_line(point_color(chart, s, end as u32), px);
-                let side = segment(from.0, from.1, to.0, to.1)?;
-                out.extend(chart.env.path_item(side, None, Some(&line))?);
-            }
-        }
-        if !varies {
-            let places: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
-            if let Some(path) = polyline(&places)? {
-                let line = plain_line(color, px);
-                out.extend(chart.env.path_item(path, None, Some(&line))?);
-            }
-        }
-    }
-    Ok(out)
+    runs
 }
 
 /// A radar chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -154,45 +130,25 @@ pub(crate) fn radar_chart(
             })
             .collect();
         let coords: Vec<(f64, f64)> = placed.iter().flatten().copied().collect();
-        let line_color = chart.series_line_color(s)?;
         let mut shape = Vec::new();
-        if is_filled && !s.color_stated {
-            // PowerPoint for Mac drew no area for a filled radar series that states no
-            // fill, whether its points varied or `c:varyColors val="0"` held them to one
-            // colour; it drew the outline only where `a:ln` stated one (123456).
-            if chart.line_color(s)?.is_some()
-                && let Some(path) = polygon(&coords)?
-            {
-                let line = plain_line(line_color, 2.0);
-                shape.extend(chart.env.path_item(path, None, Some(&line))?);
-            }
-        } else if is_filled {
-            // A stated fill covers what is behind it, and only a stated line outlines it, as
-            // PowerPoint 16.114 for Mac printed four series one inside the other.
+        if is_filled {
+            // The area covers what is behind it in the series' own fill, the automatic one where it
+            // states none, whether its points would vary or not, and only a stated line outlines it:
+            // PowerPoint 16.114 for Mac printed four series one inside the other so, and drew the only
+            // series of a chart in the first accent (`testing/powerpoint-probes/side-legend`).
             if let Some(path) = polygon(&coords)? {
                 let fill = chart.series_fill(s, s.color)?;
                 let line = chart.area_stroke(s)?;
                 shape.extend(chart.env.path_item(path, Some(&fill), line.as_ref())?);
             }
-        } else if coords.len() < placed.len() {
-            shape.extend(open_outline(chart, s, &placed)?);
-        } else if chart.line_segments_vary(s)? {
-            // Each side ends at a vertex and takes its colour; the closing side, from the
-            // last vertex back to the first, takes the first vertex's.
-            let n = coords.len();
-            for i in 0..n {
-                let from = coords[(i + n - 1) % n];
-                let to = coords[i];
-                let line = plain_line(point_color(chart, s, i as u32), chart.series_line_px(s));
-                shape.extend(chart.env.path_item(
-                    segment(from.0, from.1, to.0, to.1)?,
-                    None,
-                    Some(&line),
-                )?);
-            }
-        } else if let Some(path) = polygon(&coords)? {
-            let line = plain_line(line_color, chart.series_line_px(s));
-            shape.extend(chart.env.path_item(path, None, Some(&line))?);
+        } else {
+            let straight = LineShape {
+                smooth: false,
+                apart: false,
+            };
+            let runs = outline(chart, s, &placed);
+            let pieces = SeriesLine::of(chart, s)?.through(chart, s, &runs, straight)?;
+            shape.extend(pieces.into_iter().flat_map(|(_, piece)| piece));
         }
         out.extend(chart.env.mark(s_idx, None, "", shape)?);
         // PowerPoint 16.113 for Mac drew the automatic markers of a line chart at the
@@ -212,22 +168,18 @@ pub(crate) fn radar_chart(
             let Some((px, py)) = place else {
                 continue;
             };
-            let varied = varies_by_point(chart, s).then(|| point_color(chart, s, i as u32));
-            let marker = series_marker(
-                chart,
-                s.marker.as_ref(),
-                &look,
-                varied.as_ref(),
-                (*px, *py),
-                None,
-            )?;
+            let marker = point_marker(s, i);
+            let look = look.at(chart, s, i);
+            let marker = series_marker(chart, marker.as_ref(), &look, (*px, *py), None)?;
             out.extend(chart.env.mark(s_idx, Some(i), "", marker)?);
         }
         // A vertex's label keeps clear of the marker PowerPoint would draw there, whether
         // or not the series draws one: a 'none' marker radar's labels stood 14.0 px over
         // their points, as a marker's half-width over a line chart's do (`chart-text.pptx`
         // slide 11).
-        let clearance = label_clearance(s.marker.as_ref(), &look).max(RADAR_LABEL_CLEARANCE);
+        let clearance = |i: usize| {
+            label_clearance(point_marker(s, i).as_ref(), &look).max(RADAR_LABEL_CLEARANCE)
+        };
         let labels = resolve_series_data_labels(chart, s);
         for (i, place) in placed.iter().enumerate() {
             let Some((px, py)) = place else {
@@ -255,7 +207,7 @@ pub(crate) fn radar_chart(
                         Host::Spoke {
                             x: *px,
                             y: *py,
-                            radius: clearance,
+                            radius: clearance(i),
                             angle: spoke_angle(i, cat_count),
                         },
                         point_color(chart, s, i as u32),

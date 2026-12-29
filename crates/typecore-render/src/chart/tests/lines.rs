@@ -283,25 +283,22 @@ fn a_hidden_series_line_leaves_its_markers_in_line_and_scatter_charts() {
     }
 }
 
-/// An unstated trendline is drawn dashed 4 px on, 3 px off.
+/// A series' trendline is drawn over it in the line it states.
 #[test]
-fn a_line_series_trendline_is_dashed() {
-    let mut s = series(&[1.0, 2.0, 3.0, 4.0], "000000");
+fn a_line_series_trendline_is_drawn_as_it_states() {
+    let dashed = line(
+        r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill><a:prstDash val="dash"/></a:ln>"#,
+    );
+    let mut s = series(&[1.0, 2.0, 3.0, 4.0], "FF0000");
     s.trendlines = vec![ChartTrendline {
         trendline_type: TrendlineType::Linear,
+        line: Some(&dashed),
         ..ChartTrendline::default()
     }];
     let items = Rig::default().draw(&chart_data(ChartType::Line, vec![s]), W, H);
-    let dashed: Vec<_> = paths(&items)
-        .into_iter()
-        .filter(|d| !d.dash.is_empty())
-        .collect();
-    assert_eq!(dashed.len(), 1);
-    let dash = &dashed[0].dash;
-    assert!(
-        (dash[0] - 4.0).abs() < 0.01 && (dash[1] - 3.0).abs() < 0.01,
-        "{dash:?}"
-    );
+    let drawn = stroked(&items, "00FF00");
+    assert_eq!(drawn.len(), 1);
+    assert!(!drawn[0].dash.is_empty());
 }
 
 #[test]

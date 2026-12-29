@@ -10,7 +10,9 @@ pub(crate) mod drawn_label;
 pub(crate) mod label_key;
 pub(crate) mod labels;
 pub(crate) mod legend;
+pub(crate) mod line;
 pub(crate) mod smooth;
+pub(crate) mod stroke;
 pub(crate) mod values;
 
 use typecore_model::chart::{ChartAxis, TickMark};

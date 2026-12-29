@@ -212,18 +212,6 @@ impl Chart<'_, '_> {
         )
     }
 
-    /// The effects a data point's own `c:spPr` states, found by `index`.
-    fn point_effects(
-        &self,
-        series: &ChartSeries<'_>,
-        index: u32,
-    ) -> Result<Option<EffectsSpec>, RenderError> {
-        match series.data_point(index) {
-            Some(p) => self.env.effects(p.look.effects),
-            None => Ok(None),
-        }
-    }
-
     /// What [`Chart::style_painted_bar`] draws for point `index` of `series` in the colour
     /// `point`; `None` where it draws nothing of its own: an inverted bar, a point coloured
     /// apart with no effects of its own, or a series with no paint beyond its colour.
@@ -238,15 +226,12 @@ impl Chart<'_, '_> {
         if inverted {
             return Ok(None);
         }
-        let point_effects = self.point_effects(series, index)?;
+        let own = self.env.effects(series.point_look(index).effects)?;
+        let apart = series.data_point(index).is_some_and(|p| p.look.is_some());
         let styled = *point == series.color;
-        if !styled && point_effects.is_none() {
+        if !styled && !(apart && own.is_some()) {
             return Ok(None);
         }
-        let own = match point_effects {
-            Some(e) => Some(e),
-            None => self.env.effects(series.look.effects)?,
-        };
         let painted = !styled
             || matches!(
                 self.shaded_fill(series, index)?,

@@ -5,7 +5,7 @@ use typecore_color::{ResolvedColor, Rgb};
 use super::axis::NumberFormat;
 use super::data::{AxisGroup, BarShape, ChartPictureOptions, ChartType, ManualLayout, ShapeLook};
 use super::labels::ChartDataLabels;
-use crate::schema::a;
+use crate::schema::{a, c};
 
 /// One series, its caches read into values.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,14 +21,23 @@ pub struct ChartSeries<'a> {
     pub not_available: Vec<usize>,
     /// `c:xVal` of a scatter or bubble series by point, `NaN` for a blank.
     pub x_values: Option<Vec<f64>>,
+    /// Its `c:cat`, or the `c:xVal` of a scatter or bubble series, as stated: what names its
+    /// points ([`ChartData::point_names`](super::ChartData::point_names)).
+    pub across: Option<&'a c::AxDataSource>,
     /// `c:bubbleSize` of a bubble series by point, `NaN` for a blank.
     pub bubble_sizes: Option<Vec<f64>>,
     /// The colour the series draws in: its `c:spPr` solid fill's, else the automatic
     /// colour of its place (`c:idx`) under the chart style. A series filling its bars,
-    /// slices, areas or bubbles with `a:noFill` keeps the colour at no alpha.
+    /// slices, areas or bubbles with `a:noFill` keeps the colour at no alpha. One drawn as a
+    /// line ([`ChartType::draws_lines`]) fills nothing and has the automatic colour whatever
+    /// fill it states: PowerPoint 16.114 for Mac drew the lines and the markers of line,
+    /// scatter and radar series stating a solid fill alone in it
+    /// (`testing/powerpoint-probes/side-legend`).
     pub color: ResolvedColor,
-    /// Whether `c:spPr` states a fill of any kind.
+    /// Whether `c:spPr` states a fill of any kind for what the series fills.
     pub color_stated: bool,
+    /// The automatic colour of its place, whatever fill it states.
+    pub automatic: ResolvedColor,
     /// `c:idx`.
     pub index: Option<u32>,
     pub data_labels: Option<ChartDataLabels<'a>>,
@@ -73,6 +82,12 @@ impl<'a> ChartSeries<'a> {
     pub fn data_point(&self, index: u32) -> Option<&ChartDataPoint<'a>> {
         self.points_at(index).first()
     }
+
+    /// The `c:spPr` point `index` is drawn by: its own, else the series'.
+    pub fn point_look(&self, index: u32) -> ShapeLook<'a> {
+        let own = self.data_point(index).and_then(|point| point.look);
+        own.unwrap_or(self.look)
+    }
 }
 
 impl Default for ChartSeries<'_> {
@@ -83,9 +98,11 @@ impl Default for ChartSeries<'_> {
             blanks: Vec::new(),
             not_available: Vec::new(),
             x_values: None,
+            across: None,
             bubble_sizes: None,
             color: ResolvedColor::opaque(Rgb::new(0, 0, 0)),
             color_stated: true,
+            automatic: ResolvedColor::opaque(Rgb::new(0, 0, 0)),
             index: None,
             data_labels: None,
             trendlines: Vec::new(),
@@ -114,7 +131,8 @@ impl Default for ChartSeries<'_> {
 pub struct ChartMarker<'a> {
     pub symbol: Option<MarkerSymbol>,
     pub size: Option<u32>,
-    pub look: ShapeLook<'a>,
+    /// Its `c:spPr`.
+    pub look: Option<ShapeLook<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,16 +205,29 @@ pub struct ChartCategoryLabel {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ChartDataPoint<'a> {
     pub idx: u32,
-    /// Its `c:spPr` solid fill's colour.
+    /// Its `c:spPr` solid fill's colour, where its series fills anything; one of no alpha for an
+    /// `a:noFill`.
     pub color: Option<ResolvedColor>,
+    /// It has a `c:spPr` or a `c:marker`, whatever they state.
+    pub formatted: bool,
     pub explosion: Option<f64>,
     pub invert_if_negative: Option<bool>,
     pub bubble_3d: Option<bool>,
     pub marker: Option<ChartMarker<'a>>,
     pub bar_shape: Option<BarShape>,
     pub picture_options: Option<ChartPictureOptions>,
-    /// Its `c:spPr`.
-    pub look: ShapeLook<'a>,
+    /// Its `c:spPr`, which takes the place of its series' whole: what it leaves out is automatic,
+    /// whatever the series states ([`ChartSeries::point_look`]).
+    pub look: Option<ShapeLook<'a>>,
+}
+
+/// The name of a point as the caches of its chart give it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PointName {
+    /// The text of its cell, empty where the cache holds none.
+    Text(String),
+    /// The number of its cell and the `c:formatCode` it is shown in.
+    Number { value: f64, format: Option<String> },
 }
 
 /// `c:trendline`.

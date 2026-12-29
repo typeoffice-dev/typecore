@@ -63,7 +63,7 @@ pub(crate) fn bar_chart(
     let mut pictures = Pictures::default();
     'series: for (s_idx, s) in chart.series.iter().enumerate() {
         let picture = chart
-            .picture_fill(s)?
+            .picture_fill(&s.look)?
             .map(|spec| Picture::new(spec, s.picture_options.as_ref(), &chart.env.pictures));
         let series_labels = SeriesLabels::of(chart, s, frame);
         let values = held(&s.values);
@@ -128,7 +128,7 @@ pub(crate) fn bar_chart(
             if !budget.take(solid_faces.len()) {
                 break 'series;
             }
-            // A point stating a fill or picture options of its own draws them.
+            // A point with a `c:spPr` or picture options of its own draws them.
             let own = point_picture(chart, s, c as u32, &mut pictures)?;
             let picture = match &own {
                 Some(own) => own.as_ref(),

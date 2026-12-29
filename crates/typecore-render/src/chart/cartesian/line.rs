@@ -1,7 +1,7 @@
 //! Line charts: each series' line through its points, its markers, error bars, labels and
 //! trendlines, and the drop lines, high-low lines and up-down bars between the series.
 
-use typecore_draw::{Item, Path, PathBuilder};
+use typecore_draw::Item;
 
 use super::axes::{
     category_axis_inside, category_reversed, level_labels, sided_axis_lines, sided_value_labels,
@@ -14,15 +14,14 @@ use super::{Parts, category_count, category_label, forecast_categories};
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::blanks::{held, joined, runs};
-use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
-use crate::chart::common::smooth::{line_box, line_is_smooth, smooth_path, smooth_path_segments};
+use crate::chart::common::smooth::{line_box, line_is_smooth};
+use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::context::Chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::label_place::Host;
 use crate::chart::levels::draws_level_rows;
-use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
-use crate::chart::paint::{plain_line, polyline};
+use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
 use crate::chart::scale::{Rect, baseline_ratio};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
@@ -127,22 +126,6 @@ fn category_furniture(
     Ok(out)
 }
 
-/// The segments of a line through `pts`, one path each: straight, or the pieces of the
-/// smoothed curve.
-pub(crate) fn line_segments(pts: &[(f64, f64)], smooth: bool) -> Result<Vec<Path>, RenderError> {
-    if smooth {
-        return smooth_path_segments(pts);
-    }
-    pts.windows(2)
-        .map(|w| {
-            Ok(PathBuilder::new()
-                .move_to(w[0].0, w[0].1)
-                .line_to(w[1].0, w[1].1)
-                .finish()?)
-        })
-        .collect()
-}
-
 /// [`line_chart`] drawing the part of the plot `parts` names.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn line_parts(
@@ -235,57 +218,28 @@ pub(crate) fn line_parts(
                 })
             })
             .collect();
-        let color = chart.series_line_color(s)?;
         let line_px = chart.series_line_px(s);
-        let stroke = chart.series_stroke(s, &color, line_px)?;
-        let segments_vary = chart.line_segments_vary(s)?;
-        let smooth = line_is_smooth(s);
-        // A series whose `a:ln` holds `a:noFill` draws no line, only its markers: measured
-        // in PowerPoint 16.113 for Mac on line series stating it with and without a width.
-        let runs = if chart.line_hidden(s) {
-            Vec::new()
-        } else {
-            let places: Vec<Option<(f64, f64)>> = placed
-                .iter()
-                .map(|p| p.map(|(px, py, _)| (px, py)))
-                .collect();
-            runs(&places, |i| joined(chart, s, i))
-        };
-        let mut drawn_line = Vec::new();
+        let places: Vec<Option<(f64, f64)>> = placed
+            .iter()
+            .map(|p| p.map(|(px, py, _)| (px, py)))
+            .collect();
         // A chart build shows the segment into each point with that point (PowerPoint 16.114,
         // `testing/vrt/cases/playback-graphics`: a line built by category drew Q1's marker
         // alone, then the segment from Q1 to Q2 with Q2's marker), so with its parts apart
         // the line is drawn a segment at a time, each keyed with the point it ends at.
-        let mut segments: Vec<(usize, Vec<Item>)> = Vec::new();
         let apart = chart.env.marks.is_some();
-        for run in runs {
-            let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
-            if segments_vary || apart {
-                for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
-                    let segment = if segments_vary {
-                        plain_line(point_color(chart, s, *end as u32), line_px)
-                    } else {
-                        stroke.clone()
-                    };
-                    let drawn: Vec<Item> = chart
-                        .env
-                        .path_item(path, None, Some(&segment))?
-                        .into_iter()
-                        .collect();
-                    drawn_line.extend(drawn.iter().cloned());
-                    segments.push((*end, drawn));
-                }
-                continue;
-            }
-            let path = if smooth && pts.len() >= 2 {
-                smooth_path(&pts)?
-            } else {
-                polyline(&pts)?
-            };
-            if let Some(path) = path {
-                drawn_line.extend(chart.env.path_item(path, None, Some(&stroke))?);
-            }
-        }
+        let smooth = line_is_smooth(s);
+        let pieces = SeriesLine::of(chart, s)?.through(
+            chart,
+            s,
+            &runs(&places, |i| joined(chart, s, i)),
+            LineShape { smooth, apart },
+        )?;
+        let drawn_line: Vec<Item> = pieces
+            .iter()
+            .flat_map(|(_, piece)| piece)
+            .cloned()
+            .collect();
         // The series' own shadow and glow go under its line, drawn again under the effect
         // filter. A shadow that scales or skews is a copy of the whole line anchored on the
         // box of its points and cut at the plot's edges: PowerPoint 16.113.2 drew a leaning
@@ -309,7 +263,7 @@ pub(crate) fn line_parts(
         under.extend(chart.series_under_layer(s, &drawn_line)?);
         if apart {
             out.extend(chart.env.mark(s_idx, None, "", under)?);
-            for (point, segment) in segments {
+            for (point, segment) in pieces {
                 out.extend(chart.env.mark(s_idx, Some(point), "s", segment)?);
             }
         } else {
@@ -321,13 +275,9 @@ pub(crate) fn line_parts(
             let Some((px, py, value)) = *slot else {
                 continue;
             };
-            let point_marker = s
-                .data_point(i as u32)
-                .and_then(|dp| dp.marker.as_ref())
-                .or(s.marker.as_ref());
-            let varied = varies_by_point(chart, s).then(|| point_color(chart, s, i as u32));
-            let mut point =
-                series_marker(chart, point_marker, &look, varied.as_ref(), (px, py), None)?;
+            let look = look.at(chart, s, i);
+            let marker = point_marker(s, i);
+            let mut point = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
             point.extend(error_bars(chart, s, i, value, (px, py), &|v| {
                 y + h - scale.ratio(v) * h
             })?);
@@ -344,7 +294,7 @@ pub(crate) fn line_parts(
                 Host::Point {
                     x: px,
                     y: py,
-                    radius: label_clearance(point_marker, &look),
+                    radius: label_clearance(marker.as_ref(), &look),
                 },
                 frame,
             )?;
@@ -357,7 +307,6 @@ pub(crate) fn line_parts(
             chart,
             &s.trendlines,
             &category_points(&s.values, &slot_of),
-            &s.color,
             frame,
             &mut to_px,
         )?;

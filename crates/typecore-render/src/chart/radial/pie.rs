@@ -10,7 +10,7 @@ use super::wedge;
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::blanks::total;
 use crate::chart::common::colors::{
-    first_slice_angle, pie_slice_color, point_explosion, slice_color,
+    first_slice_angle, pie_slice_color, point_color, point_explosion,
 };
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
@@ -268,7 +268,7 @@ fn draw_ring<'e>(
         }
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
-        let color = slice_color(chart, series, i);
+        let color = point_color(chart, series, i as u32);
         let border = chart.point_border(series, index)?;
         let fill = chart.point_fill(series, index, color)?;
         let mut slice: Vec<Item> = if single {

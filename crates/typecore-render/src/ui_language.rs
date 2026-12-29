@@ -6,9 +6,9 @@
 //! environment, and one language always draws the same pixels.
 //!
 //! The texts are resources, Fluent-syntax files per language under `strings/<tag>/`, each
-//! message keyed by a stable identifier (`chart-unit-<token>`, the token being the schema's own
-//! enumeration value; `picture-*` for the frame of an unreachable picture link). The files are
-//! embedded and read once per language.
+//! message keyed by a stable identifier (`chart-unit-<token>` and `chart-trendline-<token>`, the
+//! token being the schema's own enumeration value; `picture-*` for the frame of an unreachable
+//! picture link). The files are embedded and read once per language.
 
 use typecore_model::language::{Catalog, Language};
 
@@ -31,6 +31,11 @@ pub fn text(language: UiLanguage, key: &str) -> Option<&'static str> {
     CATALOG.text(language, key)
 }
 
+/// The text of the message `key` in `language` with the `values` it names.
+pub(crate) fn filled(language: UiLanguage, key: &str, values: &[(&str, &str)]) -> String {
+    CATALOG.say(language, key, values)
+}
+
 /// The name of the display unit with schema token `token` (`ST_BuiltInUnit`, `ST_AxisUnit`) in
 /// `language`, or `None` when the language holds none.
 pub fn unit_name(language: UiLanguage, token: &str) -> Option<&'static str> {
@@ -49,6 +54,22 @@ mod tests {
         assert!(!english.is_empty());
         for language in UiLanguage::ALL {
             assert_eq!(CATALOG.keys(language), english, "{}", language.tag());
+        }
+        assert_eq!(CATALOG.problems(), Vec::<String>::new());
+    }
+
+    /// Every kind of trendline the schema names (`ST_TrendlineType`) has a name in every language.
+    #[test]
+    fn every_trendline_type_of_the_schema_has_a_name_in_every_language() {
+        for language in UiLanguage::ALL {
+            for token in c::TrendlineType2::BINDING.tokens {
+                let name = text(language, &format!("chart-trendline-{token}"));
+                assert!(
+                    name.is_some_and(|name| name.contains("{ $series }")),
+                    "{} names no trendline {token}",
+                    language.tag()
+                );
+            }
         }
     }
 

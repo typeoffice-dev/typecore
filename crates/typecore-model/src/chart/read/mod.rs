@@ -24,7 +24,7 @@ use crate::schema::{a, c};
 
 pub use amount::stated_points;
 pub(crate) use amount::stated_runs;
-pub(crate) use cache::held;
+pub(crate) use cache::{held, point_names};
 pub(crate) use tokens::cell_format;
 
 use axis::{AxisView, axes_of};
@@ -112,7 +112,7 @@ pub fn read<'a>(
                 slot as usize,
                 series_count,
             ));
-            let mut s = series::series(raw, g.kind, automatic, &palette)?;
+            let mut s = series::series(raw, g, automatic, &palette)?;
             if is_combo {
                 s.sub_chart_type = Some(g.kind);
             }
@@ -122,17 +122,17 @@ pub fn read<'a>(
     }
     let (mut categories, category_levels, category_level_count) =
         categories(groups.iter().flat_map(|g| g.series.iter().map(|s| s.cat)));
-    // A value cache counting more points than the categories hold widens the axis by empty
-    // categories: PowerPoint 16.114 for Mac drew seven slots for five categories under
-    // values whose `c:ptCount` was 7 (`testing/powerpoint-probes/not-drawn`,
-    // `same-chart-point-count`).
+    // The chart has as many categories as its longest series has values, whatever number of names
+    // its categories hold: PowerPoint 16.114 for Mac drew seven slots for five names under values
+    // whose `c:ptCount` was 7 (`testing/powerpoint-probes/not-drawn`, `same-chart-point-count`),
+    // and four for six names over four values (`testing/powerpoint-probes/side-legend`).
     let counted = all_series
         .iter()
         .filter(|s| s.x_values.is_none())
         .map(|s| s.values.len())
         .max()
         .unwrap_or(0);
-    if !categories.is_empty() && counted > categories.len() {
+    if !categories.is_empty() && counted > 0 {
         categories.resize(counted, String::new());
     }
 

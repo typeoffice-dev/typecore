@@ -272,9 +272,9 @@ impl<'a> Pictures<'a> {
     }
 }
 
-/// The picture point `index` of `series` draws when the point states a fill or picture options
-/// of its own (`None` when it states neither): its own picture fill under its options, and
-/// no picture where its fill is of another kind or it states options without a fill.
+/// The picture point `index` of `series` draws when the point has a `c:spPr` or picture options
+/// of its own (`None` when it has neither): its own picture fill under its options, and
+/// no picture where its fill is of another kind or it states none.
 /// `pictures` slide 11: a `c:dPt` stating only `c:pictureOptions` on a series filled with a
 /// picture drew its column whole in the automatic colour, lit.
 pub(super) fn point_picture<'a>(
@@ -286,7 +286,7 @@ pub(super) fn point_picture<'a>(
     let Some(point) = series
         .points_at(index)
         .iter()
-        .find(|p| p.look.fill.is_some() || p.picture_options.is_some())
+        .find(|p| p.look.is_some() || p.picture_options.is_some())
     else {
         return Ok(None);
     };
@@ -294,7 +294,7 @@ pub(super) fn point_picture<'a>(
         .picture_options
         .as_ref()
         .or(series.picture_options.as_ref());
-    Ok(Some(match point.look.fill {
+    Ok(Some(match point.look.and_then(|look| look.fill) {
         Some(Fill::Picture(fill)) => pictures.picture(chart, fill, options)?,
         Some(_) | None => None,
     }))
@@ -419,7 +419,9 @@ fn scale(a: P3, k: f64) -> P3 {
 
 #[cfg(test)]
 mod tests {
-    use typecore_model::chart::{ChartData, ChartDataPoint, ChartSeries};
+    use std::iter;
+
+    use typecore_model::chart::{ChartData, ChartDataPoint, ChartSeries, ShapeLook};
     use typecore_model::resolve::Fill;
     use typecore_model::schema::a;
 
@@ -427,25 +429,29 @@ mod tests {
     use crate::chart::rig::Rig;
     use crate::test_support::{png, xml};
 
+    /// A series whose points are filled with `fills`, one each.
+    fn filled<'a>(fills: impl Iterator<Item = &'a a::BlipFillProperties>) -> ChartSeries<'a> {
+        let point = |(idx, fill)| ChartDataPoint {
+            idx,
+            look: Some(ShapeLook {
+                fill: Some(Fill::Picture(fill)),
+                ..ShapeLook::default()
+            }),
+            ..ChartDataPoint::default()
+        };
+        ChartSeries {
+            data_points: (0..).zip(fills).map(point).collect(),
+            ..ChartSeries::default()
+        }
+    }
+
     /// A thousand points filled with the same picture resolve it once.
     #[test]
     fn points_sharing_a_picture_resolve_it_once() {
         let fill: a::BlipFillProperties = xml(
             r#"<a:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>"#,
         );
-        let series = ChartSeries {
-            data_points: (0..1000)
-                .map(|idx| {
-                    let mut p = ChartDataPoint {
-                        idx,
-                        ..ChartDataPoint::default()
-                    };
-                    p.look.fill = Some(Fill::Picture(&fill));
-                    p
-                })
-                .collect(),
-            ..ChartSeries::default()
-        };
+        let series = filled(iter::repeat_n(&fill, 1000));
         let rig = Rig::with_picture(png(32, 32, 8, 2, None));
         let resolved = rig.with(&ChartData::default(), |c| {
             let mut pictures = Pictures::default();
@@ -468,20 +474,7 @@ mod tests {
                 ))
             })
             .collect();
-        let series = ChartSeries {
-            data_points: (0..)
-                .zip(&fills)
-                .map(|(idx, fill)| {
-                    let mut p = ChartDataPoint {
-                        idx,
-                        ..ChartDataPoint::default()
-                    };
-                    p.look.fill = Some(Fill::Picture(fill));
-                    p
-                })
-                .collect(),
-            ..ChartSeries::default()
-        };
+        let series = filled(fills.iter());
         let rig = Rig::with_picture(png(32, 32, 8, 2, None));
         rig.with(&ChartData::default(), |c| {
             let mut pictures = Pictures::default();

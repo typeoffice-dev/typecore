@@ -8,7 +8,8 @@ use typecore_model::chart::{
 
 use super::letters::{Faces, PX};
 use super::turned::WITHIN;
-use crate::chart::common::axis::{NameLine, Names};
+use crate::chart::common::axis::Names;
+use crate::chart::common::breaks::NameLine;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::{Rig, body, chart_data, series};
 

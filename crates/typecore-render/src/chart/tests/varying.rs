@@ -9,8 +9,10 @@ use typecore_model::chart::{
 };
 
 use super::named;
-use crate::chart::common::legend::legend_entries;
+use crate::chart::common::legend::{LegendKey, legend_entries};
 use crate::chart::rig::{Rig, chart_data, fills, hex, line, near, numbers, paths, runs_of};
+use crate::spec::line::LineFill;
+use crate::spec::{FillSpec, OutlineSpec};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -26,21 +28,32 @@ fn non_office_theme() -> Vec<Rgb> {
     ]
 }
 
+/// The colour of what `key` draws.
+fn key_colour(key: &LegendKey<'_>) -> String {
+    let (LegendKey::Fill(FillSpec::Solid(colour), _)
+    | LegendKey::Line(
+        Some(OutlineSpec {
+            fill: LineFill::Solid(colour),
+            ..
+        }),
+        _,
+    )) = key
+    else {
+        panic!("a key of no one colour");
+    };
+    format!(
+        "{:02X}{:02X}{:02X}",
+        colour.rgb.r, colour.rgb.g, colour.rgb.b
+    )
+}
+
 /// The legend's labels, and its keys' colours.
 fn legend(c: &ChartData<'_>) -> (Vec<String>, Vec<String>) {
     Rig::default().with(c, |chart| {
         let entries = legend_entries(chart).expect("entries");
         (
             entries.iter().map(|e| e.label.clone()).collect(),
-            entries
-                .iter()
-                .map(|e| {
-                    format!(
-                        "{:02X}{:02X}{:02X}",
-                        e.color.rgb.r, e.color.rgb.g, e.color.rgb.b
-                    )
-                })
-                .collect(),
+            entries.iter().map(|e| key_colour(&e.key)).collect(),
         )
     })
 }
@@ -64,8 +77,9 @@ fn fills_each(items: &[Item], colours: &[&str]) -> bool {
     colours.iter().all(|c| drawn.iter().any(|d| d == c))
 }
 
-/// The legend lists categories exactly when the points vary, as PowerPoint drew a
-/// single-series line chart and a two-series doughnut, and lists series when they do not.
+/// The legend of a line chart of one series lists its points while they vary, whatever fill the series
+/// states, that of a doughnut of two rings by `c:varyColors` alone, and one of a chart whose points do not
+/// vary its series.
 #[test]
 fn the_legend_lists_points_when_they_vary() {
     let mut line_chart = chart_data(
@@ -81,7 +95,7 @@ fn the_legend_lists_points_when_they_vary() {
     assert_eq!(legend(&line_chart).0, ["S"]);
     line_chart.vary_colors = None;
     line_chart.series[0].color_stated = true;
-    assert_eq!(legend(&line_chart).0, ["S"]);
+    assert_eq!(legend(&line_chart).0, ["A", "B", "C"]);
 
     let mut doughnut = chart_data(
         ChartType::Doughnut,
@@ -127,10 +141,10 @@ fn every_ring_of_a_varying_doughnut_takes_the_colours_of_the_categories() {
     assert_eq!(rings(Some(false), false), own);
 }
 
-/// A varying line with no line colour of its own draws each segment in the colour of the
-/// point it ends at; a line `a:ln` colours keeps that colour while its markers still vary.
-/// A scatter series follows the same rule, and a radar's closing side, from the last point
-/// back to the first, takes the first point's colour. All as PowerPoint drew them.
+/// A varying line draws each segment by itself, in the colour of the point it ends at or in the one
+/// its `a:ln` states, while its markers vary either way. A scatter series follows the same rule, and a
+/// radar's closing side, from the last point back to the first, takes the first point's colour. All as
+/// PowerPoint drew them.
 #[test]
 fn a_varying_line_colours_its_segments_unless_its_line_is_stated() {
     let stated_line = line(r#"<a:ln><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
@@ -154,7 +168,11 @@ fn a_varying_line_colours_its_segments_unless_its_line_is_stated() {
         let varying = build(false);
         assert_eq!(line_colours(&varying), segments, "{chart_type:?}");
         let stated = build(true);
-        assert_eq!(line_colours(&stated), ["123456"], "{chart_type:?}");
+        assert_eq!(
+            line_colours(&stated),
+            vec!["123456"; segments.len()],
+            "{chart_type:?}"
+        );
         assert!(
             fills_each(&stated, &["C00000", "00B050", "7030A0"]),
             "{chart_type:?}"
@@ -162,11 +180,11 @@ fn a_varying_line_colours_its_segments_unless_its_line_is_stated() {
     }
 }
 
-/// A filled radar series that states no fill draws no area, varying or not, and an outline
-/// only where `a:ln` states one; a stated fill still fills. All three as PowerPoint drew
-/// them.
+/// A filled radar series that states no fill fills its area in its automatic colour, varying or not,
+/// and outlines it only where its `a:ln` states a line, as one that states its fill does. PowerPoint
+/// 16.114 drew all of them so (`testing/powerpoint-probes/side-legend`).
 #[test]
-fn a_filled_radar_without_a_stated_fill_draws_no_area() {
+fn a_filled_radar_is_filled_in_one_colour() {
     let stated_line = line(r#"<a:ln><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
     let build = |vary: Option<bool>, lined: bool, stated_fill: bool| {
         let mut c = chart_data(
@@ -183,19 +201,20 @@ fn a_filled_radar_without_a_stated_fill_draws_no_area() {
         Rig::default().draw(&c, W, H)
     };
     for vary in [None, Some(false)] {
-        let items = build(vary, false, false);
-        assert!(fills(&items).is_empty(), "{vary:?}");
-        assert!(line_colours(&items).is_empty(), "{vary:?}");
+        for stated_fill in [false, true] {
+            let plain = build(vary, false, stated_fill);
+            let lined = build(vary, true, stated_fill);
+            for items in [&plain, &lined] {
+                let areas: Vec<String> = fills(items).iter().map(hex).collect();
+                assert_eq!(areas, ["654321"], "{vary:?}, {stated_fill}");
+            }
+            assert!(line_colours(&plain).is_empty(), "{vary:?}, {stated_fill}");
+            assert!(paths(&lined).iter().any(|d| {
+                d.stroke
+                    .is_some_and(|(c, _)| c.rgb == Rgb::new(0x12, 0x34, 0x56))
+            }));
+        }
     }
-    assert_eq!(line_colours(&build(None, true, false)), ["123456"]);
-    assert!(fills(&build(None, true, false)).is_empty());
-    assert_eq!(
-        fills(&build(None, false, true))
-            .iter()
-            .map(hex)
-            .collect::<Vec<_>>(),
-        ["654321"]
-    );
 }
 
 fn scatter<'a>(values: &[f64]) -> ChartData<'a> {
@@ -421,6 +440,7 @@ fn an_axis_format_code_draws_the_labels_through_it() {
 #[test]
 fn unstated_labels_follow_the_theme_and_unstated_axis_titles_do_not() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[3.0], "FF0000")]);
+    c.vary_colors = Some(false);
     c.theme_text_color = Some(Rgb::new(0xC0, 0x00, 0x00));
     c.theme_minor_font = Some("Georgia".to_owned());
     c.data_labels = Some(ChartDataLabels {

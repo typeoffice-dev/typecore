@@ -2,11 +2,12 @@
 //! pattern a series or a point states, and the patterns that tell automatic fills apart in black
 //! and white.
 
+use typecore_color::Rgb;
 use typecore_draw::{Item, Paint, PathItem};
 use typecore_model::chart::ChartData;
 
 use crate::chart::monochrome::state;
-use crate::chart::rig::Rig;
+use crate::chart::rig::{Drawn, Rig, paths};
 
 const NS: &str = r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 const PATTERN: &str = r#"<c:spPr><a:pattFill prst="trellis"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FF0000"/></a:bgClr></a:pattFill></c:spPr>"#;
@@ -164,6 +165,16 @@ fn stated_points_keep_their_places_in_black_and_white() {
     );
 }
 
+/// In black and white a point that states no fill in a `c:spPr` of its own is filled as its place is where
+/// the points vary, else as its series would be that stated none.
+#[test]
+fn a_point_with_a_shape_of_its_own_is_automatic_in_black_and_white() {
+    let stated = SOLID.to_owned() + r#"<c:dPt><c:idx val="1"/><c:spPr/></c:dPt>"#;
+    assert_eq!(paints(&pie(&stated), false, state), ["44", "FF", "44"]);
+    let bars = paints(&columns(&ser(0, &stated)), false, state);
+    assert_eq!(bars, ["44", "00", "44"]);
+}
+
 /// The lines of the series that state no colour are black.
 #[test]
 fn automatic_lines_are_black_in_black_and_white() {
@@ -181,4 +192,25 @@ fn automatic_lines_are_black_in_black_and_white() {
             .iter()
             .all(|s| s.color.rgb.r == 0 && s.color.rgb.b == 0)
     );
+}
+
+/// The points of the only series of a line chart, which vary, keep their own symbols in black and white
+/// but take no colours: the segments and the markers are black.
+#[test]
+fn varied_lines_are_black_in_black_and_white() {
+    let plot = format!("<c:lineChart>{}{AXES}</c:lineChart>", ser(0, ""));
+    let rig = Rig::default();
+    let chart = Rig::chart_space(&space(&plot, false));
+    let mut data = rig.read(&chart);
+    let colours = |data: &ChartData<'_>| -> Vec<Rgb> {
+        let drawn = paths(&rig.draw(data, 400.0, 300.0));
+        let colour = |d: &Drawn| d.fill.or(d.stroke.map(|(colour, _)| colour));
+        drawn.iter().filter_map(colour).map(|c| c.rgb).collect()
+    };
+    let coloured = colours(&data);
+    state(&mut data);
+    let black = colours(&data);
+    assert_eq!(coloured.len(), black.len());
+    assert!(coloured.iter().any(|c| *c != Rgb::new(0, 0, 0)));
+    assert!(black.iter().all(|c| *c == Rgb::new(0, 0, 0)), "{black:?}");
 }

@@ -6,11 +6,8 @@ use typecore_model::chart::{
     LayoutMode, LayoutTarget, LegendPosition, ManualLayout,
 };
 
-use crate::chart::common::pt_px;
-use crate::chart::layout::legend::manual_legend_places;
 use crate::chart::layout::sides::axis_sides;
-use crate::chart::layout_metrics::{LEGEND_ROW_LINE, LEGEND_ROW_PAD};
-use crate::chart::rig::{Rig, sized};
+use crate::chart::rig::sized;
 use crate::chart::scale::Rect;
 
 use super::{at, axis, close, in_frame, probe, series};
@@ -39,7 +36,7 @@ fn a_legend_stating_no_overlay_lies_over_the_plot() {
     let l = at(&c);
     close(l.plot, [46.2, 54.2, 899.1, 439.5], "plot");
     close(
-        l.legend.expect("a legend"),
+        l.legend.expect("a legend").area,
         [402.0, 507.9, 155.9, 24.1],
         "legend",
     );
@@ -204,34 +201,26 @@ fn a_secondary_axis_keeps_room_for_its_own_labels() {
 #[test]
 fn a_sized_legend_box_spreads_its_entries() {
     let mut c = probe(ChartType::Bar, Some(LegendPosition::R), false, false, true);
-    if let Some(legend) = c.legend.as_mut() {
-        legend.layout = Some(fractions(None, 0.7, 0.1, 0.25, 0.3));
-    }
-    let places = |c: &ChartData<'_>, r: Rect| {
-        Rig::default().with(c, |chart| manual_legend_places(chart, r).expect("places"))
+    let mut seats = |x: f64, w: f64, h: f64| {
+        if let Some(legend) = c.legend.as_mut() {
+            legend.layout = Some(fractions(None, x, 0.1, w, h));
+        }
+        at(&c).legend.expect("a legend").seats
     };
-    let wide = Rect::new(672.0, 54.0, 240.0, 162.0);
-    let row = places(&c, wide).expect("a sized box");
-    assert!((row[0].1 - row[2].1).abs() < 1e-9, "{row:?}");
-    let pitch = row[1].0 - row[0].0;
-    assert!((row[2].0 - row[1].0 - pitch).abs() < 1e-9, "{row:?}");
+    let row = seats(0.7, 0.25, 0.3);
+    assert!(
+        row.iter().all(|seat| (seat.middle - 81.0).abs() < 1e-6),
+        "{row:?}"
+    );
     // PowerPoint's pitch was 74.5 px.
-    assert!((pitch - 74.5).abs() < 4.0, "{pitch}");
-    assert!(
-        (row[0].1 + f64::midpoint(LEGEND_ROW_LINE * pt_px(10.0), LEGEND_ROW_PAD) - 135.0).abs()
-            < 1e-6
-    );
-    let tall = Rect::new(816.0, 54.0, 96.0, 324.0);
-    let column = places(&c, tall).expect("a sized box");
-    assert!((column[0].0 - column[2].0).abs() < 1e-9, "{column:?}");
-    assert!(
-        (column[1].1 - column[0].1 - 108.0).abs() < 1e-6,
-        "{column:?}"
-    );
-    if let Some(legend) = c.legend.as_mut() {
-        legend.layout = None;
+    for pair in row.windows(2) {
+        let pitch = pair[1].x - pair[0].x;
+        assert!((pitch - 74.5).abs() < 1.0, "{row:?}");
     }
-    assert!(places(&c, wide).is_none());
+    let column = seats(0.85, 0.1, 0.6);
+    assert!((column[0].x - column[2].x).abs() < 1e-9, "{column:?}");
+    let pitch = column[1].middle - column[0].middle;
+    assert!((pitch - 108.0).abs() < 1e-6, "{column:?}");
 }
 
 /// A chart of one series over `categories` in the 864 x 468 pt frame the midCat probe document

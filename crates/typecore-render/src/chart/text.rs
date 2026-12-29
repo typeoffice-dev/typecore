@@ -259,7 +259,7 @@ impl Chart<'_, '_> {
     /// none or a theme naming no face for them (the theme's `a:ea`, else its entry for the
     /// text's script, `Jpan`, `Hang`, `Hans` and `Hant` alike).
     pub(crate) fn east_asian_face_of(&self, text: &str) -> Option<String> {
-        if !split_by_script(text).iter().any(|part| part.script.is_ea()) {
+        if !holds_east_asian(text) {
             return None;
         }
         if self.theme_minor_font_ea.is_none() && self.theme_minor_script_fonts.is_empty() {
@@ -273,6 +273,11 @@ impl Chart<'_, '_> {
             .filter(|face| !face.is_empty())
             .map(str::to_owned)
     }
+}
+
+/// Whether `text` holds characters of the East Asian scripts.
+pub(crate) fn holds_east_asian(text: &str) -> bool {
+    split_by_script(text).iter().any(|part| part.script.is_ea())
 }
 
 /// The share of a line's size an East Asian title's baseline stands lower than a Latin

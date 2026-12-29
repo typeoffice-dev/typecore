@@ -24,8 +24,8 @@ use typecore_model::chart::{
 };
 
 use self::axes::{SOLID_LABEL_SCALE, labels_drawn};
-use self::bands::{Bands, legend_box, manual_plot, places_plot, title_gap};
-use self::legend::legend_metrics;
+use self::bands::{Bands, manual_plot, places_plot, title_gap};
+use self::legend::{LegendLayout, legend_layout};
 use self::names::{level_band, set_names};
 pub(crate) use self::second::SecondAxisPlace;
 use self::second::{FirstSide, Second};
@@ -41,8 +41,8 @@ use crate::chart::common::unit_divisor;
 use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{
-    AXIS_TITLE_SHARE, BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, EDGE, INSET, LEGEND_GAP,
-    LEGEND_GAP_RIGHT, SIDE_LABEL_LEFT, SIDE_LABEL_TOP, TOP_RIGHT_GAP, TOP_RIGHT_LIFT,
+    AXIS_TITLE_SHARE, BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, EDGE, INSET, SIDE_LABEL_LEFT,
+    SIDE_LABEL_TOP, TOP_RIGHT_GAP, TOP_RIGHT_LIFT,
 };
 use crate::chart::scale::{Rect, resolve_layout, tick_label_position};
 use crate::chart::table::{TABLE_FOOT_MARGIN, TABLE_MARGIN, table_room};
@@ -54,8 +54,8 @@ use crate::error::RenderError;
 pub(crate) struct ChartLayout {
     /// The plot area inside its axis labels: the rectangle gridlines span.
     pub plot: Rect,
-    /// The legend's box, before a manual layout moves it.
-    pub legend: Option<Rect>,
+    /// The legend.
+    pub legend: Option<LegendLayout>,
     /// The chart title's box.
     pub title: Option<Rect>,
     /// The box of the title of the axis up the left side.
@@ -112,27 +112,29 @@ pub(crate) fn chart_layout(
     let mut top = top_base + INSET;
     let mut bottom = h - INSET;
 
-    let mut legend_placed = None;
-    if let (Some(legend), Some((_, lw, lh))) = (chart.legend.as_ref(), legend_metrics(chart)?) {
-        let placed = legend_box(legend.position, w, h, top_base, lw, lh);
-        // Only `c:overlay val="0"` sets the legend beside the plot. An overlay stated true,
-        // or left out (`CT_Boolean` defaults to true), draws it over the plot, which keeps
-        // the legend's room (measured in PowerPoint 16.113 for Mac: a bottom, right or top
-        // legend with no `c:overlay` left the plot exactly where no legend did).
-        if legend.overlay == Some(false) {
-            match legend.position {
-                LegendPosition::R => right = placed.x - LEGEND_GAP_RIGHT,
-                LegendPosition::L => left = placed.x + placed.w + INSET,
-                LegendPosition::T => top = placed.y + placed.h + LEGEND_GAP,
-                LegendPosition::B => bottom = placed.y - LEGEND_GAP,
-                LegendPosition::Tr => {
-                    right = placed.x - INSET;
-                    top = placed.y + placed.h + TOP_RIGHT_GAP;
+    // Only `c:overlay val="0"` sets the legend beside the plot. An overlay stated true, or left
+    // out (`CT_Boolean` defaults to true), draws it over the plot, which keeps the legend's room
+    // (measured in PowerPoint 16.113 for Mac: a bottom, right or top legend with no `c:overlay`
+    // left the plot exactly where no legend did).
+    let legend = legend_layout(chart, (w, h), top_base)?;
+    if let (Some(stated), Some(laid)) = (chart.legend.as_ref(), legend.as_ref())
+        && stated.overlay == Some(false)
+    {
+        let area = laid.area;
+        match stated.position {
+            LegendPosition::R => right = area.x - INSET,
+            LegendPosition::L => left = area.x + area.w + INSET,
+            LegendPosition::T => top = area.y + area.h + INSET,
+            LegendPosition::B => bottom = area.y - INSET,
+            LegendPosition::Tr => {
+                right = area.x - INSET;
+                top = area.y + TOP_RIGHT_GAP;
+                if !laid.beside {
+                    top += area.h;
                     bottom -= TOP_RIGHT_LIFT;
                 }
             }
         }
-        legend_placed = Some(placed);
     }
 
     if is_round(chart) {
@@ -160,7 +162,7 @@ pub(crate) fn chart_layout(
                 pw,
                 ph,
             ),
-            legend: legend_placed,
+            legend,
             title,
             left_title: None,
             bottom_title: None,
@@ -471,7 +473,7 @@ pub(crate) fn chart_layout(
     };
     Ok(ChartLayout {
         plot,
-        legend: legend_placed,
+        legend,
         title,
         left_title,
         bottom_title,

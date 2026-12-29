@@ -9,11 +9,13 @@
 use std::sync::LazyLock;
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_model::chart::{ChartData, ChartDataPoint, ChartSeries, ChartType, RadarStyle};
+use typecore_model::chart::{
+    ChartData, ChartDataPoint, ChartSeries, ChartType, RadarStyle, ShapeLook,
+};
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::common::colors::varies_slices;
+use super::common::colors::{places_vary, varies_by_point};
 
 /// How an automatic fill is drawn.
 enum Automatic {
@@ -128,8 +130,12 @@ fn fills_shapes(data: &ChartData<'_>, series: &ChartSeries<'_>) -> bool {
 }
 
 /// The points of a series of `count` values, in their order, where `stated` are the ones it states: each
-/// one with a fill of its own.
-fn every_point(stated: Vec<ChartDataPoint<'_>>, count: usize) -> Vec<ChartDataPoint<'_>> {
+/// one completed by `complete`, which is given its place.
+fn every_point<'a>(
+    stated: Vec<ChartDataPoint<'a>>,
+    count: usize,
+    complete: impl Fn(usize, &mut ChartDataPoint<'a>),
+) -> Vec<ChartDataPoint<'a>> {
     let mut points = Vec::with_capacity(stated.len().max(count));
     let mut stated = stated.into_iter().peekable();
     for place in 0..count {
@@ -139,11 +145,7 @@ fn every_point(stated: Vec<ChartDataPoint<'_>>, count: usize) -> Vec<ChartDataPo
             idx,
             ..ChartDataPoint::default()
         });
-        if point.look.fill.is_none() {
-            let (fill, color) = automatic(place);
-            point.look.fill = Some(fill);
-            point.color = Some(color);
-        }
+        complete(place, &mut point);
         points.push(point);
         while let Some(again) = stated.next_if(|point| point.idx == idx) {
             points.push(again);
@@ -155,36 +157,64 @@ fn every_point(stated: Vec<ChartDataPoint<'_>>, count: usize) -> Vec<ChartDataPo
 
 /// `data` with what its series leave to the chart stated as black and white draw it.
 pub(super) fn state(data: &mut ChartData<'_>) {
-    let slices = matches!(
-        data.chart_type,
-        ChartType::Pie | ChartType::Doughnut | ChartType::OfPie
-    );
-    let alone = data.series.len() == 1;
+    let places_vary = places_vary(data);
     let kinds: Vec<(bool, bool)> = data
         .series
         .iter()
-        .map(|s| {
-            let varies = (slices || alone) && varies_slices(data, s);
-            (fills_shapes(data, s), varies)
-        })
+        .map(|s| (fills_shapes(data, s), varies_by_point(data, s)))
         .collect();
+    let black = ResolvedColor::opaque(Rgb::new(0, 0, 0));
     for (place, (series, (filled, varies))) in data.series.iter_mut().zip(kinds).enumerate() {
         if !filled {
-            if !series.color_stated {
-                series.color = ResolvedColor::opaque(Rgb::new(0, 0, 0));
+            if varies {
+                let stated = std::mem::take(&mut series.data_points);
+                series.data_points = every_point(stated, series.values.len(), |_, point| {
+                    point.color.get_or_insert(black);
+                });
             }
+            if !series.color_stated {
+                series.color = black;
+            }
+            series.automatic = black;
             continue;
         }
+        series.look.line.get_or_insert(&*RULE);
+        let shared = series.look;
         if varies {
             let stated = std::mem::take(&mut series.data_points);
-            series.data_points = every_point(stated, series.values.len());
-        } else if !series.color_stated {
-            let place = series.index.map_or(place, |i| i as usize);
+            series.data_points = every_point(stated, series.values.len(), |place, point| {
+                let look = point.look.get_or_insert(shared);
+                complete(look, &mut point.color, place);
+            });
+            continue;
+        }
+        let place = series.index.map_or(place, |i| i as usize);
+        for point in &mut series.data_points {
+            if let Some(look) = &mut point.look {
+                let place = if places_vary {
+                    point.idx as usize
+                } else {
+                    place
+                };
+                complete(look, &mut point.color, place);
+            }
+        }
+        if !series.color_stated {
             let (fill, color) = automatic(place);
             series.look.fill = Some(fill);
             series.color = color;
             series.color_stated = true;
         }
-        series.look.line.get_or_insert(&*RULE);
+    }
+}
+
+/// States what `look`, the shape of a point drawn in `color`, leaves out: the fill of place `place`
+/// and a black line.
+fn complete(look: &mut ShapeLook<'_>, color: &mut Option<ResolvedColor>, place: usize) {
+    look.line.get_or_insert(&*RULE);
+    if look.fill.is_none() {
+        let (fill, tone) = automatic(place);
+        look.fill = Some(fill);
+        *color = Some(tone);
     }
 }

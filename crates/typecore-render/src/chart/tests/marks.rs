@@ -251,17 +251,18 @@ fn category_tick_marks_stand_on_the_ticks_and_between() {
     assert_eq!(at(&drawn, base, -minor, minor).len(), 5, "{drawn:?}");
 }
 
-/// Measured in PowerPoint 16.113 for Mac: a bar, area or pie legend's key was a square 0.51
-/// of the legend's text size across (6.8, 9.5 and 13.6 px under 10, 14 and 20 pt).
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/side-legend`): the key of a
+/// column, area or doughnut legend was a square 0.45 of the line of its names across, 5.49 pt under
+/// 10 pt Calibri and 17.58 under 32.
 #[test]
 fn a_square_legend_key_scales_with_the_legend_text() {
-    let twenty = sized(20);
+    let large = sized(32);
     let side = |stated: bool| {
         let mut c = chart_data(ChartType::Bar, vec![named("One", &[3.0], "FF0000")]);
         c.legend = Some(ChartLegend {
             position: LegendPosition::R,
             overlay: Some(false),
-            text_properties: stated.then_some(&twenty),
+            text_properties: stated.then_some(&large),
             ..ChartLegend::default()
         });
         fills(&Rig::default().draw(&c, W, H))
@@ -269,8 +270,8 @@ fn a_square_legend_key_scales_with_the_legend_text() {
             .map(|d| d.bounds.width)
             .expect("a key")
     };
-    assert!(near(side(false), 6.8, 0.01), "{}", side(false));
-    assert!(near(side(true), 13.6, 0.01), "{}", side(true));
+    assert!(near(side(false), 7.32, 0.01), "{}", side(false));
+    assert!(near(side(true), 23.44, 0.01), "{}", side(true));
 }
 
 /// Measured in PowerPoint 16.113 for Mac: a doughnut's ring filled the same centred square a

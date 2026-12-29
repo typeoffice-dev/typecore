@@ -2,211 +2,236 @@
 
 use std::collections::BTreeSet;
 
-use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{
-    BarDirection, ChartData, ChartGrouping, ChartLegend, ChartMarker, ChartSeries, ChartType,
-    LegendPosition,
+    BarDirection, ChartGrouping, ChartLegend, ChartMarker, ChartSeries, ChartType, LegendPosition,
 };
+use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
+use typecore_text::text_block::line_face_line;
 
-use super::colors::{legend_lists_points, pie_slice_color, point_color, series_label};
+use super::breaks::NameLine;
+use super::colors::{legend_lists_points, point_color, series_label};
+use super::line::TextLine;
 use super::pt_px;
+use super::stroke::SeriesLine;
+use super::values::point_name;
 use crate::chart::context::Chart;
 use crate::chart::frame::text_box;
-use crate::chart::layout::legend::{legend_metrics, manual_legend_places};
-use crate::chart::layout_metrics::LEGEND_TEXT_TOP;
-use crate::chart::marker::{LEGEND_LINE_MAX_PT, MarkerLook, series_marker};
-use crate::chart::paint::{plain_line, rect_path, segment, solid};
-use crate::chart::scale::{Rect, resolve_layout};
-use crate::chart::text::measured;
+use crate::chart::layout::legend::LegendLayout;
+use crate::chart::marker::{MarkerLook, point_marker, series_marker};
+use crate::chart::paint::{rect_path, segment};
+use crate::chart::scale::Rect;
+use crate::chart::text::{holds_east_asian, measured};
 use crate::chart::trendline::{MAX_TRENDLINES, legend_name, stroke as trendline_stroke};
 use crate::error::RenderError;
+use crate::spec::line::DashStyle;
 use crate::spec::{FillSpec, OutlineSpec};
 
 /// One legend entry: its label and its key.
 pub(crate) struct LegendEntry<'e> {
     /// The category or series name.
     pub label: String,
-    /// The colour of a key drawn as a line.
-    pub color: ResolvedColor,
     /// The key drawn before the label.
     pub key: LegendKey<'e>,
-    /// How long a line-shaped key is, in points: [`LINE_KEY_PT`], or
-    /// [`TREND_LEGEND_KEY_PT`] for every key of a legend that lists a trendline.
-    pub key_pt: f64,
 }
 
 /// The key a legend entry draws before its label.
 pub(crate) enum LegendKey<'e> {
-    /// A filled square.
-    Swatch(FillSpec),
-    /// A short stroke carrying the series marker, for a series the plot draws as a line.
-    /// The flag is whether the stroke is drawn, which it is not for a series whose `a:ln`
-    /// hides its line: PowerPoint 16.113 for Mac drew such a key as the marker alone.
-    Line(Option<ChartMarker<'e>>, bool, Box<MarkerLook>),
-    /// A filled bar as long as a line key, for a series that is not a line in a combo
-    /// chart that also draws lines.
-    Bar(FillSpec),
-    /// A line key in a trendline's own stroke, dash included.
-    Trend(Option<OutlineSpec>),
+    /// A square of what the shapes of the entry are filled with, in their border, or a bar as long
+    /// as the lines of a legend that draws any.
+    Fill(FillSpec, Option<OutlineSpec>),
+    /// The line a series or a trendline is drawn in, `None` for one that is hidden, and the marker
+    /// of a series on its middle.
+    Line(Option<OutlineSpec>, Option<KeyMarker<'e>>),
+}
+
+/// The marker the key of a series or of a point draws.
+pub(crate) struct KeyMarker<'e> {
+    stated: Option<ChartMarker<'e>>,
+    look: MarkerLook,
 }
 
 impl LegendKey<'_> {
-    /// Whether the key is as long as a line key.
-    pub(crate) fn is_long(&self) -> bool {
-        !matches!(self, Self::Swatch(_))
-    }
-}
-
-/// A long bar key's height, in multiples of the legend's text size: PowerPoint 16.113 for
-/// Mac drew it 19.2 x 5.5 pt under 10 pt text.
-const BAR_KEY: f64 = 0.55;
-
-/// How long a line series' legend key is: 19.2 pt.
-const LINE_KEY_PT: f64 = 19.2;
-
-/// How long every line-shaped key of a legend is when the legend lists a trendline: 25.2 pt,
-/// the trendline's key and the series' alike (`chart-look.pptx` slides 7 and 8).
-const TREND_LEGEND_KEY_PT: f64 = 25.2;
-
-/// The largest marker a legend key draws, in points: PowerPoint 16.113 for Mac drew the key
-/// of a 9 pt marker 6 pt across and the key of a 5 pt marker 5 pt across.
-const LINE_KEY_MARKER_PT: f64 = 6.0;
-
-/// A filled legend key's side, in multiples of the legend's text size, and the room after
-/// it before the text: 6.8, 9.5 and 13.6 px across under 10, 14 and 20 pt text, 3.0, 4.4
-/// and 6.3 px before it.
-const SWATCH_KEY: f64 = 0.51;
-const SWATCH_KEY_GAP: f64 = 0.235;
-
-/// The room after a line key before the text: 2.7 px under 10 and 20 pt text alike.
-const LINE_KEY_GAP: f64 = 2.7;
-
-/// The room a legend key takes before its label, px: the key and the gap after it.
-pub(crate) fn legend_key_room(entry: &LegendEntry<'_>, font_px: f64) -> f64 {
-    match entry.key {
-        LegendKey::Swatch(_) => (SWATCH_KEY + SWATCH_KEY_GAP) * font_px,
-        LegendKey::Line(..) | LegendKey::Bar(_) | LegendKey::Trend(_) => {
-            pt_px(entry.key_pt) + LINE_KEY_GAP
+    /// The line the key draws.
+    fn line(&self) -> Option<&OutlineSpec> {
+        match self {
+            Self::Fill(..) => None,
+            Self::Line(line, _) => line.as_ref(),
         }
     }
 }
 
-/// How much longer than [`LINE_KEY_PT`] the legend's line-shaped keys are, px, which is
-/// what each legend placement adds to its key room.
-pub(crate) fn line_key_extra(entries: &[LegendEntry<'_>]) -> f64 {
-    let longest = entries
-        .iter()
-        .filter(|e| e.key.is_long())
-        .map(|e| e.key_pt)
-        .fold(LINE_KEY_PT, f64::max);
-    pt_px(longest - LINE_KEY_PT)
+/// What a legend's names are drawn in and the column its keys stand in the middle of.
+#[derive(Clone, Debug)]
+pub(crate) struct LegendText {
+    pub look: TextLook,
+    /// The line a name stands on.
+    pub line: TextLine,
+    /// The width of the column of the keys, px.
+    pub key: f64,
+    /// Whether an entry draws a line, which every filled key is then as long as.
+    lines: bool,
 }
 
-/// Whether the plot draws `chart`'s series as lines, which is when its legend keys are
-/// lines rather than squares.
-fn draws_series_as_lines(chart: &ChartData<'_>) -> bool {
-    matches!(chart.chart_type, ChartType::Line | ChartType::Scatter)
+/// The column of the keys is 24 pt wide where an entry draws a line and 31.5 where one draws a line
+/// in a preset dash, whatever the size of the text, and a line runs over four fifths of it. Where none
+/// draws a line it is nine tenths of the names' line wide.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`: keys of 19.2 and 25.2 pt in
+/// line, scatter, radar, stock and combined charts and beside trendlines at 8 to 44 pt; a line in a
+/// dash of its own (`a:custDash`) took the narrower column.
+const LINE_COLUMN_PT: f64 = 24.0;
+const DASHED_COLUMN_PT: f64 = 31.5;
+const LINE_SHARE: f64 = 0.8;
+const COLUMN_SHARE: f64 = 0.9;
+
+/// The side of a filled key, or its height where it is as long as a line, as a share of the names'
+/// line: 4.4 to 24.2 pt under 8 to 44 pt Calibri (`side-legend`).
+const FILL_SHARE: f64 = 0.45;
+
+/// How far before the end of the column of the keys the names start, pt.
+const NAME_BACK_PT: f64 = 0.387;
+
+/// The widest a key draws a line, pt, for names of `size_pt`: 3 to 15 pt of 20 pt lines under names
+/// of 8 to 32 pt, 4 under 10 and 10.5 pt alike (`side-legend`).
+fn widest_line_pt(size_pt: f64) -> f64 {
+    (size_pt.floor() / 2.0 - 1.0).max(0.0)
 }
 
-/// The key before a legend label, centred on `mid_y` with its left edge at `x`, and the
-/// label's offset from the key's left edge.
+/// The largest marker a key draws, pt, for names of `size_pt`: 4 to 19 pt of 20 pt markers under
+/// names of 8 to 32 pt (`side-legend`).
+fn largest_marker_pt(size_pt: f64) -> f64 {
+    (size_pt * 0.6).floor()
+}
+
+/// What the names of `legend` are drawn in, its entries `entries`.
+pub(crate) fn legend_text(
+    chart: &Chart<'_, '_>,
+    legend: &ChartLegend<'_>,
+    entries: &[LegendEntry<'_>],
+) -> Result<LegendText, RenderError> {
+    let mut look = chart.body_look(legend.text_properties)?;
+    look.face = Some(chart.body_face(legend.text_properties));
+    let line = TextLine {
+        size: chart.body_size_px(legend.text_properties),
+        metrics: chart.body_metrics(legend.text_properties),
+    };
+    let drawn = || entries.iter().filter_map(|entry| entry.key.line());
+    let dashed = drawn().any(|line| line.dash != DashStyle::Solid);
+    let lines = drawn().next().is_some();
+    let key = if dashed {
+        pt_px(DASHED_COLUMN_PT)
+    } else if lines {
+        pt_px(LINE_COLUMN_PT)
+    } else {
+        COLUMN_SHARE * line.height()
+    };
+    Ok(LegendText {
+        look: measured(&look),
+        line,
+        key,
+        lines,
+    })
+}
+
+/// `key` about the middle of its column and of the first line of its name.
 fn legend_key(
     chart: &Chart<'_, '_>,
-    entry: &LegendEntry<'_>,
-    x: f64,
-    mid_y: f64,
-    font_px: f64,
-) -> Result<(Vec<Item>, f64), RenderError> {
+    text: &LegendText,
+    key: &LegendKey<'_>,
+) -> Result<Vec<Item>, RenderError> {
+    let size_pt = text.line.size / pt_px(1.0);
+    let length = LINE_SHARE * text.key;
     let mut out = Vec::new();
-    match &entry.key {
-        LegendKey::Bar(fill) => {
-            let height = BAR_KEY * font_px;
-            let rect = Rect {
-                x,
-                y: mid_y - height / 2.0,
-                w: pt_px(entry.key_pt),
-                h: height,
-            };
-            out.extend(chart.env.path_item(rect_path(rect)?, Some(fill), None)?);
-            Ok((out, legend_key_room(entry, font_px)))
+    match key {
+        LegendKey::Fill(fill, border) => {
+            let high = FILL_SHARE * text.line.height();
+            let wide = if text.lines { length } else { high };
+            let rect = Rect::new(-wide / 2.0, -high / 2.0, wide, high);
+            let square = rect_path(rect)?;
+            out.extend(chart.env.path_item(square, Some(fill), border.as_ref())?);
         }
-        LegendKey::Trend(stroke) => {
-            out.extend(chart.env.path_item(
-                segment(x, mid_y, x + pt_px(entry.key_pt), mid_y)?,
-                None,
-                stroke.as_ref(),
-            )?);
-            Ok((out, legend_key_room(entry, font_px)))
-        }
-        LegendKey::Swatch(fill) => {
-            let side = SWATCH_KEY * font_px;
-            let rect = Rect {
-                x,
-                y: mid_y - side / 2.0,
-                w: side,
-                h: side,
-            };
-            out.extend(chart.env.path_item(rect_path(rect)?, Some(fill), None)?);
-            Ok((out, side + SWATCH_KEY_GAP * font_px))
-        }
-        LegendKey::Line(marker, stroked, look) => {
-            let length = pt_px(entry.key_pt);
-            if *stroked {
-                let line = plain_line(entry.color, look.line_px.min(pt_px(LEGEND_LINE_MAX_PT)));
-                out.extend(chart.env.path_item(
-                    segment(x, mid_y, x + length, mid_y)?,
-                    None,
-                    Some(&line),
+        LegendKey::Line(line, marker) => {
+            if let Some(line) = line {
+                let mut line = line.clone();
+                line.width = line.width.min(pt_px(widest_line_pt(size_pt)));
+                let path = segment(-length / 2.0, 0.0, length / 2.0, 0.0)?;
+                out.extend(chart.env.path_item(path, None, Some(&line))?);
+            }
+            if let Some(marker) = marker {
+                out.extend(series_marker(
+                    chart,
+                    marker.stated.as_ref(),
+                    &marker.look,
+                    (0.0, 0.0),
+                    Some(largest_marker_pt(size_pt)),
                 )?);
             }
-            out.extend(series_marker(
-                chart,
-                marker.as_ref(),
-                look,
-                None,
-                (x + length / 2.0, mid_y),
-                Some(LINE_KEY_MARKER_PT),
-            )?);
-            Ok((out, length + LINE_KEY_GAP))
         }
     }
+    Ok(out)
 }
 
-/// The legend entries of a chart that lists its points, one for each category not deleted:
-/// a swatch of the point's colour, or a line key for a line chart (`chart-combo.pptx`
-/// slide 29).
+/// The key of `series`, the one at `index` in the chart's, drawn as a line with its marker.
+fn line_key<'e>(
+    chart: &Chart<'_, 'e>,
+    index: usize,
+    series: &ChartSeries<'e>,
+) -> Result<LegendKey<'e>, RenderError> {
+    let marker = KeyMarker {
+        stated: series.marker,
+        look: MarkerLook::of(chart, index, series),
+    };
+    let line = SeriesLine::of(chart, series)?.whole();
+    Ok(LegendKey::Line(line, Some(marker)))
+}
+
+/// The entries of a legend that lists points, those of the first series: one for each of its values
+/// but the ones `deleted`, blanks among them, named as [`ChartData::point_names`] names them and keyed
+/// with what the plot draws of the point, its shape or the line into it and its marker.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`: a legend of a chart of bars or of
+/// stacked columns, which may list its series last first, lists its points in their order.
+///
+/// [`ChartData::point_names`]: typecore_model::chart::ChartData::point_names
 fn point_entries<'e>(
     chart: &Chart<'_, 'e>,
-    pie: bool,
     deleted: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<LegendEntry<'e>>, RenderError> {
-    let first = chart.series.first();
-    chart
-        .categories
-        .iter()
-        .enumerate()
+    let Some(series) = chart.series.first() else {
+        return Ok(Vec::new());
+    };
+    let lines = chart
+        .draws_lines()
+        .then(|| SeriesLine::of(chart, series))
+        .transpose()?;
+    let look = MarkerLook::of(chart, 0, series);
+    let key = |i: usize| -> Result<LegendKey<'e>, RenderError> {
+        if let Some(lines) = &lines {
+            let marker = KeyMarker {
+                stated: point_marker(series, i),
+                look: look.at(chart, series, i),
+            };
+            return Ok(LegendKey::Line(
+                lines.segment_into(chart, series, i)?,
+                Some(marker),
+            ));
+        }
+        let index = i as u32;
+        let color = point_color(chart, series, index);
+        Ok(LegendKey::Fill(
+            chart.point_fill(series, index, color)?,
+            chart.point_border(series, index)?,
+        ))
+    };
+    let names = chart.point_names().into_iter().enumerate();
+    names
         .filter(|(i, _)| !deleted(*i))
-        .map(|(i, cat)| {
-            let color = match first {
-                Some(series) if !pie => point_color(chart, series, i as u32),
-                _ => pie_slice_color(i, chart),
-            };
-            let key = match first {
-                Some(series) if !pie && draws_series_as_lines(chart) => LegendKey::Line(
-                    series.marker,
-                    !chart.line_hidden(series),
-                    Box::new(MarkerLook::of(chart, 0, series)),
-                ),
-                Some(series) => LegendKey::Swatch(chart.point_fill(series, i as u32, color)?),
-                None => LegendKey::Swatch(solid(color)),
-            };
+        .map(|(i, name)| {
             Ok(LegendEntry {
-                label: cat.clone(),
-                color,
-                key,
-                key_pt: LINE_KEY_PT,
+                label: point_name(chart, name),
+                key: key(i)?,
             })
         })
         .collect()
@@ -223,49 +248,30 @@ pub(crate) fn legend_entries<'e>(
         .map(|entry| entry.idx as usize)
         .collect();
     let deleted = |idx: usize| left_out.contains(&idx);
-    let pie = matches!(
-        chart.chart_type,
-        ChartType::Pie | ChartType::Doughnut | ChartType::OfPie
-    );
     if legend_lists_points(chart) {
-        return point_entries(chart, pie, &deleted);
+        return point_entries(chart, &deleted);
     }
-    // A combo chart that draws any series as a line gives every key a line key's length:
-    // PowerPoint 16.113 for Mac drew a column and line combo's legend with 19.2 pt lines in
-    // the line series' own colour and 19.2 x 5.5 pt bars for the columns.
+    // PowerPoint 16.113 for Mac keyed the line series of a column and line combo with a line in the
+    // series' own colour and its columns with bars.
     let combo_line = |s: &ChartSeries<'_>| {
         matches!(
             s.sub_chart_type,
-            Some(ChartType::Line | ChartType::Scatter | ChartType::Radar)
+            Some(ChartType::Line | ChartType::Scatter | ChartType::Radar | ChartType::Stock)
         )
     };
-    let long_keys = chart.is_combo && chart.series.iter().any(combo_line);
     let mut entries: Vec<LegendEntry<'e>> = Vec::new();
     for (i, s) in chart.series.iter().enumerate() {
         if deleted(i) {
             continue;
         }
-        let line_key = || {
-            LegendKey::Line(
-                s.marker,
-                !chart.line_hidden(s),
-                Box::new(MarkerLook::of(chart, i, s)),
-            )
-        };
-        let (key, color) = if draws_series_as_lines(chart) {
-            (line_key(), s.color)
-        } else if long_keys && combo_line(s) {
-            (line_key(), chart.series_line_color(s)?)
-        } else if long_keys {
-            (LegendKey::Bar(chart.series_fill(s, s.color)?), s.color)
+        let key = if chart.draws_lines() || (chart.is_combo && combo_line(s)) {
+            line_key(chart, i, s)?
         } else {
-            (LegendKey::Swatch(chart.series_fill(s, s.color)?), s.color)
+            LegendKey::Fill(chart.series_fill(s, s.color)?, chart.series_border(s)?)
         };
         entries.push(LegendEntry {
-            label: series_label(s, i),
-            color,
+            label: series_label(chart, s, i),
             key,
-            key_pt: LINE_KEY_PT,
         });
     }
     if !chart.is_combo
@@ -282,19 +288,11 @@ pub(crate) fn legend_entries<'e>(
         for tl in s.trendlines.iter().take(MAX_TRENDLINES) {
             if !deleted(index) {
                 entries.push(LegendEntry {
-                    label: legend_name(tl, &series_label(s, i)),
-                    color: s.color,
-                    // The plot draws a trendline from the series' own colour.
-                    key: LegendKey::Trend(trendline_stroke(chart, tl, &s.color)?),
-                    key_pt: LINE_KEY_PT,
+                    label: legend_name(chart, tl, &series_label(chart, s, i)),
+                    key: LegendKey::Line(trendline_stroke(chart, tl)?, None),
                 });
             }
             index += 1;
-        }
-    }
-    if entries.iter().any(|e| matches!(e.key, LegendKey::Trend(_))) {
-        for entry in entries.iter_mut().filter(|e| e.key.is_long()) {
-            entry.key_pt = TREND_LEGEND_KEY_PT;
         }
     }
     Ok(entries)
@@ -331,53 +329,57 @@ fn legend_reversed(
     }
 }
 
-/// The legend drawn in `auto`, the box the layout placed it in, moved by the legend's
-/// manual layout. Each entry's text sits where the legend metrics measured it in
-/// PowerPoint, its key just before it.
+/// The legend `stated` states, as `layout` lays it out: its box, then the key and the name of every
+/// entry that finds room.
 pub(crate) fn legend(
     chart: &Chart<'_, '_>,
-    chart_w: f64,
-    chart_h: f64,
-    legend: &ChartLegend<'_>,
-    auto: Option<Rect>,
+    stated: &ChartLegend<'_>,
+    layout: &LegendLayout,
 ) -> Result<Vec<Item>, RenderError> {
     let entries = legend_entries(chart)?;
-    let (Some(auto), Some((metrics, _, _))) = (auto, legend_metrics(chart)?) else {
-        return Ok(Vec::new());
-    };
-    let placed = resolve_layout(legend.layout.as_ref(), chart_w, chart_h, auto);
-    let mut look = chart.body_look(legend.text_properties)?;
-    look.face = Some(chart.body_face(legend.text_properties));
-    let look = measured(&look);
-    // The text's top sits `LEGEND_TEXT_TOP` into its row, its baseline an ascent below
-    // that, and the key is centred on its x-height.
-    let baseline = LEGEND_TEXT_TOP + 0.95 * metrics.font_px;
-    let key_mid = baseline - 0.3 * metrics.font_px;
-    let manual = manual_legend_places(chart, placed)?;
-    let mut out = text_box(chart, &legend.look, placed)?;
-    for (i, e) in entries.iter().enumerate() {
-        let step = i as f64 * metrics.pitch;
-        let (text_x, row_y) = match manual.as_ref().and_then(|m| m.get(i)) {
-            Some(&place) => place,
-            None if metrics.row => (
-                placed.x + metrics.row_text_x.get(i).copied().unwrap_or(0.0),
-                placed.y,
-            ),
-            None => (placed.x + metrics.text_x, placed.y + step),
+    let text = &layout.text;
+    let mut out = text_box(chart, &stated.look, layout.placed)?;
+    for seat in &layout.seats {
+        let Some(entry) = entries.get(seat.entry) else {
+            continue;
         };
-        let (key, dx) = legend_key(chart, e, 0.0, 0.0, metrics.font_px)?;
+        let x = layout.placed.x + seat.x;
+        let middle = layout.placed.y + seat.middle;
+        let key = legend_key(chart, text, &entry.key)?;
         if !key.is_empty() {
             let mut group = Group::new(key);
-            group.transform = Affine::translate(text_x - dx, row_y + key_mid);
+            group.transform = Affine::translate(x + text.key / 2.0, middle);
             out.push(Item::Group(group));
         }
-        out.extend(chart.label(
-            &look,
-            &e.label,
-            (text_x, row_y + baseline),
-            Anchor::Start,
-            None,
-        )?);
+        let start = x + text.key - pt_px(NAME_BACK_PT);
+        for (line, baseline) in seat.lines.iter().zip(baselines(chart, text, &seat.lines)) {
+            let at = (start, middle + baseline);
+            out.extend(chart.label(&text.look, &line.text, at, Anchor::Start, None)?);
+        }
     }
     Ok(out)
 }
+
+/// The baselines of `lines`, the lines of one name, px under the middle of the first.
+///
+/// A name without East Asian words stands its lines one line of the legend's face apart, whatever
+/// the script of the others; each line of a name with some takes the line of the faces it is drawn
+/// in ([`TextLine::on_whole_points`]).
+fn baselines(chart: &Chart<'_, '_>, text: &LegendText, lines: &[NameLine]) -> Vec<f64> {
+    if !lines.iter().any(|line| holds_east_asian(&line.text)) {
+        let first = text.line.around(0.0);
+        let apart = text.line.height();
+        return (0..lines.len()).map(|n| first + n as f64 * apart).collect();
+    }
+    let props = text.look.props();
+    let face = |line: &NameLine| {
+        let pieces = [(line.text.as_str(), &props)];
+        line_face_line(pieces, None, true, chart.measurer())
+            .unwrap_or_else(|| text.line.metrics.face_line())
+    };
+    let faces: Vec<_> = lines.iter().map(face).collect();
+    text.line.on_whole_points(&faces)
+}
+
+#[cfg(test)]
+mod tests;

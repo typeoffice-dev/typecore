@@ -1,8 +1,9 @@
 //! Values as labels draw them, and series stacked and laid out in slots.
 
-use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries};
+use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries, PointName};
 use typecore_units::float::det_powi;
 
+use crate::chart::dates::serial_text;
 use crate::chart::numfmt::format_number;
 
 /// A value in the `General` format: the plain number in at most eleven characters, never
@@ -55,6 +56,18 @@ pub(crate) fn value_text(value: f64, format_code: Option<&str>) -> String {
         return text;
     }
     general_number(value)
+}
+
+/// `name`, which names a point of `chart`, as it is drawn: a number in the format of its cell, a date
+/// in one that writes dates.
+pub(crate) fn point_name(chart: &ChartData<'_>, name: PointName) -> String {
+    let (value, format) = match name {
+        PointName::Text(text) => return text,
+        PointName::Number { value, format } => (value, format),
+    };
+    let code = format.as_deref();
+    code.and_then(|code| serial_text(chart, code, value))
+        .unwrap_or_else(|| value_text(value, code))
 }
 
 /// The largest value across all series, and 0 at least.

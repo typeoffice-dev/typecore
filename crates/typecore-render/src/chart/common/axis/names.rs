@@ -6,8 +6,9 @@ use typecore_model::chart::{ChartAxis, LabelAlign, TickMark, tick_label_turn};
 use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
 
-use super::setting::{NameLine, is_upright};
-use crate::chart::common::breaks::lines_of;
+use super::setting::is_upright;
+use crate::chart::common::breaks::{NameLine, lines_of};
+use crate::chart::common::line::TextLine;
 use crate::chart::common::{pt_px, tick_extent};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
@@ -39,19 +40,6 @@ pub(crate) fn side_label_offset(size: f64, metrics: FaceExtents) -> f64 {
 
 const SIDE_LABEL_ASCENT_SHARE: f64 = 5.0 / 6.0;
 const SIDE_LABEL_DESCENT_SHARE: f64 = 0.5;
-
-/// How much taller than the face's single line the box a flat chart draws a line of tick labels in
-/// is, above and below the line alike: this much of the size for every em of the line, less
-/// [`LINE_BOX_LESS`] of the size.
-///
-/// PowerPoint 16.114 for Mac stood value labels of 8 to 32 pt 2.6 to 7.9 pt under their ticks in
-/// Calibri, 2.9 to 7.5 in Arial from 10 to 24 pt, 6.4 at 18 pt in Malgun Gothic and 5.4 in Times New
-/// Roman, and names along the top 10.2, 19.3 and 25.4 pt over the axis line at 10, 18 and 24 pt in
-/// Calibri and 16.6 at 18 pt in Arial (`testing/powerpoint-probes/axis-readings`, `seats`): the
-/// ascent, a whole number of points, below the top of a box this much taller than the line, the box
-/// centred on the tick or standing on its place over the axis.
-const LINE_BOX_SHARE: f64 = 0.1823;
-const LINE_BOX_LESS: f64 = 0.148;
 
 /// How much of the ascent of its names a major tick mark runs on each side it is drawn on, and how
 /// much a minor one: 3.17 and 2.38 pt under 10 pt Calibri names, 5.71 and 4.29 under 18 pt ones,
@@ -118,9 +106,17 @@ impl AxisText {
         self.size * self.metrics.ascent * BELOW_AXIS_ASCENT_SHARE
     }
 
+    /// The line these labels stand on.
+    fn text_line(&self) -> TextLine {
+        TextLine {
+            size: self.size,
+            metrics: self.metrics,
+        }
+    }
+
     /// The ascent of a line of these labels, px: the face's at the size, a whole number of points.
     fn ascent(&self) -> f64 {
-        pt_px((self.size * self.metrics.ascent / pt_px(1.0)).round())
+        self.text_line().ascent()
     }
 
     /// The baseline of a label over an axis whose line runs at `axis_y`: the box of its line stands
@@ -137,14 +133,14 @@ impl AxisText {
     }
 
     /// The height of the box a line of these labels is drawn in on a flat chart, px
-    /// ([`LINE_BOX_SHARE`]).
+    /// ([`TextLine::over`]).
     fn line_box(&self) -> f64 {
         self.line() + self.over_line()
     }
 
     /// How much taller than its lines the box of a level label is, px.
     pub(super) fn over_line(&self) -> f64 {
-        2.0 * (LINE_BOX_SHARE * self.line() - LINE_BOX_LESS * self.size).max(0.0)
+        self.text_line().over()
     }
 
     /// Where a level label in a category's slot `slot` px wide around `cx` is anchored:
@@ -175,12 +171,12 @@ impl AxisText {
 
     /// The baseline of a label beside the tick at `tick_y`, the middle of its line's box on it.
     pub(crate) fn beside(&self, tick_y: f64) -> f64 {
-        tick_y + self.ascent() - self.line_box() / 2.0
+        self.text_line().around(tick_y)
     }
 
     /// The height of a line of names, px: the face's single-line extent at the size.
     pub(crate) fn line(&self) -> f64 {
-        self.size * (self.metrics.ascent + self.metrics.descent)
+        self.text_line().height()
     }
 
     /// How far a major tick mark of the axis runs on each side it is drawn on, px

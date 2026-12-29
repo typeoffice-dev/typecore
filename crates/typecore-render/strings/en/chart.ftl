@@ -14,3 +14,14 @@ chart-unit-percentage = Percent
 # The text of a chart title that states none (c:title without c:tx) and does not show its one series' name.
 # TypeSlides's own wording; PowerPoint 16.114 shows the same words in the interface language.
 chart-title = Chart Title
+# The name of a series that states none (c:ser without c:tx) in a legend or a data table.
+# TypeSlides's own wording; PowerPoint 16.114 shows the same words in the interface language.
+chart-series = Series{ $number }
+# The name of a trendline that states none (c:trendline without c:name) in a legend.
+# The key is `chart-trendline-` and the ST_TrendlineType token.
+chart-trendline-linear = Linear ({ $series })
+chart-trendline-exp = Expon. ({ $series })
+chart-trendline-log = Log. ({ $series })
+chart-trendline-poly = Poly. ({ $series })
+chart-trendline-power = Power ({ $series })
+chart-trendline-movingAvg = { $period } per. Mov. Avg. ({ $series })

@@ -78,7 +78,7 @@ fn plot_items(
     if chart.is_combo {
         return combo_chart(chart, plot, frame, layout.second_axis);
     }
-    let taken = [layout.title, layout.legend];
+    let taken = [layout.title, layout.legend.as_ref().map(|laid| laid.area)];
     if chart.three_d {
         match chart.chart_type {
             ChartType::Bar => return solid::bar_chart(chart, plot, frame),
@@ -238,10 +238,10 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         out.extend(plot_items(&plot_chart, plot_rect, frame, &layout)?);
     }
 
-    if let Some(stated) = &chart.legend
+    if let (Some(stated), Some(laid)) = (&chart.legend, &layout.legend)
         && !chart.series.is_empty()
     {
-        out.extend(legend(chart, w, h, stated, layout.legend)?);
+        out.extend(legend(chart, stated, laid)?);
     }
 
     if plot.w > 0.0 && plot.h > 0.0 {

@@ -158,7 +158,7 @@ pub(crate) fn table_metrics(
     let keys = table.show_legend_keys.unwrap_or(false);
     let mut widest = 0.0_f64;
     for (i, s) in chart.series.iter().enumerate().take(MAX_TABLE_SERIES) {
-        widest = widest.max(chart.body_width(props, &clipped_label(&series_label(s, i)))?);
+        widest = widest.max(chart.body_width(props, &clipped_label(&series_label(chart, s, i)))?);
     }
     let mut pad = if keys {
         KEY_SHARE * size + KEY_CONSTANT
@@ -353,7 +353,7 @@ pub(crate) fn data_table(
         }
         out.extend(chart.label(
             &look,
-            &clipped_label(&series_label(series, row)),
+            &clipped_label(&series_label(chart, series, row)),
             (name_x, baseline(m.header_rows + row)),
             Anchor::Start,
             None,

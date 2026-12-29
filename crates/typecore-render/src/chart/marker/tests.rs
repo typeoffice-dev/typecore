@@ -3,13 +3,14 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Item;
 use typecore_model::chart::{
-    ChartData, ChartErrorBars, ChartMarker, ChartSeries, ErrorBarType, ErrorValueType, MarkerSymbol,
+    ChartData, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ErrorBarType,
+    ErrorValueType, MarkerSymbol, ShapeLook,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
 use super::{
-    ErrorAmount, MarkerLook, auto_marker_pt, error_amount, error_bar, series_marker,
+    ErrorAmount, MarkerLook, auto_marker_pt, error_amount, error_bar, point_marker, series_marker,
     standard_deviation, standard_error,
 };
 use crate::chart::common::colors::automatic_color;
@@ -48,8 +49,90 @@ fn drawn(
 ) -> Vec<Item> {
     rig.with(c, |chart| {
         let look = MarkerLook::of(chart, index, &chart.series[index]);
-        series_marker(chart, stated, &look, None, (100.0, 100.0), None).expect("a marker")
+        series_marker(chart, stated, &look, (100.0, 100.0), None).expect("a marker")
     })
+}
+
+/// Where the points of the only series vary, each takes the marker of the series in its place of as many
+/// series as there are points, in one size; else every point takes that of its series.
+#[test]
+fn a_varied_point_takes_the_marker_of_the_series_in_its_place() {
+    let mut one = chart(1, 6_350);
+    one.series[0].values = vec![1.0; 11];
+    one.series[0].color_stated = false;
+    let looks = |c: &ChartData<'_>| -> Vec<MarkerLook> {
+        Rig::default().with(c, |chart| {
+            let series = &chart.series[0];
+            let look = MarkerLook::of(chart, 0, series);
+            (0..11).map(|i| look.at(chart, series, i)).collect()
+        })
+    };
+    let many = chart(11, 6_350);
+    let of_series: Vec<MarkerLook> = Rig::default().with(&many, |chart| {
+        let look = |i: usize| MarkerLook::of(chart, i, &chart.series[i]);
+        (0..11).map(look).collect()
+    });
+    let marks = |looks: &[MarkerLook]| -> Vec<_> {
+        looks.iter().map(|look| (look.symbol, look.color)).collect()
+    };
+    assert_eq!(marks(&looks(&one)), marks(&of_series));
+    assert!(
+        looks(&one)
+            .iter()
+            .all(|look| look.size_pt == of_series[0].size_pt)
+    );
+    one.vary_colors = Some(false);
+    let whole = Rig::default().with(&one, |chart| MarkerLook::of(chart, 0, &chart.series[0]));
+    assert_eq!(looks(&one), vec![whole; 11]);
+}
+
+/// A point's marker takes the symbol, the size and the `c:spPr` it does not have from its series'
+/// marker, and nothing of that `c:spPr` where it has one.
+#[test]
+fn a_points_marker_is_completed_from_that_of_its_series() {
+    let fill = xml::<a::SolidColorFillProperties>(
+        r#"<a:solidFill><a:srgbClr val="70AD47"/></a:solidFill>"#,
+    );
+    let outline =
+        line(r#"<a:ln w="19050"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
+    let filled = ShapeLook {
+        fill: Some(Fill::Solid(&fill)),
+        ..ShapeLook::default()
+    };
+    let outlined = ShapeLook {
+        line: Some(&outline),
+        ..ShapeLook::default()
+    };
+    let mut series = ChartSeries {
+        marker: Some(ChartMarker {
+            look: Some(filled),
+            ..marker(MarkerSymbol::Circle, Some(9))
+        }),
+        ..ChartSeries::default()
+    };
+    let own = |size, look| ChartMarker {
+        size,
+        look,
+        ..ChartMarker::default()
+    };
+    series.data_points = [own(Some(14), None), own(None, Some(outlined))]
+        .into_iter()
+        .zip(1..)
+        .map(|(marker, idx)| ChartDataPoint {
+            idx,
+            marker: Some(marker),
+            ..ChartDataPoint::default()
+        })
+        .collect();
+    let circle = |size, look| ChartMarker {
+        look: Some(look),
+        ..marker(MarkerSymbol::Circle, Some(size))
+    };
+    let drawn = [0, 1, 2].map(|i| point_marker(&series, i).expect("a marker"));
+    assert_eq!(
+        drawn,
+        [circle(9, filled), circle(14, filled), circle(9, outlined)]
+    );
 }
 
 #[test]
@@ -164,7 +247,10 @@ fn the_style_row_fills_outlines_or_hides_automatic_markers() {
         r#"<a:solidFill><a:srgbClr val="123456"/></a:solidFill>"#,
     );
     let mut filled = marker(MarkerSymbol::Circle, None);
-    filled.look.fill = Some(Fill::Solid(&blue));
+    filled.look = Some(ShapeLook {
+        fill: Some(Fill::Solid(&blue)),
+        ..ShapeLook::default()
+    });
     assert!(
         fills(&drawn(&Rig::default(), &styled(Some(17)), 1, Some(&filled)))
             .iter()
@@ -270,7 +356,7 @@ fn a_legend_key_caps_the_marker() {
     let c = chart(2, 12_700);
     let items = Rig::default().with(&c, |chart| {
         let look = MarkerLook::of(chart, 1, &ChartSeries::default());
-        series_marker(chart, None, &look, None, (0.0, 0.0), Some(6.0)).expect("a marker")
+        series_marker(chart, None, &look, (0.0, 0.0), Some(6.0)).expect("a marker")
     });
     assert!(near(fills(&items)[0].bounds.width, 8.0, 0.01));
 }
@@ -284,11 +370,14 @@ fn a_picture_marker_draws_its_picture_size_pixels_across() {
     );
     let rig = Rig::with_picture(png(32, 32, 8, 2, None));
     let mut picture = marker(MarkerSymbol::Picture, Some(20));
-    picture.look.fill = Some(Fill::Picture(&fill));
+    picture.look = Some(ShapeLook {
+        fill: Some(Fill::Picture(&fill)),
+        ..ShapeLook::default()
+    });
     let at = |m: &ChartMarker<'_>| {
         let items = rig.with(&ChartData::default(), |chart| {
             let look = MarkerLook::of(chart, 0, &ChartSeries::default());
-            series_marker(chart, Some(m), &look, None, (100.0, 50.0), None).expect("a marker")
+            series_marker(chart, Some(m), &look, (100.0, 50.0), None).expect("a marker")
         });
         paths(&items)
             .into_iter()

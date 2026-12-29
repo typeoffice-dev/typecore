@@ -8,9 +8,10 @@
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
-use self::breaking::{LINE_BREAK, words};
+use self::breaking::words;
 pub(crate) use self::room::{END_MARGIN, NameRoom};
 use super::names::AxisText;
+use crate::chart::common::breaks::{LINE_BREAK, NameLine};
 use crate::chart::context::Chart;
 use crate::chart::dates::DateStep;
 
@@ -40,34 +41,6 @@ const LEAST_LEVEL: f64 = 0.5;
 /// The most characters of a name that are set. No page shows more of one, and a document's name
 /// can be of any length.
 const MAX_NAME_CHARS: usize = 1024;
-
-/// A line of a name as it is set.
-///
-/// The ellipsis after a name that is cut counts in the room the name is cut to and nowhere else:
-/// the name stands, and takes its room, as if it ended where it is cut (`kept`, `low`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NameLine {
-    pub text: String,
-    /// How many bytes of `text` are the name's own.
-    own: usize,
-}
-
-impl NameLine {
-    /// The line without the ellipsis.
-    pub(super) fn own(&self) -> &str {
-        &self.text[..self.own]
-    }
-}
-
-impl From<String> for NameLine {
-    /// A line that is not cut.
-    fn from(text: String) -> Self {
-        Self {
-            own: text.len(),
-            text,
-        }
-    }
-}
 
 /// An axis's names as they are set.
 #[derive(Debug, Clone, PartialEq)]

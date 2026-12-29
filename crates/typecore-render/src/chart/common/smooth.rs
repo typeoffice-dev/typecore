@@ -1,4 +1,6 @@
-//! The smoothed curve PowerPoint draws through a line's points.
+//! The line PowerPoint draws through a series' points, straight or smoothed.
+
+use std::ops::Range;
 
 use typecore_draw::{Path, PathBuilder};
 use typecore_model::chart::ChartSeries;
@@ -6,59 +8,31 @@ use typecore_model::chart::ChartSeries;
 use crate::chart::paint::pt;
 use crate::error::RenderError;
 
-/// The smoothed curve through `points`, one cubic Bezier per segment as
-/// [`smooth_segment_handles`] lays it. Two points or fewer are joined straight; `None` for
-/// fewer than two.
-pub(crate) fn smooth_path(points: &[(f64, f64)]) -> Result<Option<Path>, RenderError> {
-    let Some(first) = points.first() else {
+/// The part `segments` of the line through `points`, whose segment `n` runs from point `n` to the
+/// next: straight, or a `smooth` one of one cubic Bezier a segment, as [`smooth_segment_handles`] lays
+/// the curve through all of `points`. A curve through two points is straight. `None` for a part of no
+/// segments.
+pub(crate) fn line_path(
+    points: &[(f64, f64)],
+    segments: Range<usize>,
+    smooth: bool,
+) -> Result<Option<Path>, RenderError> {
+    let ends = points.get(segments.start..=segments.end);
+    let Some([first, ends @ ..]) = ends.filter(|ends| ends.len() > 1) else {
         return Ok(None);
     };
-    if points.len() < 2 {
-        return Ok(None);
-    }
+    let curved = smooth && points.len() > 2;
     let mut b = PathBuilder::new();
     b.move_to(first.0, first.1);
-    if points.len() < 3 {
-        for p in &points[1..] {
-            b.line_to(p.0, p.1);
-        }
-    } else {
-        for i in 0..(points.len() - 1) {
-            let (c1, c2) = smooth_segment_handles(points, i);
-            let p2 = points[i + 1];
-            b.cubic_to(pt(c1.0, c1.1), pt(c2.0, c2.1), pt(p2.0, p2.1));
+    for (n, end) in segments.zip(ends) {
+        if curved {
+            let (c1, c2) = smooth_segment_handles(points, n);
+            b.cubic_to(pt(c1.0, c1.1), pt(c2.0, c2.1), pt(end.0, end.1));
+        } else {
+            b.line_to(end.0, end.1);
         }
     }
     Ok(Some(b.finish()?))
-}
-
-/// The segments of [`smooth_path`], each its own path starting at the point before it: what
-/// a line whose segments take different colours draws, with the same curve the whole path
-/// takes.
-pub(crate) fn smooth_path_segments(points: &[(f64, f64)]) -> Result<Vec<Path>, RenderError> {
-    let mut out = Vec::new();
-    if points.len() < 3 {
-        for w in points.windows(2) {
-            out.push(
-                PathBuilder::new()
-                    .move_to(w[0].0, w[0].1)
-                    .line_to(w[1].0, w[1].1)
-                    .finish()?,
-            );
-        }
-        return Ok(out);
-    }
-    for i in 0..points.len() - 1 {
-        let (c1, c2) = smooth_segment_handles(points, i);
-        let (p1, p2) = (points[i], points[i + 1]);
-        out.push(
-            PathBuilder::new()
-                .move_to(p1.0, p1.1)
-                .cubic_to(pt(c1.0, c1.1), pt(c2.0, c2.1), pt(p2.0, p2.1))
-                .finish()?,
-        );
-    }
-    Ok(out)
 }
 
 /// The two control points of the smooth segment from `points[i]` to `points[i + 1]`;
@@ -94,7 +68,7 @@ fn smooth_segment_handles(points: &[(f64, f64)], i: usize) -> ((f64, f64), (f64,
     ((p1.0 + h1x, p1.1 + h1y), (p2.0 - h2x, p2.1 - h2y))
 }
 
-/// The box `(x, y, w, h)` of the line through `points`, smoothed as [`smooth_path`] draws
+/// The box `(x, y, w, h)` of the line through `points`, smoothed as [`line_path`] draws
 /// it when `smooth`, else straight; `None` for no points. A smoothed curve reaches past its
 /// points where a segment overshoots, and the box takes those reaches.
 pub(crate) fn line_box(points: &[(f64, f64)], smooth: bool) -> Option<(f64, f64, f64, f64)> {

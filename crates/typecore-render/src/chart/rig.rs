@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use typecore_draw::{DisplayList, Item};
 use typecore_font::{
@@ -103,8 +103,27 @@ pub(crate) fn series<'a>(values: &[f64], hex: &str) -> ChartSeries<'a> {
     }
 }
 
+/// The `c:cat` whose cache holds `names`.
+pub(crate) fn category_source(names: &[&str]) -> c::AxDataSource {
+    let point = |(i, name): (usize, &&str)| format!(r#"<c:pt idx="{i}"><c:v>{name}</c:v></c:pt>"#);
+    let points: String = names.iter().enumerate().map(point).collect();
+    let count = names.len();
+    xml(&format!(
+        r#"<c:cat><c:strRef><c:f>A</c:f><c:strCache><c:ptCount val="{count}"/>{points}</c:strCache></c:strRef></c:cat>"#
+    ))
+}
+
+/// What the series of [`chart_data`] name their categories by.
+static CATEGORIES: LazyLock<c::AxDataSource> = LazyLock::new(|| category_source(&["A", "B", "C"]));
+
 /// A chart of `chart_type` over the categories A, B and C.
-pub(crate) fn chart_data<'a>(chart_type: ChartType, series: Vec<ChartSeries<'a>>) -> ChartData<'a> {
+pub(crate) fn chart_data<'a>(
+    chart_type: ChartType,
+    mut series: Vec<ChartSeries<'a>>,
+) -> ChartData<'a> {
+    for one in &mut series {
+        one.across = Some(&*CATEGORIES);
+    }
     ChartData {
         chart_type,
         series,

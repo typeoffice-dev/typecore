@@ -33,5 +33,5 @@ pub(crate) use read::{cell_format, held, scheme_rgb, stated_runs};
 pub use series::{
     ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ChartTrendline,
     ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType, MAX_CATEGORY_LEVELS,
-    MAX_FORECAST_CATEGORIES, MarkerSymbol, TrendlineType,
+    MAX_FORECAST_CATEGORIES, MarkerSymbol, PointName, TrendlineType,
 };

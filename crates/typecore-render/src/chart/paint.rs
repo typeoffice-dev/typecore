@@ -24,8 +24,8 @@ use crate::spec::{
 };
 
 /// A line a chart element states, kept in its place where it states `a:noFill` or no
-/// fill at all: its fill is then `None` and it draws nothing, which differs from a line
-/// it does not state (SlideGlance 1's resolved outline).
+/// fill at all, its fill then `None`: the first draws nothing, the second takes the element's
+/// automatic colour ([`line_or`]).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Outline {
     /// The width in px: as stated, else the schema's 1 pt.
@@ -304,9 +304,14 @@ impl Env<'_> {
     }
 }
 
-/// The line `outline` states, drawn in `default` `default_px` wide where it states none,
-/// or states no width; a line whose fill draws nothing draws nothing, and one painted
-/// with a gradient is drawn as the default (SlideGlance 1's `outline_attrs`).
+/// The line `outline` states: in `default` where it states no fill, `default_px` wide where it
+/// states no width, and both where there is none. A line of no fill draws nothing, and one painted
+/// with a gradient is drawn as the default.
+///
+/// PowerPoint 16.114 for Mac drew axis lines, gridlines, high-low lines, up-down bars, error bars,
+/// trendlines and the outlines of markers that stated a width, a colour or a dash and nothing else
+/// so, what they left out as a line that states nothing has it
+/// (`testing/powerpoint-probes/side-legend`).
 pub(crate) fn line_or(
     outline: Option<&Outline>,
     default: ResolvedColor,
@@ -315,13 +320,14 @@ pub(crate) fn line_or(
     let Some(outline) = outline else {
         return Some(plain_line(default, default_px));
     };
-    let width = if outline.width > 0.0 {
+    let width = if outline.width_stated && outline.width > 0.0 {
         outline.width
     } else {
         default_px
     };
     match &outline.fill {
-        None => None,
+        None if outline.no_fill => None,
+        None => Some(outline.spec_with(LineFill::Solid(default), width)),
         Some(LineFill::Gradient(_)) => Some(plain_line(default, default_px)),
         Some(fill) => Some(outline.spec_with(fill.clone(), width)),
     }

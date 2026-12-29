@@ -15,7 +15,7 @@ use typecore_model::chart::{
 use super::named;
 use crate::chart::common::blanks::settle;
 use crate::chart::rig::{
-    Rig, body, chart_data, colour, fills, hex, near, paths, runs, segments, stroked,
+    Rig, body, chart_data, colour, fills, hex, line, near, runs, segments, stroked,
 };
 
 const W: f64 = 960.0;
@@ -244,17 +244,18 @@ fn a_moved_label_takes_a_leader_line_when_asked() {
 /// leaves out; a forecast runs the line past the data.
 #[test]
 fn a_trendline_draws_its_equation_and_runs_past_the_data() {
+    let green = line(r#"<a:ln><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln>"#);
     let mut s = named("One", &[1.0, 2.0, 3.0, 4.0], "000000");
     s.trendlines = vec![ChartTrendline {
         trendline_type: TrendlineType::Linear,
+        line: Some(&green),
         ..ChartTrendline::default()
     }];
     let mut c = chart_data(ChartType::Line, vec![s]);
     c.categories = vec!["A".into(), "B".into(), "C".into(), "D".into()];
     let reach = |c: &ChartData<'_>| {
-        paths(&Rig::default().draw(c, W, H))
+        stroked(&Rig::default().draw(c, W, H), "00FF00")
             .iter()
-            .filter(|d| !d.dash.is_empty())
             .map(|d| d.bounds.x + d.bounds.width)
             .fold(f64::MIN, f64::max)
     };

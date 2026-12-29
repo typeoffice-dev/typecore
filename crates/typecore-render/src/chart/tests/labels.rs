@@ -359,12 +359,13 @@ fn scatter_bubble_and_combo_charts_draw_their_labels() {
     }
 }
 
-/// `chart-text.pptx` slide 15: a legend row is its text's line and 7.9 px tall, so the
-/// entries of a 12 pt legend stand 27.4 px apart where a 10 pt legend's stand 24.1.
+/// A legend row is 0.99 of its text's line and 6 pt tall: PowerPoint 16.114 for Mac stood the keys of
+/// a legend in Calibri 24.11 px apart at 10 pt, 46.67 at 24 and 78.89 at 44
+/// (`testing/powerpoint-probes/side-legend`).
 #[test]
 fn a_legend_row_is_as_tall_as_its_text() {
-    let twelve = sized(12);
-    let pitch = |size: Option<&a::TextBody>| {
+    let pitch = |size: u32| {
+        let text = sized(size);
         let mut c = chart_data(
             ChartType::Bar,
             vec![
@@ -374,17 +375,19 @@ fn a_legend_row_is_as_tall_as_its_text() {
         );
         c.legend = Some(ChartLegend {
             position: LegendPosition::R,
-            text_properties: size,
+            text_properties: Some(&text),
             ..ChartLegend::default()
         });
-        text_y(&c, "Second") - text_y(&c, "First")
+        let keys = fills(&Rig::default().draw(&c, W, H));
+        let middle = |hex_: &str| {
+            let key = keys.iter().rfind(|d| hex(d) == hex_).expect("a key").bounds;
+            key.y + key.height / 2.0
+        };
+        middle("ED7D31") - middle("2E75B6")
     };
-    assert!(near(pitch(None), 24.13, 0.1), "{}", pitch(None));
-    assert!(
-        near(pitch(Some(&twelve)), 27.39, 0.1),
-        "{}",
-        pitch(Some(&twelve))
-    );
+    for (size, apart) in [(10, 24.11), (24, 46.67), (44, 78.89)] {
+        assert!(near(pitch(size), apart, 0.02), "{size} pt: {}", pitch(size));
+    }
 }
 
 /// A label's legend key, as PowerPoint 16.113.4 for Mac drew a column chart's 14 pt labels

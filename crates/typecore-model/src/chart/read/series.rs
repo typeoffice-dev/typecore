@@ -10,42 +10,38 @@ use super::cache::{
     axis_num_data, format_code, not_available, num_data, numbers, point_formats, series_name,
     texts_by_point,
 };
-use super::group::Series;
+use super::group::{Group, Series};
 use super::parts::{data_labels, data_points, error_bars, marker, shape, trendline};
-use super::tokens::{flag, picture_options, unsigned};
+use super::tokens::{flag, picture_options, radar_style, unsigned};
 
 /// The most `c:errBars` a series holds, one for each direction (`dml-chart.xsd`): all of them are
 /// drawn at each of its points.
 const MOST_ERROR_BARS: usize = 2;
 
-/// `raw` of a `kind` sub-chart read, `automatic` the colour its place takes where its
+/// `raw` of the sub-chart `group` read, `automatic` the colour its place takes where its
 /// `c:spPr` states no solid fill.
 pub(super) fn series<'a>(
     raw: &Series<'a>,
-    kind: ChartType,
+    group: &Group<'a>,
     automatic: ResolvedColor,
     palette: &Palette,
 ) -> Result<ChartSeries<'a>, ColorError> {
+    let kind = group.kind;
+    let radar = radar_style(group.radar_style.and_then(|r| r.val.as_ref()));
+    let fills = !kind.draws_lines(group.three_d, radar);
     let xy = matches!(kind, ChartType::Scatter | ChartType::Bubble);
     let value_source = if xy { raw.y_val } else { raw.val };
     let values = num_data(value_source);
     let look = ShapeLook::of(raw.sp_pr);
     // Any stated fill is the series' own, not only a solid one.
-    let color_stated = look.states_fill();
-    let mut color = match look.fill {
-        Some(Fill::Solid(f)) if f.choice.is_some() => palette.solid(f, None)?,
+    let color_stated = fills && look.states_fill();
+    let color = match look.fill {
+        Some(Fill::Solid(f)) if fills && f.choice.is_some() => palette.solid(f, None)?,
+        // A series filling with `a:noFill` paints its bars, slices, areas and bubbles with
+        // nothing and only its border shows (`chart-look.pptx` slides 24 and 25).
+        Some(Fill::None) if fills => ResolvedColor::new(automatic.rgb, 0.0),
         _ => automatic,
     };
-    // A series filling with `a:noFill` paints its bars, slices, areas and bubbles with
-    // nothing and only its border shows (`chart-look.pptx` slides 24 and 25); a line or
-    // scatter series keeps its colour for the line.
-    let fills_shapes = !matches!(
-        kind,
-        ChartType::Line | ChartType::Scatter | ChartType::Radar | ChartType::Stock
-    );
-    if fills_shapes && matches!(look.fill, Some(Fill::None)) {
-        color = ResolvedColor::new(color.rgb, 0.0);
-    }
     let points = numbers(values);
     let label_range = raw
         .label_range
@@ -64,16 +60,18 @@ pub(super) fn series<'a>(
         values: points,
         not_available: lacking,
         x_values: across.map(numbers),
+        across: if xy { raw.x_val } else { raw.cat },
         bubble_sizes: matches!(kind, ChartType::Bubble).then(|| numbers(num_data(raw.bubble_size))),
         color,
         color_stated,
+        automatic,
         index: unsigned(raw.idx),
         data_labels: raw.d_lbls.map(data_labels),
         trendlines: raw.trendline.iter().map(trendline).collect(),
         sub_chart_type: None,
         axis_group: None,
         smooth: flag(raw.smooth),
-        data_points: data_points(raw.d_pt, palette)?,
+        data_points: data_points(raw.d_pt, fills, palette)?,
         explosion: unsigned(raw.explosion).map(f64::from),
         marker: raw.marker.map(marker),
         error_bars: raw
