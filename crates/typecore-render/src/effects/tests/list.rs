@@ -135,6 +135,110 @@ fn a_blur_that_does_not_grow_is_cut_to_the_box() {
     );
 }
 
+/// How a copy of a 160 by 80 pt rectangle is scaled and skewed, about which point, and where PowerPoint
+/// 16.114 drew the corners of its shadow, from the top left one clockwise, in points from the corner of the
+/// rectangle (`testing/powerpoint-probes/effects-and-words` of the builder, `leaning-shadows`).
+type Leaning = ((f64, f64), (f64, f64), &'static str, [(f64, f64); 4]);
+
+const LEANING: [Leaning; 6] = [
+    (
+        (1.0, 0.5),
+        (30.0, 0.0),
+        "bl",
+        [(-46.19, 40.0), (113.81, 40.0), (160.0, 80.0), (0.0, 80.0)],
+    ),
+    (
+        (1.5, 0.5),
+        (30.0, 0.0),
+        "bl",
+        [(-46.19, 40.0), (193.81, 40.0), (240.0, 80.0), (0.0, 80.0)],
+    ),
+    (
+        (0.5, 1.0),
+        (30.0, 0.0),
+        "bl",
+        [(-46.19, 0.0), (33.81, 0.0), (80.0, 80.0), (0.0, 80.0)],
+    ),
+    (
+        (0.5, 1.5),
+        (0.0, 10.0),
+        "br",
+        [(80.0, -68.21), (160.0, -40.0), (160.0, 80.0), (80.0, 51.79)],
+    ),
+    (
+        (0.5, 1.5),
+        (-20.0, 10.0),
+        "br",
+        [
+            (109.12, -68.21),
+            (189.12, -40.0),
+            (160.0, 80.0),
+            (80.0, 51.79),
+        ],
+    ),
+    (
+        (2.0, -0.3),
+        (13.34, 0.0),
+        "bl",
+        [(-18.97, 104.0), (301.03, 104.0), (320.0, 80.0), (0.0, 80.0)],
+    ),
+];
+
+/// The reflection PowerPoint 16.114 drew of the same rectangle (`leaning-reflections`), to the pixels of
+/// 0.24 pt it holds it in.
+const LEANING_OVER: Leaning = (
+    (0.5, -0.5),
+    (20.0, 10.0),
+    "br",
+    [(51.0, 91.6), (130.9, 119.9), (160.0, 80.0), (80.0, 51.9)],
+);
+
+/// Asserts that `copy`, drawn of the rectangle, has its corners at `theirs`, in points.
+fn assert_corners(copy: &Group, theirs: [(f64, f64); 4], within: f64) {
+    let px = 96.0 / 72.0;
+    let of_the_shape = [(0.0, 0.0), (160.0, 0.0), (160.0, 80.0), (0.0, 80.0)];
+    for ((x, y), their) in of_the_shape.into_iter().zip(theirs) {
+        let at = copy.transform.apply(Point::new(x * px, y * px));
+        assert!(
+            (at.x / px - their.0).abs() < within && (at.y / px - their.1).abs() < within,
+            "({x}, {y}) at ({}, {}), {their:?} in PowerPoint",
+            at.x / px,
+            at.y / px
+        );
+    }
+}
+
+/// Each axis takes its own factor and the other axis, unscaled, by the tangent of its skew, about the point
+/// `@algn` names, in a shadow and in a reflection.
+#[test]
+fn a_scaled_and_skewed_copy_stands_where_powerpoint_draws_it() {
+    let rectangle = frame(160.0 * 96.0 / 72.0, 80.0 * 96.0 / 72.0, 0.0);
+    for (scale, skew, alignment, theirs) in LEANING {
+        let stated = list(EffectList {
+            outer_shadow: Some(OuterShadow {
+                distance: 0.0,
+                scale,
+                skew,
+                ..shadow(true, alignment)
+            }),
+            ..EffectList::default()
+        });
+        let (items, _) = drawn_on(&stated, &rectangle);
+        assert_corners(copies(&items)[0], theirs, 0.01);
+    }
+    let (scale, skew, alignment, theirs) = LEANING_OVER;
+    let EffectsSpec::List(mut stated) = reflection() else {
+        panic!("a list");
+    };
+    if let Some(reflection) = &mut stated.reflection {
+        reflection.scale = scale;
+        reflection.skew = skew;
+        alignment.clone_into(&mut reflection.alignment);
+    }
+    let (items, _) = drawn_on(&EffectsSpec::List(stated), &rectangle);
+    assert_corners(copies(&items)[0], theirs, 0.3);
+}
+
 #[test]
 fn a_perspective_preset_stands_its_copy_on_the_bottom_sheared() {
     // shdw3: half height on the box's bottom, the top leaning left by 0.866

@@ -22,6 +22,7 @@ use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Affine, CompositeOp, Input, MorphologyOp, Primitive, Transfer};
 
 use super::chain::{ChainCx, blend_mode, fill_image};
+use super::copy::scaled_and_skewed;
 use super::graph::{Graph, round_2, round_4};
 use super::spec::{Container, DagEffect, TransformEffect};
 use super::{
@@ -301,12 +302,9 @@ pub fn transforms(dag: &Container) -> Affine {
     collect(dag, &mut list);
     let mut at = Affine::IDENTITY;
     for t in list {
-        let (sx, sy) = t.scale;
-        let (kx, ky) = (
-            libm::tan(t.skew.0.to_radians()),
-            libm::tan(t.skew.1.to_radians()),
-        );
-        at = at.then(Affine::new([sx, ky, kx, sy, t.translate.0, t.translate.1]));
+        at = at
+            .then(Affine::translate(t.translate.0, t.translate.1))
+            .then(scaled_and_skewed(t.scale, t.skew));
     }
     at
 }

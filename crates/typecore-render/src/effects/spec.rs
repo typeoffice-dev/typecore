@@ -186,7 +186,8 @@ fn angle(v: Option<Angle>) -> f64 {
     degrees(v)
 }
 
-fn alignment(algn: Option<&a::RectAlignment>) -> String {
+/// The `ST_RectAlignment` token of `algn`, the schema's default where it is not stated.
+pub fn alignment(algn: Option<&a::RectAlignment>) -> String {
     algn.map_or_else(|| "b".to_owned(), Value::format)
 }
 

@@ -23,6 +23,7 @@ use typecore_text::drawn::{
 use super::decoration::{
     LinePaints, decoration_items, decoration_rects, highlight, snap_to_point_grid,
 };
+use super::effects::{LitRun, around};
 use super::faces::Faces;
 use super::fill::RunFills;
 use super::links::RunLinks;
@@ -274,16 +275,7 @@ impl<'a> Painter<'_, 'a> {
     ) -> Result<Vec<Item>, RenderError> {
         match &paint.effects {
             Some(effects) => {
-                let size_px = piece.size_pt * PX_PER_PT;
-                // The glyphs lie within the run's advance and a generous em
-                // above and below the line's baseline.
-                let cell = Rect::new(
-                    piece.x,
-                    line.baseline - 1.5 * size_px,
-                    piece.width.max(0.0),
-                    2.0 * size_px,
-                );
-                let drawn = super::effects::around(part, effects, piece.size_pt, cell)?;
+                let drawn = around(part, effects, &LitRun::of(line, piece))?;
                 match effects.reflection {
                     Some(stated) => reflected(drawn, stated, RunLine::of(line, piece)),
                     None => Ok(drawn),

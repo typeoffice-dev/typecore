@@ -38,6 +38,7 @@ use crate::renderer::Part;
 use crate::spec::Paints;
 use crate::transform::Frame;
 use chain::{ChainCx, effect_list, reflection_copy};
+pub use copy::laid_about;
 use copy::{Copy, half_past};
 pub use extent::{Extent, Outline};
 use extent::{Lit, LitShadow, grown};
@@ -118,10 +119,9 @@ pub const REFLECTION_BLUR_SHARE: f64 = 1.0 / 3.0;
 /// (slides 13, 17 and 18 of the probe document).
 pub const PRESET_SHADOW_SECOND_ALPHA: f64 = 0.6;
 
-/// The skew, applied before a vertical scale of a half, that shears a
-/// preset's shadow by `0.866` of the box's height per unit of height: the top
-/// row of `shdw3` (half height, standing on the box's bottom) sat 171 px left
-/// of its bottom row over a 200 px box.
+/// The skew of a preset's shadow, whose tangent is `0.866`: the top row of
+/// `shdw3` (half height, standing on the box's bottom) sat 171 px left of its
+/// bottom row over a 200 px box.
 const PRESET_SHADOW_SHEAR_DEG: f64 = 40.893;
 
 /// What one `ST_PresetShadowVal` does besides the offset every preset takes
@@ -132,7 +132,8 @@ pub struct PresetShadowShape {
     pub alignment: &'static str,
     pub scale_x: f64,
     pub scale_y: f64,
-    /// `skewX` in degrees, applied before the scale.
+    /// `skewX` in degrees, by the height of the box the scale does not touch
+    /// ([`copy::scaled_and_skewed`]).
     pub skew_x: f64,
     /// A second copy offset by this multiple of the first one's offset.
     pub second_copy: Option<f64>,

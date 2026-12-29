@@ -50,16 +50,27 @@ struct Copied {
 /// The reflection of a run at `line` that states `attributes` and draws all of the box its picture
 /// takes and more under it.
 fn copy(line: RunLine, attributes: &str) -> Result<Copied, RenderError> {
+    let (left, top) = (line.across.0 - 0.6 * line.em, line.top - 0.3 * line.em);
+    let ink = Rect::new(
+        left,
+        top,
+        line.across.1 + 0.6 * line.em - left,
+        line.foot + 2.0 * line.em - top,
+    );
+    copy_of(ink, line, attributes)
+}
+
+/// The reflection of a run at `line` that states `attributes` and draws `ink`.
+fn copy_of(ink: Rect, line: RunLine, attributes: &str) -> Result<Copied, RenderError> {
     let stated: a::ReflectionEffect = xml(&format!(
         r#"<a:reflection stA="80000" endA="0" endPos="100000" {attributes}/>"#
     ));
     let at = scaled(line);
-    let (left, top) = (at.across.0 - 0.6 * at.em, at.top - 0.3 * at.em);
     let ink = Rect::new(
-        left,
-        top,
-        at.across.1 + 0.6 * at.em - left,
-        at.foot + 2.0 * at.em - top,
+        ink.x * PX_PER_PT,
+        ink.y * PX_PER_PT,
+        ink.width * PX_PER_PT,
+        ink.height * PX_PER_PT,
     );
     let black = ResolvedColor::new(Rgb::new(0, 0, 0), 1.0);
     let run = vec![Item::Path(PathItem::filled(Path::rect(ink)?, solid(black)))];
@@ -148,6 +159,46 @@ fn a_run_is_reflected_about_its_baseline() -> Result<(), RenderError> {
     ] {
         let ours = copy(LINE, &stated)?.sides;
         near(&ours, &theirs, 0.8, &stated);
+    }
+    Ok(())
+}
+
+/// A copy that is scaled and skewed leans as a shape's does, about a point of the run's picture, 0.6 em
+/// wider than the run on either side: how far the copies of a square of Wingdings of 72 pt reached
+/// (`testing/powerpoint-probes/effects-and-words`, `leaning-reflections`).
+#[test]
+fn a_leaning_reflection_keeps_a_point_of_the_runs_picture() -> Result<(), RenderError> {
+    let em = 72.0;
+    let line = RunLine {
+        across: (80.0, 133.75),
+        em,
+        top: 50.0,
+        baseline: 120.0,
+        foot: 136.4,
+    };
+    let side = em * (1357.0 - 173.0) / 2048.0;
+    let square = Rect::new(
+        80.0 + em * 173.0 / 2048.0,
+        120.0 - em * 1332.0 / 2048.0,
+        side,
+        side,
+    );
+    for (stated, theirs) in [
+        (
+            r#"sy="-100000" kx="1800000" algn="bl""#,
+            [58.8, 124.56, 125.76, 167.52],
+        ),
+        (
+            r#"sx="50000" sy="-100000" kx="1800000" algn="bl""#,
+            [34.32, 79.2, 125.76, 167.52],
+        ),
+        (
+            r#"sx="50000" sy="-50000" kx="1200000" ky="600000" algn="br""#,
+            [114.24, 150.24, 107.04, 135.36],
+        ),
+    ] {
+        let ours = copy_of(square, line, stated)?.sides;
+        near(&ours, &theirs, 0.8, stated);
     }
     Ok(())
 }

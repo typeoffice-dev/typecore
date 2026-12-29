@@ -76,30 +76,46 @@ pub fn shadow_anchor(alignment: &str, w: f64, h: f64) -> (f64, f64) {
     }
 }
 
+/// The map of a `scale` and a `skew` in degrees about the origin: each axis takes its own factor and
+/// adds the other axis, unscaled, by the tangent of its skew, so `(x, y)` lands at
+/// `(sx x + tan(kx) y, tan(ky) x + sy y)`.
+///
+/// Measured in PowerPoint 16.114's PDFs (`testing/powerpoint-probes/effects-and-words` of the
+/// builder, `leaning-shadows`): the shadow of a 160 by 80 pt rectangle with `@sx` 150%, `@sy` 50% and
+/// `@kx` 30 degrees at `bl` was 240 pt wide and its upper side, 40 pt over the lower one, stood
+/// 46.2 pt to the left of it, the tangent of the whole 80 pt; `@sx` 50%, `@sy` 150% and `@ky`
+/// 10 degrees at `br` lowered the right side by the tangent of the whole 160 pt. The letters of a
+/// run lean alike.
+pub fn scaled_and_skewed(scale: (f64, f64), skew: (f64, f64)) -> Affine {
+    Affine::new([
+        scale.0,
+        libm::tan(skew.1.to_radians()),
+        libm::tan(skew.0.to_radians()),
+        scale.1,
+        0.0,
+        0.0,
+    ])
+}
+
+/// [`scaled_and_skewed`] about the point of `about` that `alignment` names, then moved by `offset`.
+pub fn laid_about(
+    (about, alignment): (Rect, &str),
+    scale: (f64, f64),
+    skew: (f64, f64),
+    offset: (f64, f64),
+) -> Affine {
+    let (ax, ay) = shadow_anchor(alignment, about.width, about.height);
+    let (ax, ay) = (about.x + ax, about.y + ay);
+    Affine::translate(offset.0 + ax, offset.1 + ay)
+        .then(scaled_and_skewed(scale, skew))
+        .then(Affine::translate(-ax, -ay))
+}
+
 impl Copy {
-    /// The map of the copy: the skew first, the scale second and the offset last, about the point
-    /// of `about` that `@algn` names.
-    ///
-    /// Measured in PowerPoint 16.113.2's PDF export: a 201.6 by 144 pt
-    /// rectangle whose shadow of `@sy` 50% and `@kx` -20 degrees stands at
-    /// `bl` reached 52.6 pt past the rectangle's right side (the skew of its
-    /// whole 144 pt height, 52.4 pt, where scaling first leans it half as
-    /// far), and one of `@sy` -60% and `@kx` 20 degrees at `b` leaned left
-    /// below the rectangle as far, where scaling first leans it right.
+    /// The map of the copy: its scale and its skew about the point of `about` that `@algn` names,
+    /// then the offset.
     pub fn transform(&self, about: Rect) -> Affine {
-        let (ax, ay) = shadow_anchor(&self.alignment, about.width, about.height);
-        let (ax, ay) = (about.x + ax, about.y + ay);
-        let mut at = Affine::translate(self.offset.0 + ax, self.offset.1 + ay);
-        if self.scale.0 != 1.0 || self.scale.1 != 1.0 {
-            at = at.then(Affine::scale(self.scale.0, self.scale.1));
-        }
-        if self.skew.1 != 0.0 {
-            at = at.then(Affine::skew_y(self.skew.1));
-        }
-        if self.skew.0 != 0.0 {
-            at = at.then(Affine::skew_x(self.skew.0));
-        }
-        at.then(Affine::translate(-ax, -ay))
+        laid_about((about, &self.alignment), self.scale, self.skew, self.offset)
     }
 
     /// From the box of an element placed by `frame` to the space its copy is laid in, and back. A
