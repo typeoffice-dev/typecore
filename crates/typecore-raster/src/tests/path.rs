@@ -1,6 +1,8 @@
 //! Paths and glyph runs: fills, rules, strokes, order and edges.
 
-use typecore_draw::{Dash, EdgeMode, FaceId, FaceRef, Glyph, GlyphRun, PathBuilder, Point, Stroke};
+use typecore_draw::{
+    Dash, EdgeMode, FaceId, FaceRef, Glyph, GlyphRun, LineCap, PathBuilder, Point, Stroke,
+};
 
 use super::*;
 
@@ -72,6 +74,26 @@ fn a_dash_leaves_gaps_along_the_stroke() {
     assert_eq!(px(&raster, 1, 10)[3], 255);
     assert_eq!(px(&raster, 5, 10)[3], 0);
     assert_eq!(px(&raster, 9, 10)[3], 255);
+}
+
+/// A dash of no length under round caps is a dot as wide as the stroke, at each of its places
+/// along the outline.
+#[test]
+fn round_caps_draw_a_dash_of_no_length_as_a_dot() {
+    let mut stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 4.0).expect("a stroke");
+    stroke.cap = LineCap::Round;
+    stroke.dash = Some(Dash::new(vec![0.0, 10.0], 0.0).expect("a dash"));
+    let raster = drawn(&list(vec![Item::Path(PathItem::stroked(
+        rect(5.0, 5.0, 30.0, 10.0),
+        stroke,
+    ))]));
+    for x in [5, 15, 25, 35] {
+        assert_eq!(px(&raster, x, 5)[3], 255, "the dot at {x}, 5");
+        assert_eq!(px(&raster, x, 15)[3], 255, "the dot at {x}, 15");
+    }
+    for (x, y) in [(10, 5), (30, 5), (35, 10), (20, 15), (5, 10)] {
+        assert_eq!(px(&raster, x, y)[3], 0, "the gap at {x}, {y}");
+    }
 }
 
 #[test]

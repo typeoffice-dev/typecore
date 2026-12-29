@@ -249,7 +249,31 @@ impl Stroke {
     pub fn miter_limit(&self) -> f64 {
         self.miter_limit
     }
+
+    /// The dash and gap lengths in turn, an even count of them, for a stroker that draws
+    /// nothing along a segment of no length: under a cap that reaches past the ends of a
+    /// dash, a dash of no length is a hair long and the gap after it as much shorter, so
+    /// that its caps are drawn as the dot SVG and PDF draw. `None` for a solid stroke.
+    #[must_use]
+    pub fn stroked_dashes(&self) -> Option<Vec<f64>> {
+        let mut lengths = self.dash.as_ref()?.lengths().to_vec();
+        if lengths.len() % 2 == 1 {
+            lengths.extend_from_within(..);
+        }
+        if self.cap != LineCap::Butt {
+            let hair = DOT_LENGTH * self.width;
+            for pair in lengths.chunks_exact_mut(2).filter(|pair| pair[0] == 0.0) {
+                pair[0] = hair.min(pair[1]);
+                pair[1] -= pair[0];
+            }
+        }
+        Some(lengths)
+    }
 }
+
+/// The length [`Stroke::stroked_dashes`] gives a dash of none, in stroke widths: far below a
+/// pixel for any line, and long enough for its two ends to be told apart.
+const DOT_LENGTH: f64 = 1e-3;
 
 #[cfg(test)]
 mod tests {
@@ -278,6 +302,29 @@ mod tests {
         assert_eq!(stroke.miter_limit(), 4.0);
         assert!(stroke.clone().with_miter_limit(1.0).is_ok());
         assert!(stroke.with_miter_limit(0.5).is_err());
+    }
+
+    #[test]
+    fn a_dash_of_no_length_is_stroked_as_a_hair_under_a_cap_that_reaches_past_it() {
+        let dashed = |cap, lengths: &[f64]| {
+            let mut stroke = Stroke::new(black(), 8.0).expect("valid");
+            stroke.cap = cap;
+            stroke.dash = Some(Dash::new(lengths.to_vec(), 0.0).expect("valid"));
+            stroke.stroked_dashes().expect("dashed")
+        };
+        assert_eq!(dashed(LineCap::Round, &[0.0, 16.0]), [0.008, 15.992]);
+        assert_eq!(
+            dashed(LineCap::Square, &[24.0, 32.0, 0.0, 32.0]),
+            [24.0, 32.0, 0.008, 31.992]
+        );
+        // A flat end draws nothing at a dash of no length.
+        assert_eq!(dashed(LineCap::Butt, &[0.0, 16.0]), [0.0, 16.0]);
+        // An odd list repeats with dash and gap swapped, as SVG reads it.
+        assert_eq!(dashed(LineCap::Butt, &[4.0]), [4.0, 4.0]);
+        assert_eq!(
+            Stroke::new(black(), 8.0).expect("valid").stroked_dashes(),
+            None
+        );
     }
 
     #[test]

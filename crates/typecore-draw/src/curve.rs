@@ -256,11 +256,8 @@ impl Path {
             .with_caps(cap)
             .with_join(join)
             .with_miter_limit(stroke.miter_limit());
-        if let Some(dash) = &stroke.dash {
-            // kurbo turns dash and gap in turn whatever the list's length,
-            // so an odd list repeats with dash and gap swapped, as SVG
-            // reads it.
-            style = style.with_dashes(dash.offset(), dash.lengths());
+        if let (Some(dash), Some(lengths)) = (&stroke.dash, stroke.stroked_dashes()) {
+            style = style.with_dashes(dash.offset(), lengths);
         }
         let outline = kurbo::stroke(
             self.to_kurbo(),

@@ -59,8 +59,8 @@ pub(crate) fn stops(stops: &[GradientStop]) -> Vec<ColorStop> {
         .collect()
 }
 
-/// `stroke`'s geometry: width, caps, joins, miter limit and dashes. An
-/// odd dash list is repeated once, as SVG states.
+/// `stroke`'s geometry: width, caps, joins, miter limit and dashes
+/// ([`Stroke::stroked_dashes`]).
 pub(crate) fn stroke(stroke: &Stroke) -> kurbo::Stroke {
     let cap = match stroke.cap {
         LineCap::Butt => kurbo::Cap::Butt,
@@ -76,11 +76,7 @@ pub(crate) fn stroke(stroke: &Stroke) -> kurbo::Stroke {
         .with_caps(cap)
         .with_join(join)
         .with_miter_limit(stroke.miter_limit());
-    if let Some(dash) = &stroke.dash {
-        let mut lengths = dash.lengths().to_vec();
-        if lengths.len() % 2 == 1 {
-            lengths.extend_from_within(..);
-        }
+    if let (Some(dash), Some(lengths)) = (&stroke.dash, stroke.stroked_dashes()) {
         out = out.with_dashes(dash.offset(), lengths);
     }
     out
