@@ -179,6 +179,9 @@ impl TextLook {
         if let Some(face) = latin_face(schemes, props) {
             self.face = Some(face);
         }
+        if let Some(face) = east_asian_face(schemes, props) {
+            self.ea_face = Some(face);
+        }
         Ok(())
     }
 }
@@ -198,7 +201,23 @@ fn solid_color(
 
 /// The Latin face `props` name, a theme token resolved; an empty name names none.
 fn latin_face(schemes: &Theme<'_>, props: &a::TextCharacterProperties) -> Option<String> {
-    let font = props.latin.as_deref()?;
+    named_face(schemes, props.latin.as_deref()?, props)
+}
+
+/// The East Asian face `props` name, a theme token resolved; an empty name names none.
+///
+/// PowerPoint 16.114 for Mac drew the Korean, Japanese and Chinese names of legends whose text
+/// stated `a:ea` in that face (`testing/powerpoint-probes/side-legend`).
+fn east_asian_face(schemes: &Theme<'_>, props: &a::TextCharacterProperties) -> Option<String> {
+    named_face(schemes, props.ea.as_deref()?, props)
+}
+
+/// The face `font`, stated by `props`, names.
+fn named_face(
+    schemes: &Theme<'_>,
+    font: &a::TextFont,
+    props: &a::TextCharacterProperties,
+) -> Option<String> {
     match schemes.typeface(font, props.lang.as_deref())? {
         Typeface::Named(name) if !name.is_empty() => Some(name.to_owned()),
         _ => None,
@@ -331,10 +350,13 @@ pub fn body_look(
     let face = stated(body, |p| latin_face(schemes, p))
         .or_else(|| stated(space, |p| latin_face(schemes, p)))
         .or_else(|| theme.minor_face.clone().filter(|f| !f.is_empty()));
+    let ea_face = stated(body, |p| east_asian_face(schemes, p))
+        .or_else(|| stated(space, |p| east_asian_face(schemes, p)))
+        .or_else(|| theme.minor_ea_face.clone());
     Ok(TextLook {
         size_pt,
         face,
-        ea_face: theme.minor_ea_face.clone(),
+        ea_face,
         bold: bold.unwrap_or(false),
         italic: italic.unwrap_or(false),
         underline: false,

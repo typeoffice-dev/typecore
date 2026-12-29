@@ -65,3 +65,24 @@ fn a_chart_with_no_theme_faces_is_left_alone() {
     let got = Rig::default().with(&ChartData::default(), |c| c.east_asian_face_of("분기"));
     assert_eq!(got, None);
 }
+
+/// A chart's text draws its East Asian words in the face it states, else in the one the chart space
+/// states, else in the theme's.
+#[test]
+fn a_texts_own_east_asian_face_comes_before_the_themes() {
+    let stating = |face: &str| {
+        body(&format!(
+            r#"<a:txBody><a:bodyPr/><a:p><a:pPr><a:defRPr><a:ea typeface="{face}"/></a:defRPr></a:pPr></a:p></a:txBody>"#
+        ))
+    };
+    let (own, space, unnamed) = (stating("SimSun"), stating("Yu Gothic"), stating(""));
+    let mut chart = themed();
+    chart.theme_minor_font_ea = Some("Batang".to_owned());
+    let face = |chart: &ChartData<'_>, text: &a::TextBody| {
+        Rig::default().with(chart, |c| c.body_look(Some(text)).expect("a look").ea_face)
+    };
+    assert_eq!(face(&chart, &unnamed).as_deref(), Some("Batang"));
+    chart.text_properties = Some(&space);
+    assert_eq!(face(&chart, &unnamed).as_deref(), Some("Yu Gothic"));
+    assert_eq!(face(&chart, &own).as_deref(), Some("SimSun"));
+}
