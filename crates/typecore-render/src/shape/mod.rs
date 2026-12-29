@@ -78,7 +78,7 @@ pub fn draw<'a>(
             Some(g) => paints.fill(g.value.value, None)?,
             None => FillSpec::None,
         },
-        Some(f) => paints.fill(
+        Some(f) => paints.found_in(part.rels_of(f.source)).fill(
             f.value.value,
             f.value.placeholder_color.map(SchemaColor::from),
         )?,
@@ -197,7 +197,8 @@ pub fn draw<'a>(
     }
     let mut effects = effects::ElementEffects::read(
         &paints,
-        applied.effects.as_ref().map(|e| e.value),
+        part,
+        applied.effects.as_ref(),
         r.group_effects_on(place, three_d.is_some()),
     )?;
     effects.parts = r.draws_parts();
@@ -595,6 +596,7 @@ pub(crate) fn body(
         size: Some((w, h)),
         rotation: input.frame.rotation,
         to_page: input.to_page,
+        tiled_in: None,
     };
     // A `path="shape"` gradient is rings of the shape's own outline, where
     // it is one path and turns with the shape.

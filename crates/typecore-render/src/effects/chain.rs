@@ -113,8 +113,8 @@ pub fn fill_image(
                 .map(|to_page| to_page.then(raster_origin_shift(to_page, w, h)));
             let placement = Placement {
                 size: Some((w, h)),
-                rotation: 0.0,
                 to_page,
+                ..Placement::default()
             };
             let rect = Path::rect(Rect::new(0.0, 0.0, w, h))?;
             let Some(p) = paint(fill, &rect, placement, cx.list, cx.notes)? else {

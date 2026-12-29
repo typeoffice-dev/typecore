@@ -111,8 +111,7 @@ fn picture_over(
 ) -> Result<Option<Paint>, RenderError> {
     let placement = Placement {
         size: Some((b.width, b.height)),
-        rotation: 0.0,
-        to_page: None,
+        ..Placement::default()
     };
     let at_origin = Rect::new(0.0, 0.0, b.width, b.height);
     let paint = picture_paint(picture, at_origin, placement, list, notes)?;

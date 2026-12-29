@@ -56,7 +56,7 @@ fn painted(fill: &FillSpec, path: &Path, size: Option<(f64, f64)>, rotation: f64
     let placement = Placement {
         size,
         rotation,
-        to_page: None,
+        ..Placement::default()
     };
     paint(fill, path, placement, &mut list(), &mut Notes::new()).expect("a paint")
 }
@@ -365,6 +365,36 @@ fn a_picture_tile_takes_the_pictures_own_size_scaled() {
     let t = pattern.tile();
     assert_eq!((t.x, t.y, t.width), (149.5, 99.66666666666667, 2.0));
     assert_eq!(pictures(&pattern).len(), 4);
+}
+
+/// The tiles are aligned in the box the placement names, so that those of the boxes inside it make
+/// one grid.
+#[test]
+fn a_picture_tile_is_aligned_in_the_box_it_is_laid_in() {
+    let within = Rect::new(-97.0, -41.0, 300.0, 200.0);
+    let laid = |align: (f64, f64), tiled_in: Option<Rect>| {
+        let fill = picture(Some(tile(3.0, 6.0, Mirror::default(), align)), 1.0);
+        let placement = Placement {
+            size: Some((60.0, 50.0)),
+            tiled_in,
+            ..Placement::default()
+        };
+        let path = Path::rect(Rect::new(0.0, 0.0, 60.0, 50.0)).expect("a box");
+        let paint = paint(&fill, &path, placement, &mut list(), &mut Notes::new());
+        pattern_of(paint.expect("a paint")).tile()
+    };
+    for align in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)] {
+        // A 2 px picture tiles in 1.33 px at its own size: here in 4 by 8 px.
+        let (own, moved) = (laid(align, None), laid(align, Some(within)));
+        assert_eq!((moved.width, moved.height), (4.0, 8.0));
+        let from = |own: Rect, (x, y, w, h): (f64, f64, f64, f64)| {
+            let stands = (x + align.0 * (w - 4.0), y + align.1 * (h - 8.0));
+            let steps = [(own.x - stands.0) / 4.0, (own.y - stands.1) / 8.0];
+            steps.iter().all(|s| (s - s.round()).abs() < 1e-9)
+        };
+        assert!(from(own, (0.0, 0.0, 60.0, 50.0)), "{align:?} {own:?}");
+        assert!(from(moved, (-97.0, -41.0, 300.0, 200.0)), "{align:?} {moved:?}");
+    }
 }
 
 #[test]

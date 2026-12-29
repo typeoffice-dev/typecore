@@ -35,6 +35,9 @@ pub struct Placement {
     /// The map from the shape's space to page pixels, where the caller
     /// knows it: a pattern fill lays its tiles against the page.
     pub to_page: Option<Affine>,
+    /// The box in px a tiled picture is aligned in, where it is not the shape's own: the
+    /// tiles of a table's cells run on from the table's.
+    pub tiled_in: Option<Rect>,
 }
 
 impl Placement {

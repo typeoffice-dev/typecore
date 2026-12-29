@@ -157,8 +157,13 @@ pub fn picture_paint(
     });
     if let Some(tile) = &fill.tile {
         if let Some((w, h)) = placement.size {
-            let Some(pattern) =
-                image_tile_pattern(image, tile, (w, h), fill.data.natural_size(), upright, turn)?
+            let own = Rect::new(0.0, 0.0, w, h);
+            let within = placement.tiled_in.unwrap_or(own);
+            let area = upright.map_or((0.0, 0.0, w, h), |(rotation, w, h)| {
+                covering_box(rotation, w, h)
+            });
+            let natural = fill.data.natural_size();
+            let Some(pattern) = image_tile_pattern(image, tile, within, natural, area, turn)?
             else {
                 return Ok(None);
             };
@@ -230,31 +235,30 @@ pub fn picture_paint(
     )?))))
 }
 
-/// `a:tile` over a box `w` by `h` px: the picture at its own size scaled by
+/// `a:tile` in the box `within`: the picture at its own size scaled by
 /// `@sx` `@sy`, one tile's `@algn` point on the box's, moved by `@tx` `@ty`,
 /// and under `@flip` every other tile mirrored, as PowerPoint 16.113.4
 /// centred and mirrored the tiles of `SlideGlance/slideglance:testing/corpus/decks/probes/effects.pptx`
-/// slide 42. Turned back by `upright`, the area the pattern covers is the
-/// box covering the turned one. `None` when the tile has no finite size or
-/// place.
-pub fn image_tile_pattern(
+/// slide 42. The pattern covers `area` and is turned by `transform`. `None`
+/// when the tile has no finite size or place.
+fn image_tile_pattern(
     image: ImageId,
     tile: &TileSpec,
-    (w, h): (f64, f64),
+    within: Rect,
     (nat_w, nat_h): (f64, f64),
-    upright: Option<(f64, f64, f64)>,
+    area: (f64, f64, f64, f64),
     transform: Affine,
 ) -> Result<Option<Pattern>, DrawError> {
     let tw = (nat_w * tile.sx).abs().max(f64::EPSILON);
     let th = (nat_h * tile.sy).abs().max(f64::EPSILON);
     let (ax, ay) = tile.align;
-    let area = upright.map_or((0.0, 0.0, w, h), |(rotation, w, h)| {
-        covering_box(rotation, w, h)
-    });
     TiledPicture {
         image,
         tile: (tw, th),
-        origin: (ax * (w - tw) + tile.tx, ay * (h - th) + tile.ty),
+        origin: (
+            within.x + ax * (within.width - tw) + tile.tx,
+            within.y + ay * (within.height - th) + tile.ty,
+        ),
         mirror: (tile.flip.x, tile.flip.y),
         area,
         transform,

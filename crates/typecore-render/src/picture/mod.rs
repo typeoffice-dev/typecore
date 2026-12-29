@@ -91,7 +91,7 @@ pub fn draw_in<'a>(
     if let Some(broken) = fill.blip.as_deref().and_then(|b| paints.broken_link(b)) {
         return broken::draw(r, part, place, frame, (linked, key), broken);
     }
-    let mut spec = paints.picture(fill)?;
+    let mut spec = paints.picture(fill, None)?;
     let crop = match &spec {
         FillSpec::Picture(pic) if r.records_elements => Some((key.to_owned(), crop_of(pic))),
         _ => None,
@@ -142,7 +142,8 @@ pub fn draw_in<'a>(
     let outline = paints.outline(&applied.line)?;
     let mut effects = effects::ElementEffects::read(
         &paints,
-        applied.effects.as_ref().map(|e| e.value),
+        part,
+        applied.effects.as_ref(),
         r.group_effects_on(place, false),
     )?;
     effects.gathered = r.gathers();
@@ -282,6 +283,7 @@ pub(crate) fn body(
                 size: Some((w, h)),
                 rotation: input.frame.rotation,
                 to_page: Some(input.to_page),
+                tiled_in: None,
             },
             stroke_scale: input.stroke_scale,
             drawing_defaults: input.drawing_defaults,
@@ -390,6 +392,7 @@ fn picture_items(
             size: Some((w, h)),
             rotation,
             to_page: Some(input.to_page),
+            tiled_in: None,
         };
         let spec = FillSpec::Picture(Box::new(pic.clone()));
         return Ok(paint(&spec, &rect, placement, list, notes)?
