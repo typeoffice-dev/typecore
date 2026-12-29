@@ -1,20 +1,16 @@
-//! SlideGlance 1's tests of markers and error bars.
+//! SlideGlance 1's tests of markers.
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Item;
 use typecore_model::chart::{
-    ChartData, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ErrorBarType,
-    ErrorValueType, MarkerSymbol, ShapeLook,
+    ChartData, ChartDataPoint, ChartMarker, ChartSeries, MarkerSymbol, ShapeLook,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::{
-    ErrorAmount, MarkerLook, auto_marker_pt, error_amount, error_bar, point_marker, series_marker,
-    standard_deviation, standard_error,
-};
+use super::{MarkerLook, auto_marker_pt, point_marker, series_marker};
 use crate::chart::common::colors::automatic_color;
-use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, segments};
+use crate::chart::rig::{Rig, colour, dealt, fills, hex, line, near, paths};
 use crate::test_support::{png, xml};
 
 fn marker<'a>(symbol: MarkerSymbol, size: Option<u32>) -> ChartMarker<'a> {
@@ -28,7 +24,7 @@ fn marker<'a>(symbol: MarkerSymbol, size: Option<u32>) -> ChartMarker<'a> {
 /// A chart of `count` series under a theme whose first line style is `line_emu` wide, with
 /// three accents that are not Office's.
 fn chart<'a>(count: usize, line_emu: i64) -> ChartData<'a> {
-    ChartData {
+    dealt(ChartData {
         series: vec![ChartSeries::default(); count],
         theme_line_width: Some(line_emu),
         theme_accents: vec![
@@ -37,7 +33,7 @@ fn chart<'a>(count: usize, line_emu: i64) -> ChartData<'a> {
             Rgb::new(0xCC, 0xCC, 0xCC),
         ],
         ..ChartData::default()
-    }
+    })
 }
 
 /// The automatic marker of series `index` of `c` at (100, 100), or the one `stated`.
@@ -199,7 +195,7 @@ fn the_style_row_fills_outlines_or_hides_automatic_markers() {
     let styled = |style: Option<u32>| {
         let mut c = chart(2, 9_525);
         c.style = style;
-        c
+        dealt(c)
     };
     let colour_of = |style: Option<u32>| {
         let c = automatic_color(&styled(style), 1, 2);
@@ -317,6 +313,7 @@ fn a_stated_series_index_picks_the_symbol_and_colour() {
     for (s, idx) in c.series.iter_mut().zip([2, 0, 1]) {
         s.index = Some(idx);
     }
+    let mut c = dealt(c);
     let looks = |c: &ChartData<'_>| -> Vec<(MarkerSymbol, ResolvedColor)> {
         Rig::default().with(c, |chart| {
             (0..3)
@@ -389,76 +386,4 @@ fn a_picture_marker_draws_its_picture_size_pixels_across() {
     assert!(near(b.x, 90.0, 1e-9) && near(b.y, 40.0, 1e-9) && near(b.width, 20.0, 1e-9));
     picture.size = Some(u32::MAX);
     assert!(near(at(&picture).width, 72.0, 1e-9));
-}
-
-#[test]
-fn error_amounts_read_their_value_type() {
-    let fixed = ChartErrorBars {
-        value_type: Some(ErrorValueType::FixedValue),
-        value: Some(2.0),
-        ..ChartErrorBars::default()
-    };
-    assert_eq!(
-        error_amount(&fixed, &[10.0, 20.0], 0),
-        ErrorAmount {
-            plus: 2.0,
-            minus: 2.0
-        }
-    );
-    let percent = ChartErrorBars {
-        value_type: Some(ErrorValueType::Percentage),
-        value: Some(10.0),
-        ..ChartErrorBars::default()
-    };
-    assert_eq!(error_amount(&percent, &[50.0], 0).plus, 5.0);
-    let custom = ChartErrorBars {
-        value_type: Some(ErrorValueType::Custom),
-        plus: vec![1.0, 2.0],
-        minus: vec![3.0, 4.0],
-        ..ChartErrorBars::default()
-    };
-    assert_eq!(
-        error_amount(&custom, &[10.0, 20.0], 1),
-        ErrorAmount {
-            plus: 2.0,
-            minus: 4.0
-        }
-    );
-    let plus_only = ChartErrorBars {
-        bar_type: Some(ErrorBarType::Plus),
-        value_type: Some(ErrorValueType::FixedValue),
-        value: Some(3.0),
-        ..ChartErrorBars::default()
-    };
-    assert_eq!(
-        error_amount(&plus_only, &[10.0], 0),
-        ErrorAmount {
-            plus: 3.0,
-            minus: 0.0
-        }
-    );
-}
-
-#[test]
-fn standard_deviation_and_error_read_the_series() {
-    let values = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
-    assert!(near(standard_deviation(&values), 2.0, 1e-9));
-    assert!(near(standard_error(&values), 2.0 / 8f64.sqrt(), 1e-9));
-}
-
-#[test]
-fn an_error_bar_draws_caps_unless_suppressed() {
-    let bars = |bars: &ChartErrorBars<'_>| {
-        Rig::default().with(&ChartData::default(), |chart| {
-            segments(&error_bar(chart, bars, (10.0, 50.0), 40.0, 60.0).expect("a bar")).len()
-        })
-    };
-    assert_eq!(bars(&ChartErrorBars::default()), 4);
-    assert_eq!(
-        bars(&ChartErrorBars {
-            no_end_cap: Some(true),
-            ..ChartErrorBars::default()
-        }),
-        2
-    );
 }

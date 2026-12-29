@@ -101,7 +101,7 @@ pub struct ChartData<'a> {
     /// More than one sub-chart.
     pub is_combo: bool,
     /// Each sub-chart of a combo chart; empty otherwise.
-    pub sub_charts: Vec<ChartSubChart>,
+    pub sub_charts: Vec<ChartSubChart<'a>>,
     pub grouping: Option<ChartGrouping>,
     pub vary_colors: Option<bool>,
     /// Accents 1 to 6 under the slide's theme and colour map.
@@ -424,14 +424,41 @@ pub enum LayoutMode {
 }
 
 /// One sub-chart of a combo chart.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ChartSubChart {
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartSubChart<'a> {
     pub chart_type: ChartType,
     pub axis_group: AxisGroup,
     pub grouping: Option<ChartGrouping>,
     pub bar_direction: Option<BarDirection>,
     pub gap_width: Option<f64>,
     pub overlap: Option<f64>,
+    /// The sub-chart's own `c:dropLines`.
+    pub drop_lines: Option<ChartLines<'a>>,
+    /// Its own `c:hiLowLines`.
+    pub hi_low_lines: Option<ChartLines<'a>>,
+    /// Its own `c:upDownBars`.
+    pub up_down_bars: Option<ChartUpDownBars<'a>>,
+    /// Its own first `c:serLines`.
+    pub series_lines: Option<ChartLines<'a>>,
+}
+
+impl ChartSubChart<'_> {
+    /// A sub-chart of `chart_type` on `axis_group` that states nothing more.
+    #[must_use]
+    pub const fn of(chart_type: ChartType, axis_group: AxisGroup) -> Self {
+        Self {
+            chart_type,
+            axis_group,
+            grouping: None,
+            bar_direction: None,
+            gap_width: None,
+            overlap: None,
+            drop_lines: None,
+            hi_low_lines: None,
+            up_down_bars: None,
+            series_lines: None,
+        }
+    }
 }
 
 /// Which axis pair a series is drawn against.

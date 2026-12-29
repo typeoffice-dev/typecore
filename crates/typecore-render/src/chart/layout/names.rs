@@ -7,7 +7,6 @@ use typecore_model::chart::{BarDirection, ChartAxis, LayoutTarget};
 use super::axes::{FLATTENED_LINE_TRIM, LEVEL_ROOM_TRIM, LEVEL_SIDE_GAP};
 use super::bands::{Bands, SideRoom, manual_box, outer_rooms, places_plot};
 use crate::chart::cartesian::points::points_between_categories;
-use crate::chart::cartesian::{category_count, forecast_categories};
 use crate::chart::common::axis::{END_MARGIN, NameRoom, Names, axis_text};
 use crate::chart::context::Chart;
 use crate::chart::dates::{date_steps, dated_chart};
@@ -30,10 +29,9 @@ pub(super) fn set_names(
     bands: &Bands,
 ) -> Result<Names, RenderError> {
     let dates = date_steps(chart).filter(|dates| chart.takes_slots(dates.slots));
-    let count = dates.as_ref().map_or_else(
-        || category_count(chart) + forecast_categories(chart),
-        |dates| dates.slots + forecast_categories(chart),
-    );
+    let count = dates
+        .as_ref()
+        .map_or_else(|| chart.slots(), |dates| dates.slots + chart.empty.both());
     let text = axis_text(chart, Some(axis))?;
     let bars = chart.bar_direction == Some(BarDirection::Bar);
     let on_ticks = !points_between_categories(chart);
@@ -85,18 +83,20 @@ pub(super) fn set_names(
     Ok(Names { date_step, ..set })
 }
 
-/// `names`, one for each of `count` categories, empty past the last one that has one, those of a
-/// flattened axis with their groups' names.
+/// `names`, one for each of the `count` slots of the category axis, empty where the slot is and past the last
+/// category that has one, those of a flattened axis with their groups' names.
 fn named<'n>(chart: &Chart<'_, '_>, names: &'n [String], count: usize) -> Cow<'n, [String]> {
     let flat = !chart.category_levels.is_empty() && !draws_level_rows(chart);
     if names.len() == count && !flat {
         return Cow::Borrowed(names);
     }
     let mut all = names.to_vec();
-    all.resize(count, String::new());
+    let before = chart.empty.before;
+    all.resize(count - before, String::new());
     if flat {
         flattened(chart, &mut all);
     }
+    all.splice(0..0, std::iter::repeat_n(String::new(), before));
     Cow::Owned(all)
 }
 

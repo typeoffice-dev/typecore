@@ -10,8 +10,8 @@ use typecore_model::chart::{
 use typecore_model::schema::a;
 
 use super::MAJOR_MARK;
-use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, segments, stroked};
-use crate::chart::specialty::stock_chart;
+use crate::chart::cartesian::line::line_chart;
+use crate::chart::rig::{Rig, colour, dealt, fills, hex, line, near, paths, segments, stroked};
 
 /// A plot 400 x 400 px over a fixed 30..70 axis, so a value `v` sits at
 /// `y = 400 - (v - 30) * 10`.
@@ -43,7 +43,7 @@ fn stock<'a>(values: &[&[f64]], hidden: &'a a::LineProperties) -> ChartData<'a> 
 
 fn draw(c: &ChartData<'_>) -> Vec<Item> {
     Rig::default().with(c, |chart| {
-        stock_chart(chart, (0.0, 0.0, 400.0, 400.0)).expect("a stock chart")
+        line_chart(chart, (0.0, 0.0, 400.0, 400.0), (400.0, 400.0)).expect("a stock chart")
     })
 }
 
@@ -97,6 +97,7 @@ fn series_stating_no_marker_take_the_automatic_ones() {
         Rgb::new(0, 0, 0xCC),
         Rgb::new(0xDD, 0xDD, 0),
     ];
+    let mut chart = dealt(chart);
     let items = draw(&chart);
     let filled = |colour: &str| fills(&items).iter().filter(|d| hex(d) == colour).count();
     assert_eq!(
@@ -123,9 +124,9 @@ fn series_stating_no_marker_take_the_automatic_ones() {
     );
 }
 
-/// PowerPoint drew five marks for four categories, at the plot's two edges and the three
-/// boundaries between, pointing out of the plot for `out` and across it for `cross`, and
-/// none for `none` or a deleted axis.
+/// PowerPoint drew five marks for four categories, at the plot's two edges and on the grid's
+/// lines nearest the three boundaries between, pointing out of the plot for `out` and across it
+/// for `cross`, and none for `none` or a deleted axis.
 #[test]
 fn category_tick_marks_stand_on_the_slot_boundaries() {
     let hidden = line("<a:ln><a:noFill/></a:ln>");
@@ -135,14 +136,20 @@ fn category_tick_marks_stand_on_the_slot_boundaries() {
         c.category_axis = Some(ChartAxis {
             delete: Some(delete),
             major_tick_mark: Some(mark),
+            minor_tick_mark: Some(TickMark::None),
             ..ChartAxis::default()
         });
         category_ticks(&draw(&c))
     };
     let out = with(TickMark::Out, false);
-    assert_eq!(
-        out.iter().map(|l| l.0).collect::<Vec<_>>(),
-        [0.0, 100.0, 200.0, 300.0, 400.0]
+    let stands = [0.0, 100.0, 200.0, 300.0, 400.0];
+    let half_a_cell = 0.16 + 1e-6;
+    assert_eq!(out.len(), stands.len());
+    assert!(
+        out.iter()
+            .zip(stands)
+            .all(|(l, x)| near(l.0, x, half_a_cell)),
+        "{out:?}"
     );
     assert!(
         out.iter()
@@ -220,9 +227,11 @@ fn up_down_bars_run_from_the_open_to_the_close_over_the_lines() {
     let hidden = line("<a:ln><a:noFill/></a:ln>");
     let mut chart = stock(&OHLC, &hidden);
     chart.up_down_bars = Some(ChartUpDownBars::default());
-    let bars: Vec<(f64, f64)> = fills(&draw(&chart))
+    let mut drawn = fills(&draw(&chart));
+    drawn.retain(|d| hex(d) == "F9F9F9" || hex(d) == "3F3F3F");
+    drawn.sort_by(|a, b| a.bounds.x.total_cmp(&b.bounds.x));
+    let bars: Vec<(f64, f64)> = drawn
         .iter()
-        .filter(|d| hex(d) == "F9F9F9" || hex(d) == "3F3F3F")
         .map(|d| (d.bounds.y, d.bounds.height))
         .collect();
     let want: Vec<(f64, f64)> = [(45.0, 42.0), (55.0, 50.0), (57.0, 43.0), (52.0, 48.0)]
@@ -230,9 +239,10 @@ fn up_down_bars_run_from_the_open_to_the_close_over_the_lines() {
         .map(|(hi, lo)| (y(*hi), y(*lo) - y(*hi)))
         .collect();
     assert_eq!(bars.len(), 4);
+    // The sides stand on the 0.32 px grid.
     for (got, want) in bars.iter().zip(&want) {
         assert!(
-            near(got.0, want.0, 1e-9) && near(got.1, want.1, 1e-9),
+            near(got.0, want.0, 0.165) && near(got.1, want.1, 0.33),
             "{bars:?}"
         );
     }

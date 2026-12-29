@@ -1,7 +1,7 @@
 //! The second pair's value axis: the side it stands on, the room it takes there beside the first
 //! pair's axis, and where the titles on that side stand.
 
-use typecore_model::chart::AxisGroup;
+use typecore_model::chart::{AxisGroup, BarDirection, ChartSeries};
 
 use super::axes::labels_drawn;
 use super::bands::{Bands, SecondBand};
@@ -108,8 +108,14 @@ impl Second {
         };
         let mut second_labels = 0.0;
         if let Some(axis) = axis.filter(|a| labels_drawn(Some(a))) {
-            let texts =
-                chart.label_texts_of(axis, true, &|s| s.axis_group == Some(AxisGroup::Secondary));
+            let bars = chart.bar_direction == Some(BarDirection::Bar);
+            let length = if bars { outer.w } else { outer.h };
+            let texts = chart
+                .value_scale_texts(axis, length, bars)?
+                .unwrap_or_else(|| {
+                    let on_it = |s: &ChartSeries<'_>| s.axis_group == Some(AxisGroup::Secondary);
+                    chart.label_texts_of(axis, true, &on_it)
+                });
             let (lw, _) = chart.label_extent_of(axis, &texts)?;
             let text = axis_text(chart, Some(axis))?;
             second_labels =
@@ -129,10 +135,8 @@ impl Second {
         // the plot gives up what they overhang, a labels band and 1.5 pt less the line's distance
         // from the edge (`side-at`, `side-at2`: a crossing at 1.01 of five categories stood the
         // plot 19.7 pt in, 1.5 and further none).
-        let first_beside_labels = axis.is_some()
-            && bands.sides.vertical_right == sides.labels_right
-            && !bands.left_labels_high
-            && first.band > 0.0;
+        let first_beside_labels =
+            axis.is_some() && bands.sides.labels_right == sides.labels_right && first.band > 0.0;
         let overhang = match sides.inside {
             Some(across) if second_labels > 0.0 => {
                 let reach = second_labels
@@ -152,9 +156,11 @@ impl Second {
             _ => 0.0,
         };
         let stack = |right: bool| {
-            let first_here =
-                axis.is_some() && bands.sides.vertical_right == right && !bands.left_labels_high;
-            let first_labels = if first_here { first.band } else { 0.0 };
+            let first_labels = if axis.is_some() && bands.sides.labels_right == right {
+                first.band
+            } else {
+                0.0
+            };
             let labels_here = second_labels > 0.0
                 && sides.labels_right == right
                 && (sides.inside.is_none() || overhang > 0.0);
@@ -167,7 +173,8 @@ impl Second {
             } else {
                 second_labels + if stacked { SECOND_AXIS_GAP } else { 0.0 }
             };
-            let first_titled = first_here && first.titled;
+            let first_titled =
+                axis.is_some() && bands.sides.vertical_right == right && first.titled;
             let titles = usize::from(title_here) + usize::from(first_titled);
             // The first axis's band holds its own title's gap.
             let held = usize::from(first_labels > 0.0 && first_titled);
@@ -203,6 +210,8 @@ impl Second {
         SecondBand {
             left: self.left.room,
             right: self.right.room,
+            left_labels: self.left.labels,
+            right_labels: self.right.labels,
         }
     }
 

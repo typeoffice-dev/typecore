@@ -5,15 +5,21 @@ use typecore_model::chart::{
 };
 
 use crate::chart::cartesian::points::points_between_categories;
-use crate::chart::cartesian::{category_count, forecast_categories};
+use crate::chart::cartesian::{EmptySlots, category_count};
+use crate::chart::scale::{crosses_at_far_end, tick_label_position};
 
-/// Which side of the plot each axis of a bar, column, line or area chart stands on.
+/// Which side of the plot each axis of a chart over two axes stands on, and which side its labels do.
+/// For an axis standing inside the plot they are the sides of its own line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct AxisSides {
     /// The axis running up the plot stands on its right.
     pub vertical_right: bool,
     /// The axis running across the plot stands along its top.
     pub horizontal_top: bool,
+    /// The labels of the axis running up the plot stand right of it.
+    pub labels_right: bool,
+    /// The labels of the axis running across the plot stand over it.
+    pub labels_top: bool,
 }
 
 /// Whether the chart is a pie or a doughnut, which draw in a square plot with no axes.
@@ -23,20 +29,21 @@ pub(crate) fn is_round(chart: &ChartData<'_>) -> bool {
     !chart.is_combo && matches!(chart.chart_type, ChartType::Pie | ChartType::Doughnut)
 }
 
-/// Where the axes of a bar, column, line or area chart stand.
+/// Where the axes of a chart over two axes stand.
 ///
 /// Each axis crosses the other at that axis's low end, so when the other axis runs `maxMin`
 /// it stands at the far side. PowerPoint for Mac 16.113 drew a column chart whose value axis
 /// ran `maxMin` with its category labels and title along the top, one whose category axis
 /// ran `maxMin` with its value labels and title on the right, and the same of a horizontal
 /// bar chart with the two axes' parts swapped.
+///
+/// Labels stated `low` or `high` stand along the low or the high end of the axis theirs crosses,
+/// whichever way that runs and wherever their own axis stands; its title stays on the axis' own
+/// side. Read in PowerPoint 16.114 of columns, bars and scatter charts whose axes stand at either
+/// end and run either way (`testing/powerpoint-probes/chart-drawing`, `layers` and `scatters`).
 pub(crate) fn axis_sides(chart: &ChartData<'_>) -> AxisSides {
     let reversed = |axis: Option<&ChartAxis<'_>>| axis.and_then(|a| a.reverse_order) == Some(true);
-    if matches!(
-        chart.chart_type,
-        ChartType::Scatter | ChartType::Bubble | ChartType::Pie | ChartType::Doughnut
-    ) || is_round(chart)
-    {
+    if matches!(chart.chart_type, ChartType::Pie | ChartType::Doughnut) || is_round(chart) {
         return AxisSides::default();
     }
     let bar = matches!(chart.bar_direction, Some(BarDirection::Bar));
@@ -49,14 +56,28 @@ pub(crate) fn axis_sides(chart: &ChartData<'_>) -> AxisSides {
     // reversed axis turns back to the near side: `chart-look.pptx` slide 1 (a reversed
     // category axis and a value axis crossing at max kept the value axis on the left) and
     // slide 4 (a category axis crossing at max stood along the top).
-    let at_max = |axis: Option<&ChartAxis<'_>>| {
-        axis.and_then(|a| a.crosses) == Some(AxisCrosses::Max)
-            && axis.and_then(|a| a.crosses_at).is_none()
+    let vertical_right = reversed(across) != crosses_at_far_end(up);
+    let horizontal_top = reversed(up) != crosses_at_far_end(across);
+    // The side of the labels of an axis whose crossed axis has its low end on the far side.
+    let labels = |axis, low_far: bool, beside: bool| match tick_label_position(axis) {
+        Some(TickLabelPosition::Low) => low_far,
+        Some(TickLabelPosition::High) => !low_far,
+        _ => beside,
     };
     AxisSides {
-        vertical_right: reversed(across) != at_max(up),
-        horizontal_top: reversed(up) != at_max(across),
+        vertical_right,
+        horizontal_top,
+        labels_right: labels(up, reversed(across), vertical_right),
+        labels_top: labels(across, reversed(up), horizontal_top),
     }
+}
+
+/// Whether the labels of `axis` stand along a side of the plot rather than beside their axis.
+pub(crate) fn labels_along_side(axis: Option<&ChartAxis<'_>>) -> bool {
+    matches!(
+        tick_label_position(axis),
+        Some(TickLabelPosition::Low | TickLabelPosition::High)
+    )
 }
 
 /// Where the second pair's value axis stands against the plot and where its labels do.
@@ -99,8 +120,9 @@ impl Default for SecondAxisSides {
 /// An axis stating `c:crossesAt` stands at the start of that category's slot along the
 /// category axis, its labels beside it toward the axis's low end; a category at or before
 /// the first is the low end's crossing, one after the last puts the line on the plot's far
-/// edge, the labels inside the plot beside it (`side-more`, `side-at`, `side-at2`). A chart
-/// whose category axis the model does not state stands on the right.
+/// edge, the labels inside the plot beside it (`side-more`, `side-at`, `side-at2`). Slots before the
+/// first category push it into the plot. A chart whose category axis the model does not state
+/// stands on the right.
 pub(crate) fn second_axis_sides(chart: &ChartData<'_>) -> SecondAxisSides {
     let (Some(axis), Some(category)) = (
         chart.secondary_value_axis.as_ref(),
@@ -116,13 +138,14 @@ pub(crate) fn second_axis_sides(chart: &ChartData<'_>) -> SecondAxisSides {
     // last put its line and labels.
     let written_right = axis.position != Some(AxisPosition::Left);
     if let Some(at) = axis.crosses_at.filter(|a| a.is_finite()) {
-        let count = category_count(chart) + forecast_categories(chart);
+        let empty = EmptySlots::of(chart);
+        let count = category_count(chart) + empty.both();
         let slots = if points_between_categories(chart) {
             count as f64
         } else {
             count.saturating_sub(1).max(1) as f64
         };
-        let ratio = ((at - 1.0) / slots.max(1.0)).clamp(0.0, 1.0);
+        let ratio = ((at - 1.0 + empty.before as f64) / slots.max(1.0)).clamp(0.0, 1.0);
         let opposite = written_right != low_right;
         if ratio >= 1.0 && opposite {
             // The labels stand across the plot, as under `c:tickLblPos` `low` on an axis

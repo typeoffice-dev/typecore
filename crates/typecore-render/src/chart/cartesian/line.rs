@@ -1,29 +1,17 @@
-//! Line charts: each series' line through its points, its markers, error bars, labels and
-//! trendlines, and the drop lines, high-low lines and up-down bars between the series.
+//! Line charts: where the axes and the points of the series stand. [`super::layers`] draws the series.
 
 use typecore_draw::Item;
 
-use super::axes::{
-    category_axis_inside, category_reversed, level_labels, sided_axis_lines, sided_value_labels,
-    sided_value_marks,
-};
-use super::grid::{CategoryGrid, PlotScale, category_tick_marks_at, error_bars, plot_scale};
+use super::Parts;
+use super::axes::{category_axis_inside, category_reversed, level_labels, sided_value_axis};
+use super::axis_lines::sided_axis_lines;
+use super::grid::{CategoryGrid, PlotScale, plot_scale};
+use super::layers::LinePlot;
 use super::names::category_names;
-use super::points::{category_points, plotted_points, point_x, points_between_categories};
-use super::{Parts, category_count, category_label, forecast_categories};
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
-use crate::chart::common::bars::{ShadowPiece, clipped_to};
-use crate::chart::common::blanks::{held, joined, runs};
-use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
-use crate::chart::common::smooth::{line_box, line_is_smooth};
-use crate::chart::common::stroke::{LineShape, SeriesLine};
+use super::points::{plotted_points, points_between_categories};
+use crate::chart::common::axis::{value_axis_grid, value_axis_labels};
 use crate::chart::context::Chart;
-use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
-use crate::chart::label_place::Host;
-use crate::chart::levels::draws_level_rows;
-use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
-use crate::chart::scale::{Rect, baseline_ratio};
-use crate::chart::trendline::trendlines;
+use crate::chart::scale::baseline_ratio;
 use crate::error::RenderError;
 
 /// A line chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -69,60 +57,38 @@ pub(crate) fn point_span(
     (x, w, divisor)
 }
 
-/// A line or area chart's axis lines and category tick marks.
-pub(crate) fn category_axis_marks(
-    chart: &Chart<'_, '_>,
-    plot: &PlotScale,
-    plot_rect: (f64, f64, f64, f64),
-    cat_count: usize,
-) -> Result<Vec<Item>, RenderError> {
-    let inside = category_axis_inside(chart, &plot.scale);
-    let mut out = sided_axis_lines(chart, plot_rect, inside)?;
-    out.extend(sided_value_marks(chart, &plot.scale, plot_rect)?);
-    if !draws_level_rows(chart) {
-        out.extend(category_tick_marks_at(
-            chart, plot_rect, cat_count, false, inside,
-        )?);
-    }
-    Ok(out)
-}
-
-/// A line or area chart's gridlines, value labels and levels.
-pub(crate) fn category_grid_and_value_labels(
-    chart: &Chart<'_, '_>,
-    plot: &PlotScale,
-    plot_rect: (f64, f64, f64, f64),
-    cat_count: usize,
-) -> Result<Vec<Item>, RenderError> {
-    let w = plot_rect.2;
-    let mut out = CategoryGrid::of(chart, w, cat_count).items(chart, plot_rect, false)?;
-    out.extend(sided_value_labels(chart, &plot.scale, plot_rect)?);
-    out.extend(level_labels(
-        chart,
-        plot_rect,
-        cat_count,
-        category_reversed(chart),
-    )?);
-    Ok(out)
-}
-
-/// The furniture of a line chart: its gridlines, value labels and levels
-/// ([`category_grid_and_value_labels`]) and its category labels at the points' positions.
-fn category_furniture(
+/// A line or area chart's gridlines, those of the value axis, then of the category axis.
+pub(crate) fn upright_grid(
     chart: &Chart<'_, '_>,
     plot: &PlotScale,
     plot_rect: (f64, f64, f64, f64),
     cat_count: usize,
 ) -> Result<Vec<Item>, RenderError> {
     let (x, y, w, h) = plot_rect;
+    let axis = sided_value_axis(chart, plot_rect);
+    let mut out = value_axis_grid(&plot.scale, (x, y, h), axis)?;
+    let grid = CategoryGrid::of(chart, w, cat_count);
+    out.extend(grid.items(chart, plot_rect, false)?);
+    Ok(out)
+}
+
+/// The labels of the axes of a column, line or area chart: the values, and the names of the categories and
+/// their levels, each category in a slot `slot` px wide with its `middle` there.
+pub(crate) fn upright_axis_labels(
+    chart: &Chart<'_, '_>,
+    plot: &PlotScale,
+    plot_rect: (f64, f64, f64, f64),
+    (cat_count, slot): (usize, f64),
+    middle: impl Fn(usize) -> f64,
+) -> Result<Vec<Item>, RenderError> {
+    let (x, y, _, h) = plot_rect;
+    let axis = sided_value_axis(chart, plot_rect);
+    let mut out = value_axis_labels(&plot.scale, (x, y, h), axis)?;
     let inside = category_axis_inside(chart, &plot.scale);
     let line_y = inside.map(|ratio| y + h - ratio * h);
-    let mut out = category_grid_and_value_labels(chart, plot, plot_rect, cat_count)?;
-    let (px, pw, divisor) = point_span(chart, x, w, cat_count);
-    let slot = (pw / divisor.max(1.0)).abs();
-    out.extend(category_names(chart, (y, h), line_y, slot, |c| {
-        px + (c as f64 / divisor) * pw
-    })?);
+    out.extend(category_names(chart, (y, h), line_y, slot, middle)?);
+    let reversed = category_reversed(chart);
+    out.extend(level_labels(chart, plot_rect, cat_count, reversed)?);
     Ok(out)
 }
 
@@ -141,8 +107,10 @@ pub(crate) fn line_parts(
     let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
-    let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
-    let cat_count = category_count(chart) + forecast_categories(chart);
+    // The category a point belongs to and the slot it stands in.
+    let category_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
+    let slot_of = |i: usize| chart.empty.before + category_of(i);
+    let cat_count = chart.slots();
     if cat_count == 0 {
         return Ok(Vec::new());
     }
@@ -152,171 +120,57 @@ pub(crate) fn line_parts(
     };
     let scale = &plot.scale;
     let mut out = Vec::new();
-    if parts.furniture {
-        out.extend(category_furniture(chart, &plot, plot_rect, cat_count)?);
+    if parts.grid {
+        out.extend(upright_grid(chart, &plot, plot_rect, cat_count)?);
     }
     // The axis lines and tick marks lie under the line: the PDF PowerPoint 16.113.4 for Mac
     // saved of a 6 pt line lying on both 4 pt axes drew the gridlines, then the axis lines
     // and tick marks, then the line (`testing/powerpoint-probes/chart-plot-area`,
     // `axis-order`), and its data labels after both (`label-order`).
     if parts.marks {
-        out.extend(category_axis_marks(chart, &plot, plot_rect, cat_count)?);
+        out.extend(sided_axis_lines(chart, &plot, plot_rect, cat_count)?);
     }
+    let (x, w, divisor) = point_span(chart, plot_rect.0, plot_rect.2, cat_count);
+    let slot = w.abs() / divisor;
+    let axis_labels = || {
+        let middle = |c: usize| x + (c as f64 / divisor) * w;
+        upright_axis_labels(chart, &plot, plot_rect, (cat_count, slot), middle)
+    };
     if !parts.series && !parts.labels {
+        if parts.axis_labels {
+            out.extend(axis_labels()?);
+        }
         return Ok(out);
     }
-    let mut labels_out = Vec::new();
-    let series_at = out.len();
-    let (x, w, divisor) = point_span(chart, plot_rect.0, plot_rect.2, cat_count);
-    // The lines a chart draws between its points sit under the series themselves, exactly
-    // as a spreadsheet layers them.
-    let points = plotted_points(chart, &plot, &slot_of, divisor, (x, y, w, h));
-    let baseline_y = y + h - baseline_ratio(scale, chart.category_axis.as_ref()) * h;
-    if let Some(lines) = &chart.drop_lines {
-        out.extend(drop_lines(chart, lines, &points, baseline_y)?);
-    }
-    if let Some(lines) = &chart.hi_low_lines {
-        out.extend(hi_low_lines(
+    let foot = y + h - baseline_ratio(scale, chart.category_axis.as_ref()) * h;
+    // Category `n` is x = n, counted from 1.
+    let first = chart.empty.before as f64;
+    let along = |number: f64| x + ((first + number - 1.0) / divisor) * w;
+    let lines = LinePlot {
+        rect: plot_rect,
+        frame,
+        plot: &plot,
+        points: plotted_points(
             chart,
-            lines,
-            &points,
-            unstated_line_color(chart),
-            unstated_line_px(chart),
-        )?);
-    }
-    if let Some(bars) = &chart.up_down_bars {
-        out.extend(up_down_bars(
-            chart,
-            bars,
-            &points,
-            w.abs() / divisor,
-            unstated_line_color(chart),
-            unstated_line_px(chart),
-        )?);
-    }
-    let (px0, py0, pw0, ph0) = plot_rect;
-    for (s_idx, s) in chart.series.iter().enumerate() {
-        let labels = resolve_series_data_labels(chart, s);
-        let values = held(&s.values);
-        let placed: Vec<Option<(f64, f64, f64)>> = values
-            .iter()
-            .enumerate()
-            .map(|(i, slot)| {
-                slot.map(|value| {
-                    let (_, top) = plot.segment(s_idx, i, value);
-                    (
-                        point_x(
-                            x + (slot_of(i) as f64 / divisor) * w,
-                            slot_of(i),
-                            divisor,
-                            x,
-                            w,
-                        ),
-                        y + h - scale.ratio(top) * h,
-                        value,
-                    )
-                })
-            })
-            .collect();
-        let line_px = chart.series_line_px(s);
-        let places: Vec<Option<(f64, f64)>> = placed
-            .iter()
-            .map(|p| p.map(|(px, py, _)| (px, py)))
-            .collect();
-        // A chart build shows the segment into each point with that point (PowerPoint 16.114,
-        // `testing/vrt/cases/playback-graphics`: a line built by category drew Q1's marker
-        // alone, then the segment from Q1 to Q2 with Q2's marker), so with its parts apart
-        // the line is drawn a segment at a time, each keyed with the point it ends at.
-        let apart = chart.env.marks.is_some();
-        let smooth = line_is_smooth(s);
-        let pieces = SeriesLine::of(chart, s)?.through(
-            chart,
-            s,
-            &runs(&places, |i| joined(chart, s, i)),
-            LineShape { smooth, apart },
-        )?;
-        let drawn_line: Vec<Item> = pieces
-            .iter()
-            .flat_map(|(_, piece)| piece)
-            .cloned()
-            .collect();
-        // The series' own shadow and glow go under its line, drawn again under the effect
-        // filter. A shadow that scales or skews is a copy of the whole line anchored on the
-        // box of its points and cut at the plot's edges: PowerPoint 16.113.2 drew a leaning
-        // line shadow up to the plot's right side and a flipped one down to its bottom.
-        let mut under = Vec::new();
-        // The box is the drawn line's, its stroke included: a flattened copy of a smoothed
-        // line stood 3.5 px lower in PowerPoint than one anchored on the points alone.
-        let drawn: Vec<(f64, f64)> = placed.iter().flatten().map(|p| (p.0, p.1)).collect();
-        if let Some((bx, by, bw, bh)) = line_box(&drawn, smooth) {
-            let half = line_px / 2.0;
-            let bounds = Rect::new(bx - half, by - half, bw + line_px, bh + line_px);
-            let copies = chart.series_shadow_copies(
-                s,
-                &[ShadowPiece {
-                    body: drawn_line.clone(),
-                    rect: bounds,
-                }],
-            )?;
-            under.extend(clipped_to(copies, Rect::new(px0, py0, pw0, ph0))?);
-        }
-        under.extend(chart.series_under_layer(s, &drawn_line)?);
-        if apart {
-            out.extend(chart.env.mark(s_idx, None, "", under)?);
-            for (point, segment) in pieces {
-                out.extend(chart.env.mark(s_idx, Some(point), "s", segment)?);
-            }
-        } else {
-            under.extend(drawn_line);
-            out.extend(under);
-        }
-        let look = MarkerLook::of(chart, s_idx, s);
-        for (i, slot) in placed.iter().enumerate() {
-            let Some((px, py, value)) = *slot else {
-                continue;
-            };
-            let look = look.at(chart, s, i);
-            let marker = point_marker(s, i);
-            let mut point = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
-            point.extend(error_bars(chart, s, i, value, (px, py), &|v| {
-                y + h - scale.ratio(v) * h
-            })?);
-            out.extend(chart.env.mark(s_idx, Some(i), "", point)?);
-            if hidden_over_max(chart, scale, (y + h - py) / h) {
-                continue;
-            }
-            let label = category_label(
-                chart,
-                labels.as_ref(),
-                s,
-                i,
-                value,
-                Host::Point {
-                    x: px,
-                    y: py,
-                    radius: label_clearance(marker.as_ref(), &look),
-                },
-                frame,
-            )?;
-            labels_out.extend(chart.env.mark(s_idx, Some(i), "l", label)?);
-        }
-        // Category `n` is x = n, counted from 1.
-        let mut to_px =
-            |n: f64, v: f64| (x + ((n - 1.0) / divisor) * w, y + h - scale.ratio(v) * h);
-        let trends = trendlines(
-            chart,
-            &s.trendlines,
-            &category_points(&s.values, &slot_of),
-            frame,
-            &mut to_px,
-        )?;
-        out.extend(chart.env.mark(s_idx, None, "t", trends)?);
-    }
-    if !parts.series {
-        out.truncate(series_at);
+            &plot,
+            &slot_of,
+            (divisor, chart.empty.ends(cat_count)),
+            (x, y, w, h),
+        ),
+        along: &along,
+        category_of: &category_of,
+        slot,
+        foot,
+    };
+    let (series, words) = lines.drawn(chart)?;
+    if parts.series {
+        out.extend(series);
     }
     if parts.labels {
-        out.extend(labels_out);
+        out.extend(words);
+    }
+    if parts.axis_labels {
+        out.extend(axis_labels()?);
     }
     Ok(out)
 }

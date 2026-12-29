@@ -1,6 +1,8 @@
 //! Values as labels draw them, and series stacked and laid out in slots.
 
-use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries, PointName};
+use typecore_model::chart::{
+    AxisGroup, ChartAxis, ChartData, ChartGrouping, ChartSeries, PointName,
+};
 use typecore_units::float::det_powi;
 
 use crate::chart::dates::serial_text;
@@ -91,6 +93,39 @@ pub(crate) fn stacking(chart: &ChartData<'_>) -> Stacking {
     }
 }
 
+/// The format code of the labels of `axis`, a value axis of `chart`: the one it states, but `0%` where its
+/// charts stack to the whole and its labels take their source's format, or state none.
+///
+/// PowerPoint 16.114 for Mac wrote 0% to 120% beside percent-stacked columns and lines whose axis said
+/// `General` linked to the source (`testing/powerpoint-probes/chart-drawing`, `errors`).
+pub(crate) fn axis_code<'a>(
+    chart: &ChartData<'_>,
+    axis: Option<&'a ChartAxis<'_>>,
+) -> Option<&'a str> {
+    let axis = axis?;
+    let stated = axis.number_format.as_ref();
+    let linked = stated.is_none_or(|format| format.source_linked == Some(true));
+    if linked && of_shares(chart, axis) {
+        return Some("0%");
+    }
+    stated.map(|format| format.format_code.as_str())
+}
+
+/// Whether a chart over the value axis `axis` of `chart` stacks its values to the whole.
+fn of_shares(chart: &ChartData<'_>, axis: &ChartAxis<'_>) -> bool {
+    if !chart.is_combo {
+        return stacking(chart) == Stacking::Percent;
+    }
+    let second = chart.secondary_value_axis.as_ref();
+    let pair = if second.is_some_and(|second| std::ptr::eq(second, axis)) {
+        AxisGroup::Secondary
+    } else {
+        AxisGroup::Primary
+    };
+    let mut over = chart.sub_charts.iter().filter(|sub| sub.axis_group == pair);
+    over.any(|sub| sub.grouping == Some(ChartGrouping::PercentStacked))
+}
+
 /// Where each series' segment starts and ends once the series below it have been stacked.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StackLayout {
@@ -102,6 +137,24 @@ pub(crate) struct StackLayout {
     pub max: f64,
     /// The lowest point any stack reaches; `0.0` when nothing is negative.
     pub min: f64,
+    /// `units[category]`: what 1 of the numbers of a category comes to in its stack, 1 over the sum of
+    /// their magnitudes in percent mode and otherwise 1.
+    pub units: Vec<f64>,
+}
+
+impl StackLayout {
+    /// The value the segment of a series ends at in a category.
+    pub(crate) fn top(&self, series: usize, category: usize) -> f64 {
+        let row = self.tops.get(series);
+        row.and_then(|row| row.get(category))
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    /// What 1 of the numbers of a category comes to in its stack.
+    pub(crate) fn unit(&self, category: usize) -> f64 {
+        self.units.get(category).copied().unwrap_or(1.0)
+    }
 }
 
 /// The series of one chart stacked, category by category.
@@ -118,6 +171,7 @@ pub(crate) fn stack_layout(
     let mut tops = vec![vec![0.0; cat_count]; series.len()];
     let mut max = 0.0_f64;
     let mut min = 0.0_f64;
+    let mut units = Vec::with_capacity(cat_count);
     for c in 0..cat_count {
         let total: f64 = series
             .iter()
@@ -125,6 +179,11 @@ pub(crate) fn stack_layout(
             .filter(|v| v.is_finite())
             .map(|v| v.abs())
             .sum();
+        units.push(match (percent, total) {
+            (false, _) => 1.0,
+            (true, 0.0) => 0.0,
+            (true, total) => 1.0 / total,
+        });
         let mut up = 0.0_f64;
         let mut down = 0.0_f64;
         for (s_idx, s) in series.iter().enumerate() {
@@ -157,6 +216,7 @@ pub(crate) fn stack_layout(
         tops,
         max,
         min,
+        units,
     }
 }
 

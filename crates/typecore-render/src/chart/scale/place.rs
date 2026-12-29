@@ -111,6 +111,17 @@ pub(crate) fn axis_is_deleted(axis: Option<&ChartAxis<'_>>) -> bool {
     axis.is_some_and(|a| a.delete.unwrap_or(true))
 }
 
+/// `value` where `axis` has a place for it, else not a number ([`super::AxisScale::place`]), for an axis whose
+/// scale is not known yet.
+pub(crate) fn on_axis(axis: Option<&ChartAxis<'_>>, value: f64) -> f64 {
+    let base = axis.and_then(|axis| axis.log_base);
+    if base.is_some_and(|base| base > 1.0) && value <= 0.0 {
+        f64::NAN
+    } else {
+        value
+    }
+}
+
 /// Where the axis's labels sit; `None` means the source stated nothing,
 /// and the labels keep their place beside the axis.
 pub(crate) fn tick_label_position(axis: Option<&ChartAxis<'_>>) -> Option<TickLabelPosition> {

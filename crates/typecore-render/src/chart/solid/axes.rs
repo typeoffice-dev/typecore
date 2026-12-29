@@ -12,12 +12,13 @@ use super::plot::Plot3d;
 use super::sides::Edge;
 use super::space::Space;
 use crate::chart::cartesian::axes::{category_labels_drawn, category_reversed};
-use crate::chart::cartesian::grid::{CategorySlots, category_tick_marks_at};
+use crate::chart::cartesian::axis_lines::category_tick_marks_at;
+use crate::chart::cartesian::grid::CategorySlots;
 use crate::chart::cartesian::names::set_category_names;
 use crate::chart::common::axis::{
-    Stand, axis_line, axis_text, value_axis_options, value_axis_parts,
+    Stand, axis_line, axis_text, value_axis_labels, value_axis_marks, value_axis_options,
 };
-use crate::chart::common::values::value_text;
+use crate::chart::common::values::{axis_code, value_text};
 use crate::chart::common::{UNSTATED_TICK_MARK, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::paint::segment;
@@ -94,8 +95,9 @@ fn front_values(
     options.line_x = Some(foot.x);
     options.on_box = true;
     let scale = &box3d.scale.scale;
-    let (labels, mut out) = value_axis_parts(scale, foot.x, head.y, foot.y - head.y, options)?;
-    out.extend(labels);
+    let at = (foot.x, head.y, foot.y - head.y);
+    let mut out = value_axis_marks(scale, at, options)?;
+    out.extend(value_axis_labels(scale, at, options)?);
     Ok(out)
 }
 
@@ -113,7 +115,7 @@ fn front_names(
         (left, line.from.y, width, 0.0),
         box3d.cat_count,
         false,
-        Some(0.0),
+        Some((0.0, 1.0)),
     )?;
     let slots = CategorySlots::of(chart, width, box3d.cat_count);
     let turned = category_reversed(chart);
@@ -216,9 +218,7 @@ fn value_axis(
     if axis_is_deleted(axis) {
         return Ok(Vec::new());
     }
-    let format = axis
-        .and_then(|a| a.number_format.as_ref())
-        .map(|f| f.format_code.as_str());
+    let format = axis_code(chart, axis);
     let divisor = unit_divisor(axis);
     let ticks: Vec<(f64, String)> = scale
         .ticks

@@ -105,3 +105,43 @@ fn a_marker_label_stands_by_the_markers_edge() {
     assert_eq!(side.anchor, Anchor::Middle);
     assert!(side.centre.0 > 50.0 + 4.67 + GAP_SIDE, "{side:?}");
 }
+
+/// PowerPoint 16.114, `chart-drawing`, `layers`: at 18 pt the label of a column of its own shorter than a line,
+/// in its middle, at its end or at its base, stood 9.52 pt over the base, and that of one below zero 21.42 pt
+/// under it; in a stack each stood at its own place.
+#[test]
+fn the_label_of_a_short_bar_keeps_clear_of_its_base() {
+    let g = geom(24.0);
+    let column = |tip: f64, stacked: bool| Host::Column {
+        x: 0.0,
+        tip,
+        base: 100.0,
+        stacked,
+    };
+    let bar = |tip: f64| Host::Bar {
+        y: 0.0,
+        tip,
+        base: 100.0,
+        stacked: false,
+    };
+    let pt = 4.0 / 3.0;
+    for pos in [
+        LabelPosition::Ctr,
+        LabelPosition::InBase,
+        LabelPosition::InEnd,
+    ] {
+        let up = |host: Host| (100.0 - place(&host, Some(pos), &g).y) / pt;
+        assert!((up(column(96.0, false)) - 9.52).abs() < 0.35, "{pos:?}");
+        assert!((up(column(104.0, false)) + 21.42).abs() < 0.35, "{pos:?}");
+        // The left edge of the words stands 6 pt past the base, and of a bar to the left their right one.
+        let over = |host: Host| {
+            let at = place(&host, Some(pos), &g);
+            (at.centre.0 - 100.0).abs() - g.width / 2.0
+        };
+        assert!((over(bar(104.0)) - 8.0).abs() < 0.1, "{pos:?}");
+        assert!((over(bar(96.0)) - 8.0).abs() < 0.1, "{pos:?}");
+    }
+    let middle = place(&column(96.0, true), Some(LabelPosition::Ctr), &g);
+    let end = place(&column(96.0, true), Some(LabelPosition::InEnd), &g);
+    assert!(middle.centre.1 > 97.0 && end.centre.1 > 110.0);
+}

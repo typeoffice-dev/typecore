@@ -17,12 +17,11 @@ mod names;
 mod radar;
 mod second;
 pub(crate) mod sides;
+pub(crate) mod titles;
 mod turned;
 mod units;
 
-use typecore_model::chart::{
-    BarDirection, ChartAxis, ChartType, LegendPosition, TickLabelPosition,
-};
+use typecore_model::chart::{BarDirection, ChartAxis, ChartType, LegendPosition};
 
 use self::axes::{SOLID_LABEL_SCALE, labels_drawn};
 use self::bands::{Bands, foot_band, manual_plot, places_plot, title_gap};
@@ -31,21 +30,18 @@ use self::names::{level_band, set_names};
 use self::radar::radar_layout;
 pub(crate) use self::second::SecondAxisPlace;
 use self::second::{FirstSide, Second};
-use self::sides::{axis_sides, is_round};
+use self::sides::{axis_sides, is_round, labels_along_side};
 use self::turned::{Flat, Turned};
 use self::units::Units;
 use crate::chart::cartesian::axes::{
-    category_axis_inside_in, scatter_axes_inside, value_axis_inside,
+    band_at_far_end, category_axis_inside_in, scatter_axes_inside, value_axis_inside,
 };
-use crate::chart::cartesian::scatter::scatter_scales;
 use crate::chart::common::axis::{Names, axis_text};
-use crate::chart::common::unit_divisor;
-use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{
     AXIS_TITLE_SHARE, EDGE, INSET, SIDE_LABEL_LEFT, SIDE_LABEL_TOP, TOP_RIGHT_GAP, TOP_RIGHT_LIFT,
 };
-use crate::chart::scale::{Rect, resolve_layout, tick_label_position};
+use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::table::{TABLE_FOOT_MARGIN, TABLE_MARGIN, table_room};
 use crate::chart::text::UnitLabel;
 use crate::error::RenderError;
@@ -205,40 +201,22 @@ pub(crate) fn chart_layout(
     };
     let outer = Rect::new(left, top, right - left, bottom - top);
     let sides = axis_sides(chart);
-    // A scatter axis stating `crossesAt` above its crossing axis's low end keeps its labels
-    // inside the plot, so the frame holds no band for them; nor does a category axis
-    // standing inside its plot.
-    let scatter_inside = matches!(chart.chart_type, ChartType::Scatter);
-    let (mut y_axis_inside, mut x_axis_inside) = if scatter_inside {
+    // An axis standing inside the plot keeps its labels beside it there, so the frame holds no band
+    // for them, unless it states them along a side of the plot.
+    let (up_inside, across_inside) = if chart.chart_type == ChartType::Scatter {
         scatter_axes_inside(chart, outer.w, outer.h)?
-    } else {
+    } else if scatter {
         (false, false)
-    };
-    // Its labels stay under the plot (`low`) or go over it (`high`) when the axis states
-    // so, which keeps the band they need.
-    let mut labels_over = false;
-    if !scatter && category_axis_inside_in(chart, outer.w, outer.h)? {
-        let position = tick_label_position(chart.category_axis.as_ref());
+    } else {
+        let category = category_axis_inside_in(chart, outer.w, outer.h)?;
         if bar {
-            y_axis_inside = !matches!(
-                position,
-                Some(TickLabelPosition::Low | TickLabelPosition::High)
-            );
+            (category, false)
         } else {
-            x_axis_inside = position != Some(TickLabelPosition::Low);
-            labels_over = position == Some(TickLabelPosition::High);
+            (value_axis_inside(chart).is_some(), category)
         }
-    }
-    // A value axis standing inside the plot keeps its labels beside it there, so the frame
-    // holds no band for them.
-    if !scatter
-        && !bar
-        && value_axis_inside(chart).is_some()
-        && tick_label_position(chart.value_axis.as_ref()) != Some(TickLabelPosition::Low)
-        && tick_label_position(chart.value_axis.as_ref()) != Some(TickLabelPosition::High)
-    {
-        y_axis_inside = true;
-    }
+    };
+    let y_axis_inside = up_inside && !labels_along_side(left_axis);
+    let x_axis_inside = across_inside && !labels_along_side(bottom_axis);
     let mut bands = Bands {
         sides,
         ..Bands::default()
@@ -260,9 +238,7 @@ pub(crate) fn chart_layout(
     let mut first_band = 0.0;
     let drawn_left = left_axis.filter(|a| labels_drawn(Some(a)));
     let drawn_bottom = bottom_axis.filter(|a| labels_drawn(Some(a)));
-    if let Some(axis) = drawn_left {
-        bands.left_labels_high = tick_label_position(Some(axis)) == Some(TickLabelPosition::High);
-    }
+    let (left_titled, bottom_titled) = bands.titles_beyond();
     if left_is_value && let Some(axis) = drawn_left {
         let (lw, _) = chart.side_label_extent(axis, true, outer.h, false)?;
         let text = axis_text(chart, Some(axis))?;
@@ -271,22 +247,18 @@ pub(crate) fn chart_layout(
             // start at the inset, and the plot stands their offset past the widest.
             first_band =
                 text.value_room_beside(lw).0 + SIDE_LABEL_LEFT - INSET + text.side_offset();
-            bands.left_labels = first_band + title_gap(left_title_size.is_some());
+            bands.left_labels = first_band + title_gap(left_titled);
         }
     }
     if bottom_is_value && let Some(axis) = drawn_bottom {
         let (lw, _) = chart.side_label_extent(axis, true, outer.w, true)?;
         let text = axis_text(chart, Some(axis))?;
-        let (extent, reach) = text.value_room_along(lw);
-        let band = foot_band(&text, extent) + title_gap(bottom_title_size.is_some());
-        if labels_over {
-            bands.top_labels = band;
-        } else if !x_axis_inside {
-            bands.bottom_labels = band;
+        if !x_axis_inside {
+            bands.bottom_labels =
+                foot_band(&text, text.value_band_along(lw)) + title_gap(bottom_titled);
         }
-        // A value axis along the bottom centres its last label on the plot's right edge,
-        // and the plot gives up what reaches past it.
-        bands.right_overhang = reach;
+        // Its labels stand around their ticks, the first and the last around the plot's sides.
+        (bands.ends.left, bands.ends.right) = chart.end_value_reach(axis, outer.w)?;
     }
     let units = Units::of(
         chart,
@@ -302,7 +274,7 @@ pub(crate) fn chart_layout(
         if !y_axis_inside {
             let text = axis_text(chart, Some(axis))?;
             first_band = set.extent + SIDE_LABEL_LEFT - INSET + text.side_offset();
-            bands.left_labels = first_band + title_gap(left_title_size.is_some());
+            bands.left_labels = first_band + title_gap(left_titled);
         }
         bands.name_ends_up = set.ends;
         names = Some(set);
@@ -316,8 +288,7 @@ pub(crate) fn chart_layout(
         None
     };
     if let Some(m) = &table {
-        bands.bottom_labels =
-            m.height() - TABLE_FOOT_MARGIN + title_gap(bottom_title_size.is_some());
+        bands.bottom_labels = m.height() - TABLE_FOOT_MARGIN + title_gap(bottom_titled);
         bands.left_labels = bands.left_labels.max(TABLE_MARGIN + m.key);
     }
     let second = Second::of(
@@ -335,15 +306,12 @@ pub(crate) fn chart_layout(
         if table.is_some() {
             // The table's rows hold the names; the plot still stands clear of half of the ones
             // at its ends.
-            (bands.edge_left, bands.edge_right) = chart.end_label_halves(axis)?;
+            (bands.ends.left, bands.ends.right) = chart.end_label_halves(axis)?;
         } else {
             let set = set_names(chart, axis, (w, h), outer, &bands)?;
             let text = axis_text(chart, Some(axis))?;
-            let band = foot_band(&text, set.extent) + title_gap(bottom_title_size.is_some());
-            if labels_over {
-                bands.top_labels = band;
-            } else if !x_axis_inside {
-                bands.bottom_labels = band;
+            if !x_axis_inside {
+                bands.bottom_labels = foot_band(&text, set.extent) + title_gap(bottom_titled);
             }
             bands.name_ends = set.ends;
             names = Some(set);
@@ -376,33 +344,6 @@ pub(crate) fn chart_layout(
         let axis = if bar { drawn_left } else { drawn_bottom };
         level_band(chart, axis, bar, &mut bands);
     }
-    // With a scatter chart's Y axis inside the plot nothing stands left of it, and the X
-    // axis's first label centres on its left edge. The same holds for a bar chart whose
-    // category axis stands inside the plot: the value axis's first label centres on the
-    // plot's left edge (`chart-cross.pptx` slide 14: the plot began at the inset plus half
-    // of "0").
-    if bar
-        && !scatter
-        && y_axis_inside
-        && let Some(axis) = drawn_bottom
-    {
-        let texts = chart.value_scale_texts(axis, outer.w, true)?;
-        if let Some(first) = texts.and_then(|t| t.first().cloned()) {
-            bands.edge_left = chart.label_extent_of(axis, &[first])?.0 / 2.0;
-        }
-    }
-    if scatter_inside
-        && y_axis_inside
-        && let Some(axis) = drawn_bottom
-    {
-        let (x_scale, _) = scatter_scales(chart, outer.w, outer.h)?;
-        let format = axis.number_format.as_ref().map(|f| f.format_code.as_str());
-        let divisor = unit_divisor(Some(axis));
-        if let Some(first) = x_scale.ticks.first() {
-            let text = value_text(first / divisor, format);
-            bands.edge_left = chart.label_extent_of(axis, &[text])?.0 / 2.0;
-        }
-    }
     // A 3D chart's axes stand on the sides of the page its box turns them to; a data table keeps
     // its place under a flat plot's foot.
     let turned = if table.is_none() {
@@ -418,9 +359,10 @@ pub(crate) fn chart_layout(
     } else {
         None
     };
-    // The plot's top stands clear of the taller of the two sides' value labels
-    // (`right-labels`: 18 and 24 pt labels up the right over 10 pt ones up the left stood it
-    // at 5 pt plus half of their line, as up the left).
+    // The plot's top and its foot stand clear of the value labels at the ends of either side
+    // (`right-labels`: 18 and 24 pt labels up the right over 10 pt ones up the left stood the top
+    // at 5 pt plus half of their line, as up the left). The second axis of horizontal bars keeps only
+    // the top clear, and so does the box of a 3D chart, whose foot is its floor.
     let side_labels = [
         drawn_left.filter(|_| left_is_value),
         chart
@@ -429,45 +371,79 @@ pub(crate) fn chart_layout(
             .filter(|a| labels_drawn(Some(a))),
     ];
     for axis in side_labels.into_iter().flatten() {
-        let (lw, _) = chart.label_extent(axis, true)?;
-        let (_, reach) = axis_text(chart, Some(axis))?.value_room_beside(lw);
-        bands.top_overhang = bands.top_overhang.max(reach);
-        bands.top_label_reach = bands.top_label_reach.max(SIDE_LABEL_TOP + reach);
+        let text = axis_text(chart, Some(axis))?;
+        let [low, high] = chart
+            .end_value_labels(axis, outer.h, false)?
+            .map(|label| chart.body_width(axis.text_properties, &label));
+        bands.ends.top = bands.ends.top.max(text.value_room_beside(high?).1);
+        if !bar && turned.is_none() {
+            bands.ends.foot = bands.ends.foot.max(text.value_room_beside(low?).1);
+        }
     }
 
     let plot = match chart.plot_area_layout.as_ref() {
         Some(layout) if places_plot(layout) => manual_plot(layout, (w, h), outer, &bands),
-        _ => bands.inner(outer, true),
+        _ => {
+            if chart.chart_type == ChartType::Scatter && sides.horizontal_top && sides.labels_top {
+                let gap = title_gap(bottom_titled);
+                let foot = if bands.ends.foot > 0.0 {
+                    outer.h + INSET - SIDE_LABEL_TOP
+                } else {
+                    outer.h
+                };
+                let band = (bands.bottom_labels - gap).max(0.0);
+                bands.bottom_labels =
+                    band_at_far_end(chart, (outer.w, outer.h), (band, foot))? + gap;
+            }
+            bands.inner(outer, true)
+        }
     };
 
     // Beside the second pair's value axis both titles stand outside both axes' labels.
-    let beside_second = chart.secondary_value_axis.is_some()
-        && left_title_size.is_some()
-        && !bands.left_labels_high;
+    let beside_second = chart.secondary_value_axis.is_some() && left_title_size.is_some();
+    let (left_titled, bottom_titled) = bands.titles_beyond();
+    let past = |titled: bool, labels: f64| if titled { labels } else { 0.0 };
+    let stated = chart.plot_area_layout.as_ref().is_some_and(places_plot);
+    let kept = |at: f64, size: f64, whole: f64| {
+        if stated {
+            at.min(whole - size).max(0.0)
+        } else {
+            at
+        }
+    };
+    let (past_left, past_bottom) = (
+        past(left_titled, bands.left_labels),
+        past(bottom_titled, bands.bottom_labels),
+    );
     let (first_x, second_title) = second.titles(
         plot,
         beside_second.then_some((sides.vertical_right, bands.left_title)),
     );
+    // The titles stay in the frame, over the labels of a plot stated too near its edge
+    // (`testing/powerpoint-probes/chart-drawing`, `layers`: 18 pt titles beside plots of 0.5 by 0.4 of
+    // the frame at its left edge and its foot).
     let left_title = left_title_size.map(|(tw, th)| {
+        let x = first_x.unwrap_or(if sides.vertical_right {
+            plot.x + plot.w + past_left
+        } else {
+            plot.x - past_left - bands.left_title
+        });
         Rect::new(
-            first_x.unwrap_or(if sides.vertical_right {
-                plot.x + plot.w + bands.left_labels
-            } else {
-                plot.x - bands.left_labels - bands.left_title
-            }),
+            kept(x, bands.left_title, w),
             plot.y + (plot.h - tw) / 2.0,
             th,
             tw,
         )
     });
     let bottom_title = bottom_title_size.map(|(tw, th)| {
+        let y = if sides.horizontal_top {
+            plot.y - past_bottom - th
+        } else {
+            plot.y + plot.h + past_bottom
+        };
         Rect::new(
             plot.x + (plot.w - tw) / 2.0,
-            if sides.horizontal_top {
-                plot.y - bands.bottom_labels - th
-            } else {
-                plot.y + plot.h + bands.bottom_labels
-            },
+            kept(y, bands.bottom_title, h),
             tw,
             th,
         )

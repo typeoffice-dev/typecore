@@ -1,13 +1,16 @@
 //! Scatter charts: points placed by their own x values on two value axes. PowerPoint 16.114
 //! for Mac ignores `c:scatterStyle`: each series draws its line, its markers and its data
 //! labels as its own `c:spPr`, `c:marker` and `c:dLbls` state them
-//! (`testing/powerpoint-probes/chart-plot-area`, `scatter-labels`).
+//! (`testing/powerpoint-probes/chart-plot-area`, `scatter-labels`). It stands them over one another as in a
+//! line chart: the error bars of every series, those that draw a line, each with its markers, the markers of
+//! those that draw none, and the data labels of each series, its trendlines over them
+//! (`chart-drawing`, `scatters`).
 
 use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
-use super::axes::value_axes_parts;
-use super::grid::error_bars;
+use super::axes::ValueAxes;
+use super::empty_slots::widened;
 use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::blanks::{held, joined, runs};
 use crate::chart::common::colors::point_color;
@@ -15,10 +18,12 @@ use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
 use crate::chart::common::smooth::line_is_smooth;
 use crate::chart::common::stroke::{LineShape, SeriesLine};
+use crate::chart::common::within::{series_box, shows, within};
 use crate::chart::context::Chart;
+use crate::chart::error_bars::{ErrorAxis, error_bars, reach};
 use crate::chart::label_place::Host;
 use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
-use crate::chart::scale::{AxisScale, Padding, build_scale};
+use crate::chart::scale::{AxisScale, Padding, build_scale, on_axis};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
 
@@ -27,6 +32,13 @@ use crate::error::RenderError;
 /// series without x values.
 pub(crate) fn scatter_x(xs: &[f64], i: usize) -> f64 {
     xs.get(i).copied().unwrap_or((i + 1) as f64)
+}
+
+/// Where the points of a scatter series stand along the axis across, each at its [`scatter_x`].
+fn numbers_across(series: &ChartSeries<'_>) -> Vec<f64> {
+    let stated = series.x_values.as_deref().unwrap_or(&[]);
+    let points = 0..series.values.len();
+    points.map(|i| scatter_x(stated, i)).collect()
 }
 
 /// A scatter chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -69,16 +81,26 @@ pub(crate) fn scatter_scales(
     if x_min > x_max {
         (x_min, x_max) = (0.0, 1.0);
     }
+    let (mut across, mut up) = ((x_min, x_max), (y_min, y_max));
+    for series in chart.series.iter().filter(|s| !s.error_bars.is_empty()) {
+        let numbers = numbers_across(series);
+        let place = |number| on_axis(chart.category_axis.as_ref(), number);
+        let axis = ErrorAxis::beside(true, &numbers, &place);
+        across = widened(across, reach(series, &axis));
+        let place = |value| on_axis(chart.value_axis.as_ref(), value);
+        let axis = ErrorAxis::of(false, &series.values, &place);
+        up = widened(up, reach(series, &axis));
+    }
     let scale = build_scale(
         chart.value_axis.as_ref(),
-        y_min,
-        y_max,
+        up.0,
+        up.1,
         fitted_range(chart, chart.value_axis.as_ref(), h, false, Padding::Scatter)?,
     );
     let x_scale = build_scale(
         chart.category_axis.as_ref(),
-        x_min,
-        x_max,
+        across.0,
+        across.1,
         fitted_range(
             chart,
             chart.category_axis.as_ref(),
@@ -103,37 +125,50 @@ pub(crate) fn scatter_parts(
     }
     let (x_scale, scale) = scatter_scales(chart, w, h)?;
     let to_x = |value: f64| x + x_scale.ratio(value) * w;
+    let to_y = |value: f64| y + h - scale.ratio(value) * h;
     // The axis lines and tick marks lie under the series and the data labels over every
     // series: PowerPoint 16.114 for Mac drew a scatter chart's gridlines, its axis lines and
     // tick marks, each series' line and markers, then every series' labels, alone and as the
     // first pair's only chart in a combination, where its axis lines came after the second
     // pair's columns or area (`testing/powerpoint-probes/chart-plot-area`, `scatter-stock`
     // and `line-labels`).
-    let (furniture, marks) = value_axes_parts(chart, &x_scale, &scale, plot_rect)?;
+    let axes = ValueAxes::of(chart, &x_scale, &scale, plot_rect);
     let mut out = Vec::new();
-    if parts.furniture {
-        out.extend(furniture);
+    if parts.grid {
+        out.extend(axes.grid()?);
     }
     if parts.marks {
-        out.extend(marks);
+        out.extend(axes.lines()?);
     }
     if !parts.series && !parts.labels {
+        if parts.axis_labels {
+            out.extend(axes.labels()?);
+        }
         return Ok(out);
     }
-    let mut labels_out = Vec::new();
-    let series_at = out.len();
+    let (mut errors, mut lined, mut bare, mut words) = (vec![], vec![], vec![], vec![]);
     for (s_idx, s) in chart.series.iter().enumerate() {
         let look = MarkerLook::of(chart, s_idx, s);
-        let xs = s.x_values.as_deref().unwrap_or(&[]);
-        let values = held(&s.values);
-        let placed: Vec<Option<(f64, f64)>> = values
+        let across = numbers_across(s);
+        let placed: Vec<Option<(f64, f64)>> = held(&s.values)
             .iter()
-            .enumerate()
-            .map(|(i, slot)| {
-                let (x_val, y_val) = (scatter_x(xs, i), (*slot)?);
-                (!x_val.is_nan()).then(|| (to_x(x_val), y + h - scale.ratio(y_val) * h))
+            .zip(&across)
+            .map(|(value, across)| {
+                let value = (*value)?;
+                (!across.is_nan()).then(|| (to_x(*across), to_y(value)))
             })
             .collect();
+        let ends_x = |value: f64| x + x_scale.place(value) * w;
+        let ends_y = |value: f64| y + h - scale.place(value) * h;
+        let value_axis = ErrorAxis::of(false, &s.values, &ends_y);
+        let across_axis = ErrorAxis::beside(true, &across, &ends_x);
+        errors.extend(error_bars(
+            chart,
+            (s_idx, s),
+            &placed,
+            [&value_axis, &across_axis],
+            plot_rect,
+        )?);
         // With its parts apart the line is drawn a segment at a time, each keyed with the point it
         // ends at, as a line chart's is.
         let shape = LineShape {
@@ -141,49 +176,51 @@ pub(crate) fn scatter_parts(
             apart: chart.env.marks.is_some(),
         };
         let runs = runs(&placed, |i| joined(chart, s, i));
+        let cut_at = series_box(plot_rect);
+        let mut line = Vec::new();
         for (point, piece) in SeriesLine::of(chart, s)?.through(chart, s, &runs, shape)? {
-            out.extend(chart.env.mark(s_idx, Some(point), "s", piece)?);
+            line.extend(chart.mark_within((s_idx, Some(point), "s"), piece, cut_at)?);
         }
-        let (markers, labels) = scatter_markers(
-            chart,
-            (s_idx, s),
-            &look,
-            &placed,
-            &|v| y + h - scale.ratio(v) * h,
-            frame,
-        )?;
-        out.extend(markers);
-        labels_out.extend(labels);
+        let into = if line.is_empty() {
+            &mut bare
+        } else {
+            &mut lined
+        };
+        into.extend(within(line, cut_at)?);
+        let boxes = (frame, plot_rect);
+        let (markers, labels) = scatter_markers(chart, (s_idx, s), &look, &placed, boxes)?;
+        into.extend(markers);
+        words.extend(labels);
         // A scatter series' trendline is fitted to the points' own X values (slide 17 of
         // `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx`).
-        let points: Vec<(f64, f64)> = s
-            .values
+        let points: Vec<(f64, f64)> = across
             .iter()
-            .enumerate()
-            .map(|(i, v)| (scatter_x(xs, i), *v))
+            .copied()
+            .zip(s.values.iter().copied())
             .collect();
-        let mut to_px = |vx: f64, vy: f64| (to_x(vx), y + h - scale.ratio(vy) * h);
-        let trends = trendlines(chart, &s.trendlines, &points, frame, &mut to_px)?;
-        out.extend(chart.env.mark(s_idx, None, "t", trends)?);
+        let mut to_px = |across: f64, up: f64| (to_x(across), to_y(up));
+        let trends = trendlines(chart, &s.trendlines, &points, boxes, &mut to_px)?;
+        words.extend(chart.env.mark(s_idx, None, "t", trends)?);
     }
-    if !parts.series {
-        out.truncate(series_at);
+    if parts.series {
+        out.extend([errors, lined, bare].concat());
     }
     if parts.labels {
-        out.extend(labels_out);
+        out.extend(words);
+    }
+    if parts.axis_labels {
+        out.extend(axes.labels()?);
     }
     Ok(out)
 }
 
-/// The markers and error bars of one scatter series at its placed points, and apart from
-/// them its data labels.
+/// The markers of one scatter series at its placed points, and apart from them its data labels.
 fn scatter_markers<'e>(
     chart: &Chart<'_, 'e>,
     (s_idx, s): (usize, &ChartSeries<'e>),
     look: &MarkerLook,
     placed: &[Option<(f64, f64)>],
-    to_y: &dyn Fn(f64) -> f64,
-    frame: (f64, f64),
+    (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
 ) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
     let labels = resolve_series_data_labels(chart, s);
     let mut out = Vec::new();
@@ -194,10 +231,11 @@ fn scatter_markers<'e>(
         };
         let look = look.at(chart, s, i);
         let marker = point_marker(s, i);
-        let mut point = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
+        if shows(plot, (px, py)) {
+            let drawn = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
+            out.extend(chart.env.mark(s_idx, Some(i), "", drawn)?);
+        }
         let value = s.values.get(i).copied().unwrap_or(0.0);
-        point.extend(error_bars(chart, s, i, value, (px, py), to_y)?);
-        out.extend(chart.env.mark(s_idx, Some(i), "", point)?);
         let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {
             continue;
         };

@@ -175,7 +175,6 @@ impl Turned {
             .map(|room| room.reach)
             .fold(0.0, f64::max);
         bands.sides = AxisSides::default();
-        bands.left_labels_high = false;
         bands.top_labels = self.side(Way::Over);
         bands.left_title = if self.upright.way == Way::Left && self.upright.total() >= left {
             self.upright.title_band
@@ -203,14 +202,14 @@ impl Turned {
                     Some(t) => Ok(chart.label_extent_of(axis, std::slice::from_ref(t))?.0 / 2.0),
                     None => Ok::<f64, RenderError>(0.0),
                 };
-                bands.edge_left = half(texts.first())?;
+                bands.ends.left = half(texts.first())?;
                 last = half(texts.last())?;
             }
         } else if let Some(axis) = flat.level.filter(|a| labels_drawn(Some(a)))
             && self.level.way == Way::Under
             && !points_between_categories(chart)
         {
-            (bands.edge_left, last) = chart.end_label_halves(axis)?;
+            (bands.ends.left, last) = chart.end_label_halves(axis)?;
         }
         if chart.chart_type == ChartType::Surface
             && let Some(axis) = chart.series_axis.as_ref().filter(|a| labels_drawn(Some(a)))
@@ -220,8 +219,8 @@ impl Turned {
             let half = chart.label_extent_of(axis, &[name])?.0 / 2.0;
             last = last.max(half + SIDE_LABEL_LEFT - INSET);
         }
-        bands.right_overhang = right.max(last);
-        bands.edge_right = 0.0;
+        bands.right_labels = right.max(last);
+        bands.ends.right = 0.0;
         bands.name_ends_up = (0.0, 0.0);
         if !self.flat_front {
             bands.name_ends = (0.0, 0.0);
@@ -316,8 +315,7 @@ fn level_room(
         return Ok(room);
     };
     let values = chart.bar_direction == Some(BarDirection::Bar);
-    // The flat layout has the names under the plot, or over it for an axis inside it.
-    let flat_names = bands.bottom_labels.max(bands.top_labels);
+    let flat_names = bands.bottom_labels;
     let level_names = matches!(way, Way::Under | Way::Over);
     if level_names && leans.flat_front && !values && flat_names > 0.0 {
         room.labels = flat_names;

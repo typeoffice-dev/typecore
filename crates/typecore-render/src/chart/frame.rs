@@ -11,21 +11,19 @@ use typecore_text::drawn::label::Anchor;
 use crate::chart::cartesian::area::area_chart;
 use crate::chart::cartesian::bar::bar_chart;
 use crate::chart::cartesian::bubble::bubble_chart;
-use crate::chart::cartesian::category_count;
 use crate::chart::cartesian::grid::CategorySlots;
 use crate::chart::cartesian::line::line_chart;
 use crate::chart::cartesian::scatter::scatter_chart;
 use crate::chart::combo::combo_chart;
 use crate::chart::common::legend::legend;
 use crate::chart::context::Chart;
-use crate::chart::layout::axes::title_text_anchor;
+use crate::chart::layout::titles::title_text_anchor;
 use crate::chart::layout::{ChartLayout, chart_layout};
 use crate::chart::radial::of_pie::of_pie_chart;
 use crate::chart::radial::pie::{doughnut_chart, pie_chart};
 use crate::chart::radial::radar::radar_chart;
 use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::solid;
-use crate::chart::specialty::stock_chart;
 use crate::chart::table::{data_table, table_room};
 use crate::error::RenderError;
 
@@ -94,14 +92,13 @@ fn plot_items(
     }
     match chart.chart_type {
         ChartType::Bar => bar_chart(chart, plot, frame),
-        ChartType::Line => line_chart(chart, plot, frame),
+        ChartType::Line | ChartType::Stock => line_chart(chart, plot, frame),
         ChartType::Pie => pie_chart(chart, plot, frame, taken),
         ChartType::Doughnut => doughnut_chart(chart, plot, frame),
         ChartType::Area => area_chart(chart, plot, frame),
         ChartType::Scatter => scatter_chart(chart, plot, frame),
         ChartType::Bubble => bubble_chart(chart, plot, frame),
         ChartType::Radar => radar_chart(chart, plot, frame, layout.web_half),
-        ChartType::Stock => stock_chart(chart, plot),
         ChartType::Surface => solid::surface_chart(chart, plot),
         ChartType::OfPie => of_pie_chart(chart, plot),
     }
@@ -247,7 +244,7 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
 
     if plot.w > 0.0 && plot.h > 0.0 {
         if let (Some(table), true) = (&chart.data_table, in_table) {
-            let count = category_count(chart);
+            let count = chart.slots();
             out.extend(data_table(
                 chart,
                 table,

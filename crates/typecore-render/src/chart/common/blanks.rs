@@ -9,8 +9,10 @@
 //! `c16r3:dispNaAsBlank` has it drawn as a blank.
 
 use typecore_model::chart::{
-    ChartData, ChartGrouping, ChartSeries, ChartType, DisplayBlanksAs, RadarStyle,
+    AxisKind, ChartData, ChartGrouping, ChartSeries, ChartType, DisplayBlanksAs, RadarStyle,
 };
+
+use crate::chart::cartesian::category_count;
 
 /// The kind and the grouping `series` is drawn with: its sub-chart's in a combination.
 fn drawn_as(data: &ChartData<'_>, series: &ChartSeries<'_>) -> (ChartType, Option<ChartGrouping>) {
@@ -33,9 +35,34 @@ pub(crate) fn not_available(data: &ChartData<'_>, series: &ChartSeries<'_>, inde
     data.not_available_as_blank != Some(true) && series.not_available.binary_search(&index).is_ok()
 }
 
+/// Gives `data` what its chart draws where the document states nothing: zero in place of each blank drawn
+/// there, those left being drawn as no point, and the names of the categories ([`number_categories`]).
+pub(crate) fn settle(data: &mut ChartData<'_>) {
+    number_categories(data);
+    settle_blanks(data);
+}
+
+/// Names the categories of a chart that names none by their numbers from 1, as PowerPoint 16.114 for Mac
+/// labels the axis of line, column, bar, area and stock charts whose series state no `c:cat`
+/// (`testing/powerpoint-probes/chart-drawing`, `layers`). They are no days, so a date axis is drawn as an axis
+/// of categories, one slot for each.
+fn number_categories(data: &mut ChartData<'_>) {
+    let by_value = matches!(data.chart_type, ChartType::Scatter | ChartType::Bubble);
+    if by_value || !data.categories.is_empty() || !data.category_levels.is_empty() {
+        return;
+    }
+    let numbers = 1..=category_count(data);
+    data.categories = numbers.map(|number| number.to_string()).collect();
+    if let Some(axis) = &mut data.category_axis
+        && axis.kind == AxisKind::Date
+    {
+        axis.kind = AxisKind::Category;
+    }
+}
+
 /// Puts zero in place of each blank of `data` its chart draws there. The blanks left are drawn as
 /// no point.
-pub(crate) fn settle(data: &mut ChartData<'_>) {
+fn settle_blanks(data: &mut ChartData<'_>) {
     let policy = data.display_blanks_as.unwrap_or(DisplayBlanksAs::Zero);
     let mut all = std::mem::take(&mut data.series);
     for series in &mut all {

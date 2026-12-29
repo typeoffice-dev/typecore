@@ -1,31 +1,28 @@
 //! The names of the category axis along a plot, as the layout set them.
 
 use typecore_draw::Item;
-use typecore_model::chart::{ChartData, TickLabelPosition};
+use typecore_model::chart::ChartAxis;
 
 use super::axes::category_labels_drawn;
 use crate::chart::common::axis::{Stand, axis_text};
 use crate::chart::context::Chart;
-use crate::chart::layout::sides::axis_sides;
-use crate::chart::scale::tick_label_position;
+use crate::chart::layout::sides::{AxisSides, axis_sides, labels_along_side};
 use crate::error::RenderError;
 
-/// The line the labels of the axis running across the plot stand by: under the plot, or over it
-/// when [`axis_sides`] stands the axis along the top, or under the line the axis stands at
-/// when that is inside the plot (`line`). An axis inside the plot states where its labels
-/// go: beside it (`nextTo`), under the plot (`low`) or over it (`high`).
-pub(crate) fn across_stand(chart: &ChartData<'_>, y: f64, h: f64, line: Option<f64>) -> Stand {
-    if let Some(at) = line {
-        return match tick_label_position(chart.category_axis.as_ref()) {
-            Some(TickLabelPosition::Low) => Stand::Under(y + h),
-            Some(TickLabelPosition::High) => Stand::Over(y),
-            _ => Stand::Under(at),
-        };
-    }
-    if axis_sides(chart).horizontal_top {
-        Stand::Over(y)
-    } else {
-        Stand::Under(y + h)
+/// The line the labels of `axis`, the one running across a plot from `y` to `y + h`, stand by: the axis's
+/// own, at the height `line`, or the edge of the plot whose side the axis states them along (`low` and
+/// `high`), over it or under it as `sides` says.
+pub(crate) fn across_stand(
+    axis: Option<&ChartAxis<'_>>,
+    sides: AxisSides,
+    (y, h): (f64, f64),
+    line: f64,
+) -> Stand {
+    match (labels_along_side(axis), sides.labels_top) {
+        (true, true) => Stand::Over(y),
+        (true, false) => Stand::Under(y + h),
+        (false, true) => Stand::Over(line),
+        (false, false) => Stand::Under(line),
     }
 }
 
@@ -39,7 +36,10 @@ pub(crate) fn category_names(
     slot: f64,
     middle: impl Fn(usize) -> f64,
 ) -> Result<Vec<Item>, RenderError> {
-    set_category_names(chart, across_stand(chart, y, h, line), slot, middle)
+    let sides = axis_sides(chart);
+    let line = line.unwrap_or(if sides.horizontal_top { y } else { y + h });
+    let stand = across_stand(chart.category_axis.as_ref(), sides, (y, h), line);
+    set_category_names(chart, stand, slot, middle)
 }
 
 /// The names of the category axis along an axis they `stand` under or over, each in its slot as

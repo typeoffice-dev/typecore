@@ -1,10 +1,11 @@
 //! SlideGlance 1's tests of the data table.
 
-use typecore_model::chart::{ChartData, ChartDataTable, ChartSeries};
+use typecore_model::chart::{ChartAxis, ChartData, ChartDataTable, ChartSeries, TickMark};
 
 use super::{data_table, table_metrics};
 use crate::chart::cartesian::grid::CategorySlots;
-use crate::chart::rig::{Rig, near, segments};
+use crate::chart::layout::chart_layout;
+use crate::chart::rig::{Rig, line, near, segments};
 
 fn chart<'a>(names: &[&str]) -> ChartData<'a> {
     ChartData {
@@ -47,6 +48,44 @@ fn the_key_column_grows_with_the_widest_name_and_with_a_key() {
     assert!(long > short + 60.0, "{short} {long}");
     let bare = key(&chart(&["S1"]), &ChartDataTable::default());
     assert!(short > bare + 10.0, "{short} {bare}");
+}
+
+/// PowerPoint 16.114 stood the category axis of a column chart with values on both sides of zero at zero over
+/// a data table as without one, and drew none of the marks it states there.
+#[test]
+fn the_category_axis_stands_at_zero_over_a_table_and_has_no_marks() {
+    let look =
+        line(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
+    let mut c = chart(&["S1"]);
+    c.series[0].values = vec![-10.0, 20.0];
+    c.category_axis = Some(ChartAxis {
+        delete: Some(false),
+        major_tick_mark: Some(TickMark::Out),
+        minor_tick_mark: Some(TickMark::None),
+        line: Some(&look),
+        ..ChartAxis::default()
+    });
+    c.value_axis = Some(ChartAxis {
+        delete: Some(true),
+        min: Some(-40.0),
+        max: Some(40.0),
+        ..ChartAxis::default()
+    });
+    let lines = |table: Option<ChartDataTable<'static>>| {
+        let mut c = c.clone();
+        c.data_table = table;
+        let plot = Rig::default().with(&c, |chart| {
+            chart_layout(chart, 960.0, 540.0).expect("a layout").plot
+        });
+        let drawn = segments(&Rig::default().draw(&c, 960.0, 540.0));
+        let axis = drawn.into_iter().filter(|line| line.4 == "123456");
+        let (across, marks): (Vec<_>, Vec<_>) = axis.partition(|line| near(line.1, line.3, 1e-9));
+        assert_eq!(across.len(), 1);
+        assert!(near(across[0].1, plot.y + plot.h / 2.0, 0.17), "{across:?}");
+        marks.len()
+    };
+    assert_eq!(lines(None), 3);
+    assert_eq!(lines(Some(ChartDataTable::default())), 0);
 }
 
 /// A table's cells are a document's to count: 300 series over 2 000 categories draw the rows

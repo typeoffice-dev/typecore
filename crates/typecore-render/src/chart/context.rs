@@ -18,6 +18,7 @@ use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::chart::{ChartText, ChartTheme};
 use typecore_text::drawn::{label::Anchor, label::place};
 
+use super::cartesian::EmptySlots;
 use super::common::axis::Names;
 use super::dates::{DateStep, DateTicks};
 use super::style::StyleLook;
@@ -158,9 +159,23 @@ pub(crate) struct Chart<'d, 'e> {
     pub dates: Option<&'d DateTicks>,
     /// The names of the category axis as the layout set them; `None` for a chart that draws none.
     pub names: Option<&'d Names>,
+    /// The empty slots of its category axis, for a chart of a combination those of the axis all its charts
+    /// share.
+    pub empty: EmptySlots,
 }
 
 impl<'d, 'e> Chart<'d, 'e> {
+    /// `data` as it is drawn against `env`, before its names are set.
+    pub(crate) fn of(data: &'d ChartData<'e>, env: &'d Env<'e>) -> Self {
+        Self {
+            data,
+            env,
+            dates: None,
+            names: None,
+            empty: EmptySlots::of(data),
+        }
+    }
+
     /// The same environment over other data: a date axis lays a chart out in time slots,
     /// a data table takes the category labels off the plot.
     pub(crate) fn with_data<'x>(&self, data: &'x ChartData<'e>) -> Chart<'x, 'e>
@@ -172,6 +187,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             env: self.env,
             dates: self.dates,
             names: self.names,
+            empty: self.empty,
         }
     }
 
@@ -190,6 +206,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             env: self.env,
             dates: Some(dates),
             names: self.names,
+            empty: self.empty,
         }
     }
 
@@ -208,6 +225,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             env: self.env,
             dates: self.dates,
             names,
+            empty: self.empty,
         }
     }
 

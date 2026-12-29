@@ -2,16 +2,17 @@
 //! outline for.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::Item;
-use typecore_model::chart::{ChartAxis, TickLabelPosition, TickMark};
+use typecore_draw::{Item, Path};
+use typecore_model::chart::{ChartAxis, ChartType, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 
 pub(crate) use self::names::{AxisText, Stand, axis_text};
 pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
 pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
-use super::values::value_text;
+use super::values::{axis_code, value_text};
 use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};
 use crate::chart::context::Chart;
+use crate::chart::layout::sides::{AxisSides, labels_along_side};
 use crate::chart::paint::{Outline, line_or, segment};
 use crate::chart::scale::{
     AxisScale, axis_is_deleted, baseline_value, draws_nth, tick_label_position,
@@ -112,9 +113,68 @@ pub(crate) struct ValueAxisLabelOptions<'o, 'd, 'e> {
     /// The axis stands on the plot's right: its labels start right of the line and its
     /// outside marks point right.
     pub right: bool,
+    /// Where the labels of an axis up the plot stand.
+    pub labels: LabelsUp,
     /// The axis stands on the box of a 3D chart, whose names keep their line's middle on their
     /// ticks ([`AxisText::centred`]).
     pub on_box: bool,
+    /// Where the axis stands that runs across the plot: the value axis of a horizontal bar chart and the
+    /// one across of a scatter or bubble chart.
+    pub across: Option<Across>,
+}
+
+/// Whether an axis states a line that is painted, or none.
+fn axis_line_painted(
+    chart: &Chart<'_, '_>,
+    axis: Option<&ChartAxis<'_>>,
+) -> Result<bool, RenderError> {
+    let stated = chart.env.outline(axis.and_then(|a| a.line))?;
+    Ok(stated.is_none_or(|line| !line.no_fill))
+}
+
+/// Whether the line of an axis is drawn: the axis is not deleted and its line is painted.
+pub(crate) fn axis_line_drawn(
+    chart: &Chart<'_, '_>,
+    axis: Option<&ChartAxis<'_>>,
+) -> Result<bool, RenderError> {
+    Ok(!axis_is_deleted(axis) && axis_line_painted(chart, axis)?)
+}
+
+/// Whether a chart stands over two value axes, one across and one up.
+pub(crate) fn over_two_value_axes(chart: &Chart<'_, '_>) -> bool {
+    matches!(chart.chart_type, ChartType::Scatter | ChartType::Bubble)
+}
+
+/// Where the labels of a value axis up the plot stand.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelsUp {
+    /// Beside the axis, on the side it stands on.
+    Beside,
+    /// Along the plot's left side or its right one, wherever the axis stands.
+    AlongLeft,
+    AlongRight,
+}
+
+impl LabelsUp {
+    /// Where `axis` states them, the sides of its chart being `sides`.
+    pub(crate) fn of(axis: Option<&ChartAxis<'_>>, sides: AxisSides) -> Self {
+        match (labels_along_side(axis), sides.labels_right) {
+            (false, _) => Self::Beside,
+            (true, false) => Self::AlongLeft,
+            (true, true) => Self::AlongRight,
+        }
+    }
+}
+
+/// Where a value axis running across the plot stands.
+#[derive(Clone, Copy)]
+pub(crate) struct Across {
+    /// The y of its line, px.
+    pub line_y: f64,
+    /// Its outside marks point up.
+    pub over: bool,
+    /// Which side of which line its labels are on.
+    pub labels: Stand,
 }
 
 /// A value axis's options read from the chart: gridlines are drawn when the chart states
@@ -143,64 +203,102 @@ pub(crate) fn axis_label_options<'o, 'd, 'e>(
         chart,
         line_x: None,
         right: false,
+        labels: LabelsUp::Beside,
         on_box: false,
+        across: None,
     }
 }
 
-/// The y-axis tick labels, tick marks and (where on) horizontal gridlines of `scale` up
-/// the plot from `y` to `y + h`, standing at `x`: [`value_axis_parts`], the marks after the
-/// labels and gridlines.
-pub(crate) fn value_axis_labels(
+/// Where the parts of a value axis stand: its plot, px, and its line, whose outside marks point `away`.
+struct Standing {
+    plot: (f64, f64, Option<f64>, f64),
+    line: f64,
+    away: f64,
+    across: bool,
+}
+
+impl Standing {
+    fn of(plot: (f64, f64, Option<f64>, f64), opts: &ValueAxisLabelOptions<'_, '_, '_>) -> Self {
+        let (x, _, w, _) = plot;
+        // Outside marks point away from the plot, which is right of an axis on the plot's right.
+        let (line, away) = match (opts.across, opts.line_x, w) {
+            (Some(own), _, _) => (own.line_y, if own.over { -1.0 } else { 1.0 }),
+            (None, Some(at), _) if opts.right => (at, 1.0),
+            (None, Some(at), _) => (at, -1.0),
+            (None, None, Some(w)) if opts.right => (x + w, 1.0),
+            (None, None, _) if opts.right => (x, 1.0),
+            (None, None, _) => (x, -1.0),
+        };
+        Self {
+            plot,
+            line,
+            away,
+            across: opts.across.is_some(),
+        }
+    }
+
+    /// Where `ratio` of the axis stands along it, px, and the same on the grid ([`snap`]).
+    fn along(&self, ratio: f64) -> (f64, f64) {
+        let (x, y, w, h) = self.plot;
+        if self.across {
+            let w = w.unwrap_or(0.0);
+            let at = x + ratio * w;
+            (at, snap::along_x(at, x, x + w))
+        } else {
+            let at = y + h - ratio * h;
+            (at, snap::along_y(at, y, y + h))
+        }
+    }
+
+    /// The tick mark at `at` along the axis, reaching so far into the plot and out of it.
+    fn mark(&self, at: f64, (inward, outward): (f64, f64)) -> Result<Path, RenderError> {
+        let inner = self.line - self.away * inward;
+        let outer = self.line + self.away * outward;
+        if self.across {
+            segment(at, inner, at, outer)
+        } else {
+            segment(outer, at, inner, at)
+        }
+    }
+
+    /// The gridline at `at` along the axis, none over a plot of no width.
+    fn gridline(&self, at: f64) -> Result<Option<Path>, RenderError> {
+        let (x, y, w, h) = self.plot;
+        let Some(w) = w else {
+            return Ok(None);
+        };
+        let line = if self.across {
+            segment(at, y, at, y + h)
+        } else {
+            segment(x, at, x + w, at)
+        };
+        line.map(Some)
+    }
+}
+
+/// Those of `ticks` that stand on the axis of `scale`, each with its number and its place along the axis.
+fn on_the_axis<'s>(
+    scale: &'s AxisScale,
+    ticks: &'s [f64],
+) -> impl Iterator<Item = (usize, f64, f64)> + 's {
+    let all = ticks.iter().enumerate();
+    all.map(|(index, &tick)| (index, tick, scale.ratio(tick)))
+        .filter(|(_, _, ratio)| !scale.is_degenerate() && (-0.001..=1.001).contains(ratio))
+}
+
+/// The gridlines of the value axis of `scale` over a plot at `(x, y)` that is `h` high, the major ones, then
+/// the minor ones. The axis runs up the plot, or across it where `opts` says so. A deleted axis states its
+/// gridlines apart and keeps them.
+pub(crate) fn value_axis_grid(
     scale: &AxisScale,
-    x: f64,
-    y: f64,
-    h: f64,
+    (x, y, h): (f64, f64, f64),
     opts: ValueAxisLabelOptions<'_, '_, '_>,
 ) -> Result<Vec<Item>, RenderError> {
-    let (mut out, marks) = value_axis_parts(scale, x, y, h, opts)?;
-    out.extend(marks);
-    Ok(out)
-}
-
-/// The y-axis of `scale` up the plot from `y` to `y + h`, standing at `x`, in its two
-/// layers: its tick labels and (where on) horizontal gridlines, and its tick marks, which
-/// PowerPoint draws with the axis lines (`testing/powerpoint-probes/chart-plot-area`,
-/// `axis-order` and `combo-order`: the value axis's crossing tick marks came after the
-/// columns and the areas in the PDF, with the axis lines).
-#[allow(clippy::too_many_lines)]
-pub(crate) fn value_axis_parts(
-    scale: &AxisScale,
-    x: f64,
-    y: f64,
-    h: f64,
-    opts: ValueAxisLabelOptions<'_, '_, '_>,
-) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
-    let mut out = Vec::new();
-    let mut marks = Vec::new();
-    if scale.is_degenerate() {
-        return Ok((out, marks));
-    }
     let chart = opts.chart;
-    // A deleted axis draws neither its labels nor its tick marks. Its gridlines are stated
-    // separately and stay.
-    let deleted = axis_is_deleted(opts.axis);
-    let label_position = tick_label_position(opts.axis);
-    let labels_drawn = !deleted && label_position != Some(TickLabelPosition::None);
-    let number_format = opts
-        .axis
-        .and_then(|a| a.number_format.as_ref())
-        .map(|f| f.format_code.as_str());
-    let divisor = unit_divisor(opts.axis);
-    let label_skip = opts.axis.and_then(|a| a.tick_label_skip);
-    let mark_skip = opts.axis.and_then(|a| a.tick_mark_skip);
-    let text = axis_text(chart, opts.axis)?;
-    let stated = chart.env.outline(opts.axis.and_then(|a| a.line))?;
-    let mark_line = axis_line(chart, stated.as_ref());
-    // A minor tick mark keeps its thinner stroke in the same colour.
-    let minor_line = line_or(stated.as_ref(), unstated_line_color(chart), 0.75);
-
+    let standing = Standing::of((x, y, opts.plot_w, h), &opts);
     // Where the primary category axis crosses this axis: its line covers the gridline
-    // there. An axis other than the chart's primary value axis is crossed at zero.
+    // there. An axis other than the chart's primary value axis is crossed at zero, and a gridline of
+    // two value axes is drawn wherever the other one stands (`chart-drawing`, `scatters`).
     let primary = opts
         .axis
         .zip(chart.data.value_axis.as_ref())
@@ -211,115 +309,114 @@ pub(crate) fn value_axis_parts(
     } else {
         0.0
     };
-    let axis_hidden = primary && axis_is_deleted(crossing);
-    let crossing_line = chart.env.outline(crossing.and_then(|a| a.line))?;
-    let axis_unstroked = crossing_line.as_ref().is_some_and(|o| o.fill.is_none());
-    let axis_line_drawn = !axis_hidden && !axis_unstroked;
-    let under_axis_line = |tick: f64| {
-        axis_line_drawn && (tick - axis_value).abs() <= 1e-9 * axis_value.abs().max(1.0)
-    };
-    let gridline = major_gridline(chart, opts.axis)?;
-
-    let line_x = match (opts.line_x, opts.plot_w) {
-        (Some(at), _) => at,
-        (None, Some(plot_w)) if opts.right => x + plot_w,
-        _ => x,
-    };
-    // Outside marks point away from the plot, which is right of an axis on the plot's
-    // right.
-    let outward = if opts.right { -1.0 } else { 1.0 };
-    for (index, &tick) in scale.ticks.iter().enumerate() {
-        let ratio = scale.ratio(tick);
-        if !(-0.001..=1.001).contains(&ratio) {
-            continue;
-        }
-        let label_y = y + h - ratio * h;
-        let tick_y = snap::along_y(label_y, y, y + h);
-        if labels_drawn && draws_nth(index, label_skip) {
-            let scaled = tick / divisor;
-            let (label_x, anchor) = match (label_position, opts.plot_w) {
-                (Some(TickLabelPosition::High), Some(plot_w)) => {
-                    (x + plot_w + text.side_offset(), Anchor::Start)
-                }
-                // An axis standing inside the plot keeps `low` labels at the plot's own
-                // edge.
-                (Some(TickLabelPosition::Low), Some(_)) if opts.line_x.is_some() => {
-                    (x - text.side_offset(), Anchor::End)
-                }
-                _ if opts.right => (line_x + text.side_offset(), Anchor::Start),
-                _ => (line_x - text.side_offset(), Anchor::End),
-            };
-            let value = value_text(scaled, number_format);
-            out.extend(if opts.on_box {
-                let at = (label_x, text.centred(label_y));
-                chart.label(&text.look, &value, at, anchor, None)?
-            } else {
-                text.set_beside(
-                    chart,
-                    (text.turn.unwrap_or(0.0), &[value.into()]),
-                    (label_x, label_y),
-                    anchor == Anchor::Start,
-                )?
-            });
-        }
-        if !deleted && !matches!(opts.tick_mark, TickMark::None) && draws_nth(index, mark_skip) {
-            let (in_len, out_len) = text.major_marks(opts.tick_mark);
-            marks.extend(chart.env.path_item(
-                segment(
-                    line_x - outward * out_len,
-                    tick_y,
-                    line_x + outward * in_len,
-                    tick_y,
-                )?,
-                None,
-                mark_line.as_ref(),
-            )?);
-        }
-        // The gridline at the value where the category axis stands lies under that axis's
-        // line, and is drawn where that line is not.
-        if opts.gridlines
-            && (!under_axis_line(tick) || deleted)
-            && let Some(plot_w) = opts.plot_w
-        {
-            out.extend(chart.env.path_item(
-                segment(x, tick_y, x + plot_w, tick_y)?,
-                None,
-                gridline.as_ref(),
-            )?);
+    let covered = !over_two_value_axes(chart)
+        && !(primary && axis_is_deleted(crossing))
+        && axis_line_painted(chart, crossing)?;
+    let under_axis_line =
+        |tick: f64| covered && (tick - axis_value).abs() <= 1e-9 * axis_value.abs().max(1.0);
+    let mut out = Vec::new();
+    if opts.gridlines {
+        let line = major_gridline(chart, opts.axis)?;
+        for (_, tick, ratio) in on_the_axis(scale, &scale.ticks) {
+            let path = standing.gridline(standing.along(ratio).1)?;
+            if let Some(path) = path.filter(|_| !under_axis_line(tick)) {
+                out.extend(chart.env.path_item(path, None, line.as_ref())?);
+            }
         }
     }
-
-    let minor_mark = opts
-        .axis
-        .map(|a| a.minor_tick_mark.unwrap_or(UNSTATED_TICK_MARK));
-    let minor_gridlines = opts.axis.is_some_and(|a| a.minor_gridlines);
-    let minor_grid = minor_gridline(chart, opts.axis)?;
-    for &tick in &scale.minor_ticks {
-        let ratio = scale.ratio(tick);
-        if !(-0.001..=1.001).contains(&ratio) {
-            continue;
-        }
-        let tick_y = snap::along_y(y + h - ratio * h, y, y + h);
-        if !deleted && let Some(mark) = minor_mark.filter(|m| !matches!(m, TickMark::None)) {
-            let (in_len, out_len) = text.minor_marks(mark);
-            marks.extend(chart.env.path_item(
-                segment(
-                    line_x - outward * out_len,
-                    tick_y,
-                    line_x + outward * in_len,
-                    tick_y,
-                )?,
-                None,
-                minor_line.as_ref(),
-            )?);
-        }
-        if minor_gridlines && let Some(plot_w) = opts.plot_w {
-            out.extend(chart.env.path_item(
-                segment(x, tick_y, x + plot_w, tick_y)?,
-                None,
-                minor_grid.as_ref(),
-            )?);
+    if opts.axis.is_some_and(|a| a.minor_gridlines) {
+        let line = minor_gridline(chart, opts.axis)?;
+        for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
+            if let Some(path) = standing.gridline(standing.along(ratio).1)? {
+                out.extend(chart.env.path_item(path, None, line.as_ref())?);
+            }
         }
     }
-    Ok((out, marks))
+    Ok(out)
+}
+
+/// The tick marks of the same axis, which PowerPoint draws with the axis lines
+/// (`testing/powerpoint-probes/chart-plot-area`, `axis-order` and `combo-order`: the value axis's crossing
+/// tick marks came after the columns and the areas in the PDF, with the axis lines). A deleted axis draws
+/// none.
+pub(crate) fn value_axis_marks(
+    scale: &AxisScale,
+    (x, y, h): (f64, f64, f64),
+    opts: ValueAxisLabelOptions<'_, '_, '_>,
+) -> Result<Vec<Item>, RenderError> {
+    let (chart, axis) = (opts.chart, opts.axis);
+    let mut out = Vec::new();
+    if axis_is_deleted(axis) {
+        return Ok(out);
+    }
+    let standing = Standing::of((x, y, opts.plot_w, h), &opts);
+    let text = axis_text(chart, axis)?;
+    let stated = chart.env.outline(axis.and_then(|a| a.line))?;
+    if !matches!(opts.tick_mark, TickMark::None) {
+        let line = axis_line(chart, stated.as_ref());
+        let skip = axis.and_then(|a| a.tick_mark_skip);
+        let reach = text.major_marks(opts.tick_mark);
+        for (index, _, ratio) in on_the_axis(scale, &scale.ticks) {
+            if draws_nth(index, skip) {
+                let mark = standing.mark(standing.along(ratio).1, reach)?;
+                out.extend(chart.env.path_item(mark, None, line.as_ref())?);
+            }
+        }
+    }
+    let minor = axis.map(|a| a.minor_tick_mark.unwrap_or(UNSTATED_TICK_MARK));
+    if let Some(minor) = minor.filter(|mark| !matches!(mark, TickMark::None)) {
+        // A minor tick mark keeps its thinner stroke in the same colour.
+        let line = line_or(stated.as_ref(), unstated_line_color(chart), 0.75);
+        let reach = text.minor_marks(minor);
+        for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
+            let mark = standing.mark(standing.along(ratio).1, reach)?;
+            out.extend(chart.env.path_item(mark, None, line.as_ref())?);
+        }
+    }
+    Ok(out)
+}
+
+/// The labels of the same axis. PowerPoint 16.114 drew the labels of the axes of every chart over its
+/// series, their data labels and their trendlines (`testing/powerpoint-probes/chart-drawing`, `layers` and
+/// `scatters`). A deleted axis draws none.
+pub(crate) fn value_axis_labels(
+    scale: &AxisScale,
+    (x, y, h): (f64, f64, f64),
+    opts: ValueAxisLabelOptions<'_, '_, '_>,
+) -> Result<Vec<Item>, RenderError> {
+    let (chart, axis) = (opts.chart, opts.axis);
+    let mut out = Vec::new();
+    if axis_is_deleted(axis) || tick_label_position(axis) == Some(TickLabelPosition::None) {
+        return Ok(out);
+    }
+    let standing = Standing::of((x, y, opts.plot_w, h), &opts);
+    let text = axis_text(chart, axis)?;
+    let turn = text.turn.unwrap_or(0.0);
+    let code = axis_code(chart, axis);
+    let divisor = unit_divisor(axis);
+    let skip = axis.and_then(|a| a.tick_label_skip);
+    // An axis up the plot has its labels beside it, or beside the plot.
+    let (beside, anchor) = match (opts.labels, opts.plot_w) {
+        (LabelsUp::AlongRight, Some(plot_w)) => (x + plot_w + text.side_offset(), Anchor::Start),
+        (LabelsUp::AlongLeft, Some(_)) => (x - text.side_offset(), Anchor::End),
+        _ if opts.right => (standing.line + text.side_offset(), Anchor::Start),
+        _ => (standing.line - text.side_offset(), Anchor::End),
+    };
+    for (index, tick, ratio) in on_the_axis(scale, &scale.ticks) {
+        if !draws_nth(index, skip) {
+            continue;
+        }
+        let at = standing.along(ratio).0;
+        let value = value_text(tick / divisor, code);
+        out.extend(if let Some(own) = opts.across {
+            text.set_along(chart, (turn, &[value.into()]), (at, 0.0), own.labels)?
+        } else if opts.on_box {
+            let place = (beside, text.centred(at));
+            chart.label(&text.look, &value, place, anchor, None)?
+        } else {
+            let right = anchor == Anchor::Start;
+            text.set_beside(chart, (turn, &[value.into()]), (beside, at), right)?
+        });
+    }
+    Ok(out)
 }

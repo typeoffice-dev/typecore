@@ -15,6 +15,10 @@
 //!   `inBase`): the box's edge [`GAP_SIDE`] px from it;
 //! * `ctr`: the box centred on the mark.
 //!
+//! The label of a bar that stands beside others keeps the same distance
+//! from the bar's base, on the bar's side of it: of a bar too short for
+//! its label the label reaches past the end (`chart-drawing`, `layers`).
+//!
 //! Over a marker the distance is taken from the marker's own edge. A
 //! turned label (`<a:bodyPr rot>`) stands by the turned box's extent,
 //! centred across the mark.
@@ -157,15 +161,19 @@ impl LabelGeom {
         self.turn.abs() > f64::EPSILON
     }
 
-    /// Half the width and the height of the box of a slice's label, [`BOX_ROOM`] larger than its text.
+    /// How far the text stands over the middle of its box, px.
+    pub(crate) fn raised(&self) -> f64 {
+        shift_up(self.size)
+    }
+
+    /// Half the width and the height of the label's box, [`BOX_ROOM`] larger than its text.
     pub(crate) fn half_box(&self) -> (f64, f64) {
         let (w, h) = self.extent();
         (w / 2.0 + BOX_ROOM.0, h / 2.0 + BOX_ROOM.1)
     }
 }
 
-/// How far the box of a slice's label reaches past its text to the sides, px, and over and under its
-/// lines.
+/// How far the box of a label reaches past its text to the sides, px, and over and under its lines.
 const BOX_ROOM: (f64, f64) = (4.0, 2.0);
 
 /// How far under the middle of its box the lines of a slice's label stand, px.
@@ -304,6 +312,18 @@ pub(crate) struct Placed {
     pub centre: (f64, f64),
 }
 
+impl Placed {
+    /// The same label with the middle of its box at `(x, y)`.
+    pub(crate) fn about(self, (x, y): (f64, f64)) -> Self {
+        Self {
+            x: self.x + x - self.centre.0,
+            y: self.y + y - self.centre.1,
+            centre: (x, y),
+            ..self
+        }
+    }
+}
+
 /// A label standing with its box's bottom at `bottom` and centred on `x`.
 fn above(x: f64, bottom: f64, g: &LabelGeom) -> Placed {
     let (_, h) = g.extent();
@@ -374,27 +394,51 @@ fn on_spoke(x: f64, y: f64, g: &LabelGeom) -> Placed {
 pub(crate) fn place(host: &Host, pos: Option<LabelPosition>, g: &LabelGeom) -> Placed {
     let pos = pos.unwrap_or_else(|| host.default_position());
     match *host {
-        Host::Column { x, tip, base, .. } => {
+        Host::Column {
+            x,
+            tip,
+            base,
+            stacked,
+        } => {
             let rising = tip <= base;
+            let at_base = if rising {
+                above(x, base - GAP_ABOVE, g)
+            } else {
+                below(x, base + GAP_BELOW, g)
+            };
             // `outer` stands past the end of the value's extent and
             // `inner` within it; a negative bar's end is its bottom.
-            match (pos, rising) {
+            let at = match (pos, rising) {
                 (LabelPosition::OutEnd | LabelPosition::BestFit, true)
                 | (LabelPosition::T, _)
                 | (LabelPosition::InEnd, false) => above(x, tip - GAP_ABOVE, g),
                 (LabelPosition::OutEnd | LabelPosition::BestFit, false)
                 | (LabelPosition::B, _)
                 | (LabelPosition::InEnd, true) => below(x, tip + GAP_BELOW, g),
-                (LabelPosition::InBase, true) => above(x, base - GAP_ABOVE, g),
-                (LabelPosition::InBase, false) => below(x, base + GAP_BELOW, g),
+                (LabelPosition::InBase, _) => at_base,
                 (LabelPosition::Ctr | LabelPosition::L | LabelPosition::R, _) => {
                     on_mark(x, f64::midpoint(tip, base), g)
                 }
+            };
+            match (stacked, rising) {
+                (true, _) => at,
+                (_, true) => at.about((at.centre.0, at.centre.1.min(at_base.centre.1))),
+                (_, false) => at.about((at.centre.0, at.centre.1.max(at_base.centre.1))),
             }
         }
-        Host::Bar { y, tip, base, .. } => {
+        Host::Bar {
+            y,
+            tip,
+            base,
+            stacked,
+        } => {
             let growing = tip >= base;
-            match pos {
+            let at_base = if growing {
+                right_of(base + GAP_SIDE, y, g)
+            } else {
+                left_of(base - GAP_SIDE, y, g)
+            };
+            let at = match pos {
                 LabelPosition::OutEnd | LabelPosition::BestFit | LabelPosition::R => {
                     if growing {
                         right_of(tip + GAP_SIDE, y, g)
@@ -409,16 +453,15 @@ pub(crate) fn place(host: &Host, pos: Option<LabelPosition>, g: &LabelGeom) -> P
                         right_of(tip + GAP_SIDE, y, g)
                     }
                 }
-                LabelPosition::InBase => {
-                    if growing {
-                        right_of(base + GAP_SIDE, y, g)
-                    } else {
-                        left_of(base - GAP_SIDE, y, g)
-                    }
-                }
+                LabelPosition::InBase => at_base,
                 LabelPosition::Ctr | LabelPosition::T | LabelPosition::B => {
                     on_mark(f64::midpoint(tip, base), y, g)
                 }
+            };
+            match (stacked, growing) {
+                (true, _) => at,
+                (_, true) => at.about((at.centre.0.max(at_base.centre.0), at.centre.1)),
+                (_, false) => at.about((at.centre.0.min(at_base.centre.0), at.centre.1)),
             }
         }
         Host::Spoke { out: (x, y), .. }

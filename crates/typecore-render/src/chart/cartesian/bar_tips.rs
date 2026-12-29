@@ -40,8 +40,8 @@ impl BarTips {
         }
     }
 
-    /// `c:serLines`: from the end of each stacked bar to the end of the same series' bar in
-    /// the next category, joining the bars' facing edges. Measured on
+    /// `c:serLines` of the series numbered `s`: from the end of each stacked bar to the end of the same
+    /// series' bar in the next category, joining the bars' facing edges. Measured on
     /// `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slides 7 to 10: PowerPoint draws them
     /// on stacked and percent-stacked bars of both directions, in a stated outline or the
     /// chart's unstated line, and none on a clustered chart (slide 9). `horizontal` lays the
@@ -49,15 +49,12 @@ impl BarTips {
     pub(crate) fn series_lines(
         &self,
         chart: &Chart<'_, '_>,
-        mode: Stacking,
+        s: usize,
         horizontal: bool,
     ) -> Result<Vec<Item>, RenderError> {
-        let Some(lines) = chart.series_lines.as_ref() else {
+        let Some((lines, row)) = chart.series_lines.as_ref().zip(self.tips.get(s)) else {
             return Ok(Vec::new());
         };
-        if mode == Stacking::None {
-            return Ok(Vec::new());
-        }
         let stated = chart.env.outline(lines.line)?;
         let line = line_or(
             stated.as_ref(),
@@ -65,28 +62,23 @@ impl BarTips {
             unstated_line_px(chart),
         );
         let mut out = Vec::new();
-        for row in &self.tips {
-            for pair in row.windows(2) {
-                let (Some(a), Some(b)) = (pair[0], pair[1]) else {
-                    continue;
-                };
-                // The edge of each bar that faces the other.
-                let (from, to) = if a.0 + a.1 <= b.0 + b.1 {
-                    (a.1, b.0)
-                } else {
-                    (a.0, b.1)
-                };
-                let (x1, y1, x2, y2) = if horizontal {
-                    (a.2, from, b.2, to)
-                } else {
-                    (from, a.2, to, b.2)
-                };
-                out.extend(
-                    chart
-                        .env
-                        .path_item(segment(x1, y1, x2, y2)?, None, line.as_ref())?,
-                );
-            }
+        for pair in row.windows(2) {
+            let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                continue;
+            };
+            // The edge of each bar that faces the other.
+            let (from, to) = if a.0 + a.1 <= b.0 + b.1 {
+                (a.1, b.0)
+            } else {
+                (a.0, b.1)
+            };
+            let (x1, y1, x2, y2) = if horizontal {
+                (a.2, from, b.2, to)
+            } else {
+                (from, a.2, to, b.2)
+            };
+            let joined = segment(x1, y1, x2, y2)?;
+            out.extend(chart.env.path_item(joined, None, line.as_ref())?);
         }
         Ok(out)
     }

@@ -9,24 +9,21 @@ use typecore_model::chart::{ChartData, ChartSeries, MarkerSymbol, RadarStyle};
 use self::web::Web;
 use crate::chart::cartesian::value_extent;
 use crate::chart::common::axis::{axis_text, cut_at_frame};
-use crate::chart::common::bars::clipped_to;
 use crate::chart::common::blanks::{Run, joined, runs};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
-use crate::chart::common::pt_px;
 use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::common::unit_divisor;
 use crate::chart::common::values::value_text;
+use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::marker::{
     MarkerLook, label_clearance, marker_reach, point_marker, series_marker,
 };
 use crate::chart::paint::polygon;
-use crate::chart::scale::{
-    AutoRange, AxisScale, MAX_INTERVALS, Padding, Rect, build_scale, draws_nth,
-};
+use crate::chart::scale::{AutoRange, AxisScale, MAX_INTERVALS, Padding, build_scale, draws_nth};
 use crate::error::RenderError;
 
 #[cfg(test)]
@@ -217,8 +214,7 @@ impl<'c, 'e> Placed<'c, 'e> {
         let fill = chart.series_fill(self.series, self.series.color)?;
         let line = chart.area_stroke(self.series)?;
         let area = chart.env.path_item(path, Some(&fill), line.as_ref())?;
-        let width = line.map_or(0.0, |line| line.width);
-        self.within(chart, plot, width, area.into_iter().collect())
+        self.shown(chart, plot, area.into_iter().collect())
     }
 
     /// The line through the points of the series.
@@ -235,33 +231,20 @@ impl<'c, 'e> Placed<'c, 'e> {
         let pieces =
             SeriesLine::of(chart, self.series)?.through(chart, self.series, &runs, straight)?;
         let line = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
-        self.within(chart, plot, chart.series_line_px(self.series), line)
+        self.shown(chart, plot, line)
     }
 
-    /// `drawn` of the whole series, whose line is `width` px wide, cut at the sides of the plot where it
-    /// reaches past them. PowerPoint 16.114 for Mac cut the lines and the areas of a radar chart there,
-    /// at the whole points before the left and the upper side and nearest to the others, and drew the
-    /// markers whole (`testing/powerpoint-probes/chart-drawing`, `radars`).
-    fn within(
+    /// `drawn` of the whole series as the plot shows it. PowerPoint 16.114 for Mac cut the lines and the areas
+    /// of a radar chart as it cuts those of every chart, and drew the markers whole
+    /// (`testing/powerpoint-probes/chart-drawing`, `radars`).
+    fn shown(
         &self,
         chart: &Chart<'_, '_>,
-        (x, y, w, h): (f64, f64, f64, f64),
-        width: f64,
+        plot: (f64, f64, f64, f64),
         drawn: Vec<Item>,
     ) -> Result<Vec<Item>, RenderError> {
-        let whole = |px: f64, to: fn(f64) -> f64| pt_px(to(px / pt_px(1.0)));
-        let (left, top) = (whole(x, f64::floor), whole(y, f64::floor));
-        let (right, foot) = (whole(x + w, f64::round), whole(y + h, f64::round));
-        let by = width / 2.0;
-        let beyond = |&(px, py): &(f64, f64)| {
-            px - by < left || px + by > right || py - by < top || py + by > foot
-        };
-        let drawn = if self.places.iter().flatten().any(beyond) {
-            clipped_to(drawn, Rect::new(left, top, right - left, foot - top))?
-        } else {
-            drawn
-        };
-        chart.env.mark(self.index, None, "", drawn)
+        let shown = within(drawn, series_box(plot))?;
+        chart.env.mark(self.index, None, "", shown)
     }
 
     /// Whether the series states a symbol for its markers.

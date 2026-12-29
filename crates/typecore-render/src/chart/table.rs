@@ -203,8 +203,9 @@ pub(crate) fn table_room(chart: &Chart<'_, '_>) -> Result<Option<TableMetrics>, 
     table_metrics(chart, table).map(Some)
 }
 
-/// Draw `chart`'s `c:dTable` under the plot `(x, y, w, h)`, its columns the category
-/// `slots` of the plot.
+/// Draw `chart`'s `c:dTable` under the plot `(x, y, w, h)`, its columns the `count` category
+/// `slots` of the plot, the empty ones a trendline or error bars take past the categories among them
+/// (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`).
 #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 pub(crate) fn data_table(
     chart: &Chart<'_, '_>,
@@ -235,8 +236,10 @@ pub(crate) fn data_table(
         unstated_line_px(chart),
     );
     let boundary = |i: usize| (x + slots.start(i.min(count))).clamp(x, right);
+    // The slot of the first category.
+    let first_slot = chart.empty.before;
     let levels = if draws_level_rows(chart) {
-        outer_levels(chart, count)
+        outer_levels(chart, count - first_slot)
     } else {
         Vec::new()
     };
@@ -267,7 +270,10 @@ pub(crate) fn data_table(
             // series' row at every category.
             let level_row = row.checked_sub(1).filter(|k| *k < levels.len());
             let mut stops: Vec<usize> = match level_row {
-                Some(k) => levels[k].iter().map(|(first, _)| *first).collect(),
+                Some(k) => levels[k]
+                    .iter()
+                    .map(|(first, _)| first_slot + first)
+                    .collect(),
                 None => (0..=columns).collect(),
             };
             if level_row.is_some() {
@@ -291,8 +297,9 @@ pub(crate) fn data_table(
 
     let baseline = |row: usize| top + m.at(row) + m.height_of(row) / 2.0 + baseline_drop(m.size);
     // The categories, and each outer level's groups, across the header.
-    for c in 0..columns {
-        let label = chart.categories.get(c).map_or("", String::as_str);
+    for c in first_slot..columns {
+        let label = chart.categories.get(c - first_slot);
+        let label = label.map_or("", String::as_str);
         if label.is_empty() {
             continue;
         }
@@ -306,12 +313,13 @@ pub(crate) fn data_table(
     }
     for (k, groups) in levels.iter().enumerate() {
         for (at, (first, label)) in groups.iter().enumerate() {
-            let last = groups.get(at + 1).map_or(count, |(next, _)| *next);
+            let next = groups.get(at + 1);
+            let last = next.map_or(count, |(next, _)| first_slot + next);
             out.extend(chart.label(
                 &look,
                 &clipped_label(label),
                 (
-                    f64::midpoint(boundary(*first), boundary(last)),
+                    f64::midpoint(boundary(first_slot + first), boundary(last)),
                     baseline(k + 1),
                 ),
                 Anchor::Middle,
@@ -359,13 +367,14 @@ pub(crate) fn data_table(
             None,
         )?);
         let format = series.value_format.as_deref();
-        for c in 0..columns {
+        for c in first_slot..columns {
             // The cell of a blank is empty also where the chart draws the blank as zero (PowerPoint
             // 16.114).
-            let Some(value) = series.values.get(c).filter(|v| v.is_finite()) else {
+            let point = c - first_slot;
+            let Some(value) = series.values.get(point).filter(|v| v.is_finite()) else {
                 continue;
             };
-            if series.blanks.binary_search(&c).is_ok() {
+            if series.blanks.binary_search(&point).is_ok() {
                 continue;
             }
             out.extend(chart.label(

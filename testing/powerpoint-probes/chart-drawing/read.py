@@ -9,8 +9,10 @@ keeps what it states and has beside it:
   it is turned, degrees;
 - shapes, of a slide that states "drawn": what the page holds beside the plot area in the order it was drawn
   in, a fill, a line and every piece of either of several each a shape of its own, a piece drawn twice once: the
-  colour, the width of the line or 0 for a fill, the box of its path and the dashes of a dashed line. "words"
-  stands where runs of text stand between them.
+  colour, the width of the line or 0 for a fill, the box of its path and the dashes of a dashed line. The box of
+  what the page cuts at the plot area is what the plot area leaves of it, and a piece outside of it is left out;
+  the box of a line beside the plot area that is wide enough to reach into it lies on the side it stands at.
+  "words" stands where runs of text stand between them.
 
 Every length is in pt from the top left of the chart's frame.
 """
@@ -24,6 +26,10 @@ import pymupdf
 MODULE, DEST, *DECKS = sys.argv[1:]
 PLOT = "FF00FF"
 
+# The farthest a side of the plot area stands from where it cuts: two of them past it, all at whole points of the page.
+ROUNDED = 1.3
+# The least of a line beside the plot area that shows in it, pt.
+SHOWS = 0.05
 # How far the origins of two letters stand apart, in ems of the first: with a space between them, and at
 # most where the text goes on.
 SPACED, NEXT = 1.05, 1.6
@@ -50,6 +56,35 @@ def pieces(items):
     return [pymupdf.Rect(min(p.x for p in run), min(p.y for p in run), max(p.x for p in run), max(p.y for p in run)) for run in once]
 
 
+def clipped(page):
+    """The paths of a page, each with the box the page cuts it at, None for none."""
+    held = {}
+    for d in page.get_drawings(extended=True):
+        held = {level: box for level, box in held.items() if level < d["level"]}
+        if d["type"] == "clip":
+            held[d["level"]] = d["scissor"]
+        elif d["type"] != "group":
+            box = None
+            for one in held.values():
+                box = one if box is None else box & one
+            yield d, box
+
+
+def left(rect, width, plot, cut):
+    """What the plot area `plot` leaves of `rect`, the box of a line `width` wide or of a fill, where the page cuts it
+    at `cut`, None for nothing."""
+    if plot is None or cut is None or max(abs(a - b) for a, b in zip(plot, cut)) > ROUNDED:
+        return rect
+    spans = []
+    for low, high, start, end in ((rect.x0, rect.x1, plot.x0, plot.x1), (rect.y0, rect.y1, plot.y0, plot.y1)):
+        beside = low > end or high < start
+        if beside and min(high + width / 2, end) - max(low - width / 2, start) < SHOWS:
+            return None
+        spans.append([min(max(v, start), end) for v in (low, high)])
+    (x0, x1), (y0, y1) = spans
+    return pymupdf.Rect(x0, y0, x1, y1)
+
+
 def shapes(page, at):
     """The fills and the lines of a page but its background and its plot area with its words between them, and
     the plot area."""
@@ -58,23 +93,28 @@ def shapes(page, at):
         return [round(v, 2) for v in (rect.x0 - at[0], rect.y0 - at[1], rect.x1 - at[0], rect.y1 - at[1])]
 
     held, plot = [], None
-    for d in sorted(page.get_drawings() + page.get_texttrace(), key=lambda part: part["seqno"]):
+    parts = [*clipped(page), *((words, None) for words in page.get_texttrace())]
+    for d, cut in sorted(parts, key=lambda part: part[0]["seqno"]):
         if "chars" in d:
             if held[-1:] != ["words"]:
                 held.append("words")
             continue
         fill, line, rect = hexed(d.get("fill")), hexed(d.get("color")), d["rect"]
-        box = boxed(rect)
         if fill == PLOT and plot is None:
-            plot = box
+            plot = rect
             continue
+        width = round(d.get("width") or 0, 2)
+
+        def kept(width):
+            held = (left(piece, width, plot, cut) for piece in pieces(d["items"]))
+            return [boxed(piece) for piece in held if piece is not None]
+
         if fill and (rect.width < page.rect.width - 1 or rect.height < page.rect.height - 1):
-            held += [[fill, 0, *boxed(piece)] for piece in pieces(d["items"])]
+            held += [[fill, 0, *box] for box in kept(0)]
         if line:
             dash = [float(v) for v in d["dashes"].partition("]")[0].strip("[ ").split()]
-            width = round(d.get("width") or 0, 2)
-            held += [[line, width, *boxed(piece), *([dash] if dash else [])] for piece in pieces(d["items"])]
-    return held, plot
+            held += [[line, width, *box, *([dash] if dash else [])] for box in kept(width)]
+    return held, plot and boxed(plot)
 
 
 def level_runs(chars, way):

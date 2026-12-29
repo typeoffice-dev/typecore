@@ -3,20 +3,25 @@
 
 pub(crate) mod area;
 pub(crate) mod axes;
+pub(crate) mod axis_lines;
 pub(crate) mod bar;
+mod bar_places;
 mod bar_tips;
 pub(crate) mod bubble;
+#[cfg(test)]
+mod decks;
+mod empty_slots;
 pub(crate) mod grid;
+pub(crate) mod layers;
 pub(crate) mod line;
 pub(crate) mod names;
 pub(crate) mod points;
 pub(crate) mod scatter;
 
 use typecore_draw::Item;
-use typecore_model::chart::{
-    ChartAxis, ChartData, ChartDataLabels, ChartSeries, MAX_FORECAST_CATEGORIES,
-};
+use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ChartSeries};
 
+pub(crate) use self::empty_slots::EmptySlots;
 use super::common::axis::axis_text;
 use super::common::colors::point_color;
 use super::common::drawn_label::point_label;
@@ -27,64 +32,71 @@ use super::scale::{AutoRange, Padding, interval_budget};
 use super::trendline::trendline_extent;
 use crate::error::RenderError;
 
-/// Which parts of a cartesian plot a renderer draws: the axes' gridlines and labels, the
-/// axis lines and tick marks, the series, and the series' data labels.
+/// Which parts of a cartesian plot a renderer draws: the gridlines, the axis lines and tick
+/// marks, the series, the series' data labels and trendlines, and the labels of the axes.
 ///
 /// A plot with one chart type draws them all, the axis lines and tick marks over a column,
-/// bar or area chart's series and under a line chart's, and the data labels over all of
-/// them. A combination chart draws the first pair's gridlines and labels once, the area and
-/// bar sub-charts' series, the axis lines and tick marks, the line, stock and scatter
-/// sub-charts' series, then every sub-chart's data labels, so each part stands where it
-/// stands in a chart of one type. A scatter or stock chart draws its axis lines and tick
-/// marks under its series, as a line chart does.
+/// bar or area chart's series and under a line chart's, the data labels over all of
+/// them and the labels of the axes over those. A combination chart draws the first pair's
+/// gridlines once, the area and bar sub-charts' series, the axis lines and tick marks, the
+/// line, stock and scatter sub-charts' series, every sub-chart's data labels, then the
+/// labels of the axes, so each part stands where it stands in a chart of one type. A scatter
+/// or stock chart draws its axis lines and tick marks under its series, as a line chart does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Parts {
-    /// Draw the gridlines and the axis labels.
-    pub furniture: bool,
+    /// Draw the gridlines.
+    pub grid: bool,
     /// Draw the axis lines and the tick marks.
     pub marks: bool,
     /// Draw the series.
     pub series: bool,
-    /// Draw the series' data labels.
+    /// Draw the series' data labels and trendlines.
     pub labels: bool,
+    /// Draw the labels of the axes.
+    pub axis_labels: bool,
 }
 
 impl Parts {
-    /// Every part.
-    pub(crate) const ALL: Self = Self {
-        furniture: true,
-        marks: true,
-        series: true,
-        labels: true,
-    };
-    /// The gridlines and the axis labels alone.
-    pub(crate) const FURNITURE: Self = Self {
-        furniture: true,
+    const NONE: Self = Self {
+        grid: false,
         marks: false,
         series: false,
         labels: false,
+        axis_labels: false,
+    };
+    /// Every part.
+    pub(crate) const ALL: Self = Self {
+        grid: true,
+        marks: true,
+        series: true,
+        labels: true,
+        axis_labels: true,
+    };
+    /// The gridlines alone.
+    pub(crate) const GRID: Self = Self {
+        grid: true,
+        ..Self::NONE
     };
     /// The axis lines and the tick marks alone.
     pub(crate) const MARKS: Self = Self {
-        furniture: false,
         marks: true,
-        series: false,
-        labels: false,
+        ..Self::NONE
     };
     /// The series alone.
     pub(crate) const SERIES: Self = Self {
-        furniture: false,
-        marks: false,
         series: true,
-        labels: false,
+        ..Self::NONE
     };
-    /// The data labels alone.
+    /// The data labels and the trendlines alone.
     pub(crate) const LABELS: Self = Self {
-        furniture: false,
-        marks: false,
-        series: false,
         labels: true,
+        ..Self::NONE
+    };
+    /// The labels of the axes alone.
+    pub(crate) const AXIS_LABELS: Self = Self {
+        axis_labels: true,
+        ..Self::NONE
     };
 }
 
@@ -148,21 +160,6 @@ pub(crate) fn trended_extent(
         .filter(|s| !s.trendlines.is_empty())
         .filter_map(|s| trendline_extent(&s.trendlines, &points(s)))
         .fold(extent, |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
-}
-
-/// The empty categories a category axis adds after its last for a trendline's
-/// `c:forward`: as many as the longest forecast reaches into. PowerPoint 16 for Mac laid
-/// the eight categories of `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slide 16, whose
-/// trendline forecasts 2 periods, out in ten slots, the last two unlabelled.
-pub(crate) fn forecast_categories(chart: &ChartData<'_>) -> usize {
-    let longest = chart
-        .series
-        .iter()
-        .flat_map(|s| s.trendlines.iter())
-        .filter_map(|t| t.forward)
-        .filter(|f| f.is_finite() && *f > 0.0)
-        .fold(0.0_f64, f64::max);
-    longest.ceil().min(MAX_FORECAST_CATEGORIES as f64) as usize
 }
 
 /// The data label of point `index` of a category series `series`, valued `value`, at

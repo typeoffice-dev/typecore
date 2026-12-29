@@ -4,7 +4,7 @@ use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{BubbleSizeRepresents, ChartSeries};
 use typecore_model::schema::{a::BevelPresetType, a::PresetMaterialType};
 
-use super::axes::value_axes;
+use super::axes::ValueAxes;
 use super::scatter::scatter_x;
 use super::{fitted_range, value_extent};
 use crate::chart::common::colors::point_color;
@@ -195,7 +195,9 @@ pub(crate) fn bubble_chart(
         fitted_range(chart, chart.value_axis.as_ref(), h, false, Padding::Scatter)?,
     );
     let x_scale = bubble_x_scale(chart, w, max_bubble, max_radius)?;
-    let mut out = value_axes(chart, &x_scale, &scale, (x, y, w, h))?;
+    let axes = ValueAxes::of(chart, &x_scale, &scale, (x, y, w, h));
+    let mut out = axes.grid()?;
+    out.extend(axes.lines()?);
     for (s_idx, s) in chart.series.iter().enumerate() {
         let xs = s.x_values.as_deref().unwrap_or(&[]);
         let sizes = s.bubble_sizes.as_deref().unwrap_or(&[]);
@@ -267,5 +269,6 @@ pub(crate) fn bubble_chart(
             }
         }
     }
+    out.extend(axes.labels()?);
     Ok(out)
 }

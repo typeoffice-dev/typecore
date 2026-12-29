@@ -8,14 +8,14 @@
 //! plain `(v - min) / (max - min)` the renderer used before, so an
 //! existing chart lands on the same pixels.
 
-use typecore_model::chart::{ChartAxis, TickMark};
+use typecore_model::chart::{AxisCrosses, ChartAxis, CrossBetween, TickMark};
 
 mod place;
 
 use super::common::UNSTATED_TICK_MARK;
 
 pub(crate) use place::{
-    Rect, axis_is_deleted, display_unit, draws_nth, resolve_layout, tick_label_position,
+    Rect, axis_is_deleted, display_unit, draws_nth, on_axis, resolve_layout, tick_label_position,
 };
 
 /// The interval a value axis is laid out over, with its tick positions.
@@ -37,29 +37,41 @@ pub(crate) struct AxisScale {
 }
 
 impl AxisScale {
+    /// Whether the axis is laid out in logarithms, which its ends have to have.
+    fn logarithmic(&self) -> bool {
+        self.log_base.is_some_and(|base| base > 1.0) && self.min > 0.0 && self.max > self.min
+    }
+
     /// Where `value` falls along the axis, as a fraction from its low end
     /// (0) to its high end (1). A reversed axis measures from the other
     /// end; a logarithmic axis measures in logarithms.
     pub(crate) fn ratio(&self, value: f64) -> f64 {
-        let raw = match self.log_base {
-            Some(base) if base > 1.0 && self.min > 0.0 && self.max > self.min => {
-                if value <= 0.0 {
-                    0.0
-                } else {
-                    (libm::log(value) - libm::log(self.min))
-                        / (libm::log(self.max) - libm::log(self.min))
-                }
+        let raw = if self.logarithmic() {
+            if value <= 0.0 {
+                0.0
+            } else {
+                (libm::log(value) - libm::log(self.min))
+                    / (libm::log(self.max) - libm::log(self.min))
             }
-            _ => {
-                let span = self.max - self.min;
-                if span == 0.0 {
-                    0.0
-                } else {
-                    (value - self.min) / span
-                }
+        } else {
+            let span = self.max - self.min;
+            if span == 0.0 {
+                0.0
+            } else {
+                (value - self.min) / span
             }
         };
         if self.reverse { 1.0 - raw } else { raw }
+    }
+
+    /// [`Self::ratio`] of a value the axis has a place for, else not a number: a logarithmic axis has none
+    /// for 0 and what lies under it.
+    pub(crate) fn place(&self, value: f64) -> f64 {
+        if self.logarithmic() && value <= 0.0 {
+            f64::NAN
+        } else {
+            self.ratio(value)
+        }
     }
 
     /// `true` when the scale covers no interval at all, which is the case
@@ -379,16 +391,25 @@ fn step_ticks(lo: f64, hi: f64, unit: f64) -> Vec<f64> {
 /// axis stating `crossesAt 2` or `crosses max` left the columns growing
 /// from the floor and moved the value axis along the categories (pages
 /// 1 and 2). An axis that states neither crosses at zero.
+///
+/// An axis of a scatter chart that states `c:crossBetween val="between"` stands half a unit under
+/// the number it crosses at, as one between the first two categories does before the first; one stating
+/// `midCat` or nothing stands at the number (PowerPoint 16.114,
+/// `testing/powerpoint-probes/chart-drawing`, `scatters`).
 pub(crate) fn baseline_value(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> f64 {
-    use typecore_model::chart::AxisCrosses;
+    let before = if stands_between(scale, crossing) {
+        0.5
+    } else {
+        0.0
+    };
     let value = match (
         crossing.and_then(|a| a.crosses),
         crossing.and_then(|a| a.crosses_at),
     ) {
-        (_, Some(at)) => at,
+        (_, Some(at)) => at - before,
         (Some(AxisCrosses::Max), _) => scale.max,
         (Some(AxisCrosses::Min), _) => scale.min,
-        _ => 0.0,
+        _ => -before,
     };
     // An axis stands inside the one it crosses: zero on a 150 to 220
     // value axis is its floor (`chart-look.pptx` slide 1).
@@ -400,9 +421,35 @@ pub(crate) fn baseline_value(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>
     }
 }
 
+/// Whether `crossing`, an axis across one of numbers along `scale`, stands between two of them. A value
+/// axis alone states that; the crossing on powers of a base is not moved.
+pub(crate) fn stands_between(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> bool {
+    scale.log_base.is_none()
+        && crossing.and_then(|a| a.cross_between) == Some(CrossBetween::Between)
+}
+
 /// Where that crossing sits along the axis, clamped into its interval.
 pub(crate) fn baseline_ratio(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> f64 {
     scale.ratio(baseline_value(scale, crossing)).clamp(0.0, 1.0)
+}
+
+/// How much of an axis from its end another still stands on that end.
+const ON_THE_END: f64 = 0.0005;
+
+/// Whether `axis` states that it stands at the far end of the axis it crosses.
+pub(crate) fn crosses_at_far_end(axis: Option<&ChartAxis<'_>>) -> bool {
+    axis.is_some_and(|a| a.crosses == Some(AxisCrosses::Max) && a.crosses_at.is_none())
+}
+
+/// Where `crossing` stands along the axis of `scale`, a share of it from its low end on the page, when
+/// that is inside the plot: away from the end its numbers begin at, and not stated at the far one.
+pub(crate) fn inside_ratio(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> Option<f64> {
+    if crosses_at_far_end(crossing) {
+        return None;
+    }
+    let ratio = baseline_ratio(scale, crossing);
+    let from_low = if scale.reverse { 1.0 - ratio } else { ratio };
+    (from_low > ON_THE_END).then_some(ratio)
 }
 
 #[cfg(test)]

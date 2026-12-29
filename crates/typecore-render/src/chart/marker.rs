@@ -1,4 +1,4 @@
-//! `c:marker` symbols and `c:errBars` error bars.
+//! `c:marker` symbols.
 //!
 //! A marker is drawn at every point of a line, scatter, radar or stock series. Each
 //! `ST_MarkerStyle` that names a shape is drawn as that shape; `none` draws nothing, `auto`
@@ -8,15 +8,12 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::kurbo::{Circle, Shape as _};
 use typecore_draw::{Item, Path, PathBuilder};
-use typecore_model::chart::{
-    ChartErrorBars, ChartMarker, ChartSeries, ErrorBarDirection, ErrorBarType, ErrorValueType,
-    MarkerSymbol,
-};
+use typecore_model::chart::{ChartMarker, ChartSeries, MarkerSymbol};
 
-use super::common::axis::{unstated_line_color, unstated_line_px};
-use super::common::colors::{automatic_color, point_color, varies_by_point};
+use super::common::axis::unstated_line_px;
+use super::common::colors::{point_color, varies_by_point};
 use super::context::Chart;
-use super::paint::{Outline, line_or, polygon, rect_path, segment, solid};
+use super::paint::{Outline, line_or, polygon, rect_path, solid};
 use super::scale::Rect;
 use crate::error::RenderError;
 use crate::spec::{FillSpec, OutlineSpec};
@@ -128,7 +125,7 @@ impl MarkerLook {
         Self {
             symbol: AUTO_SYMBOLS[slot % AUTO_SYMBOLS.len()],
             size_pt: auto_marker_pt(line_px * 72.0 / 96.0),
-            color: automatic_color(chart, slot, chart.series.len()),
+            color: series.automatic,
             outline_px: unstated_line_px(chart),
             style: StyleMarkers::of(chart.style),
         }
@@ -359,123 +356,6 @@ fn symbol_items(
         MarkerSymbol::Dash => shape(Some(bar(cx - half, extent)?)),
         MarkerSymbol::None | MarkerSymbol::Picture | MarkerSymbol::Auto => Ok(Vec::new()),
     }
-}
-
-/// One point's error amounts, in the value axis's own units.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ErrorAmount {
-    /// How far the bar runs above the point.
-    pub plus: f64,
-    /// How far it runs below.
-    pub minus: f64,
-}
-
-/// The error amount at point `index` of `values`.
-pub(crate) fn error_amount(bars: &ChartErrorBars<'_>, values: &[f64], index: usize) -> ErrorAmount {
-    let stated = bars.value.unwrap_or(0.0);
-    let value = values.get(index).copied().unwrap_or(0.0);
-    let held: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
-    let (mut plus, mut minus) = match bars.value_type {
-        Some(ErrorValueType::Custom) => (
-            bars.plus.get(index).copied().unwrap_or(stated),
-            bars.minus.get(index).copied().unwrap_or(stated),
-        ),
-        Some(ErrorValueType::Percentage) => {
-            let amount = value.abs() * stated / 100.0;
-            (amount, amount)
-        }
-        Some(ErrorValueType::StandardDeviation) => {
-            let amount = standard_deviation(&held) * stated;
-            (amount, amount)
-        }
-        Some(ErrorValueType::StandardError) => {
-            let amount = standard_error(&held);
-            (amount, amount)
-        }
-        // `fixedVal` is the schema's default, and so is what an unstated type means.
-        _ => (stated, stated),
-    };
-    match bars.bar_type {
-        Some(ErrorBarType::Plus) => minus = 0.0,
-        Some(ErrorBarType::Minus) => plus = 0.0,
-        _ => {}
-    }
-    ErrorAmount {
-        plus: plus.abs(),
-        minus: minus.abs(),
-    }
-}
-
-/// The population standard deviation of a series' values.
-fn standard_deviation(values: &[f64]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
-    let variance = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n;
-    variance.sqrt()
-}
-
-/// The standard error of a series' values.
-fn standard_error(values: &[f64]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    standard_deviation(values) / (values.len() as f64).sqrt()
-}
-
-/// One error bar from `(px, py)` out to the pixel positions the plus and minus amounts land
-/// on, already converted by the caller's own value-to-pixel mapping, what its line does not state
-/// as the chart's other unstated lines have it ([`line_or`]).
-pub(crate) fn error_bar(
-    chart: &Chart<'_, '_>,
-    bars: &ChartErrorBars<'_>,
-    (px, py): (f64, f64),
-    plus_px: f64,
-    minus_px: f64,
-) -> Result<Vec<Item>, RenderError> {
-    let horizontal = bars.direction == Some(ErrorBarDirection::X);
-    let stated = chart.env.outline(bars.line)?;
-    let line = line_or(
-        stated.as_ref(),
-        unstated_line_color(chart),
-        unstated_line_px(chart),
-    );
-    let cap = 3.0;
-    let mut out = Vec::new();
-    let mut draw = |from: (f64, f64), to: (f64, f64)| -> Result<(), RenderError> {
-        if (to.0 - from.0).abs() < 1e-9 && (to.1 - from.1).abs() < 1e-9 {
-            return Ok(());
-        }
-        out.extend(chart.env.path_item(
-            segment(from.0, from.1, to.0, to.1)?,
-            None,
-            line.as_ref(),
-        )?);
-        if bars.no_end_cap.unwrap_or(false) {
-            return Ok(());
-        }
-        let (c1, c2) = if horizontal {
-            ((to.0, to.1 - cap), (to.0, to.1 + cap))
-        } else {
-            ((to.0 - cap, to.1), (to.0 + cap, to.1))
-        };
-        out.extend(
-            chart
-                .env
-                .path_item(segment(c1.0, c1.1, c2.0, c2.1)?, None, line.as_ref())?,
-        );
-        Ok(())
-    };
-    if horizontal {
-        draw((px, py), (plus_px, py))?;
-        draw((px, py), (minus_px, py))?;
-    } else {
-        draw((px, py), (px, plus_px))?;
-        draw((px, py), (px, minus_px))?;
-    }
-    Ok(out)
 }
 
 /// The fill and line a negative bar takes when `c:invertIfNegative` is on: white, the

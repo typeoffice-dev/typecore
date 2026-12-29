@@ -8,6 +8,10 @@ and writes their chart parts:
 | Module | Slides | Settles |
 | --- | --- | --- |
 | `radars` | 636 | the web of a radar chart, the names and labels round it, its scale and what stands over what |
+| `layers` | 288 | what stands over what in charts of categories, alone and combined, what the plot area cuts, and where axes, labels and titles stand |
+| `scatters` | 50 | the same of scatter charts |
+| `errors` | 127 | how far error bars reach, and what they add to the axes |
+| `ties` | 10 | where a position half way between two lines of the grid goes |
 
 ```bash
 PYTHONPATH=<folder of probe_deck.py> python3 make_deck.py <work-dir> [<module>[:<first case>] ...]
@@ -26,7 +30,10 @@ advance in the faces they are drawn in.
 PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6. A PDF states a filled rectangle to 0.01 pt, a
 point of a line to 0.12 and the origin of a run of text on a grid of 0.24 pt. The program stands the lines of a
 face a little over the middle of their room, by a share of the size in one run and by the same few hundredths of
-a point at every size in another; the rules follow the first, and the comparison allows for the second.
+a point at every size in another; the rules follow the first, and the comparison allows for the second. It
+measures text in parts of 1/200 pt: a letter advances the nearest of them, and the ascent and the descent of a
+line are the ones under them. The comparison measures the letters so, and every plot area then stands within
+0.001 pt of where PowerPoint put it; measured by the numbers of the faces themselves it is 0.02 at most.
 
 ## Radar charts
 
@@ -83,9 +90,9 @@ at every edge, what the title takes and what the legend takes; the box of the we
   half of the shorter side of the box, or of the plot area where a layout states that, and at most ten. The
   factor lies between 1.1025 and 1.1235. Labels that are not drawn count as well. The scale leaves half of
   the values' range free at its near end where that is not zero, and nothing at its far one.
-- **Values the scale does not reach**: one under its least runs through the centre to the other side with its
-  marker and label; one over its greatest is cut at the square round the web, without a marker, its label
-  drawn. A series with fewer values than another ends at its last point.
+- **Values the scale does not reach**: one under its least runs through the centre to the other side with its marker
+  and label; one over its greatest is cut round the square of the web as every plot area cuts its series, without a
+  marker, its label drawn. A series with fewer values than another ends at its last point.
 - **Data labels**: their middle stands 0.2 *R* farther out on the spoke than the point, kept in the frame.
 - **Display unit**: its label stands level whatever turn it states, before the value labels and 1.5 under the top
   of the web, and takes its width and 12 of the room at the left. PowerPoint names it in its own language, bold;
@@ -100,3 +107,152 @@ at every edge, what the title takes and what the legend takes; the box of the we
 Not measured: where a stated plot area whose names reach past both ends of the frame stands near one of them,
 names in East Asian letters at other turns than 45 and 90 degrees, and a radar chart beside another in one plot
 area.
+
+## Charts of categories
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 48 | up and down bars, high-low lines, drop lines, markers, error bars, labels and a trendline of line and stock charts, alone and together, their looks, the gap, the frame, values on both sides of zero |
+| 49 to 67 | the same parts of areas, columns and bars, stacked and combined, with the axes and gridlines drawn |
+| 68 to 77 | two charts in one plot area, over one pair of axes and over two |
+| 78 to 100 | axes that run `maxMin`, are deleted or have no line |
+| 101 to 116 | points on the ticks, trendlines before the first category and past the last |
+| 117 to 133 | values past both ends of the axis, fills with a line round them |
+| 134 to 156 | categories without names, a category axis at zero inside the plot, trendlines past points on the ticks and beside an axis that crosses at a category |
+| 157 to 165 | stated boxes, turned labels |
+| 166 to 173, 219 to 225 | glows and shadows that end at the edges of the plot or pass them; the PDF holds them as pictures, which are looked at and not read |
+| 174 to 196 | an axis or its labels along the top or on the right, by the size and the face, with titles |
+| 197 to 203 | empty slots before the first category, categories without names in data labels and on an axis of days |
+| 204 to 211 | marks and gridlines at every third category |
+| 212 to 218, 226 to 245 | data labels at the edges of the frame, and in and on bars shorter than they are |
+| 246 to 249 | an axis whose first or last label stands off its end |
+| 250 to 257, 287, 288 | stated boxes that leave the labels no room in the frame, or hold a second value axis |
+| 258 to 286 | labels along the low and the high side of the plot, marks and titles beside them, a value axis that runs `maxMin` |
+
+- **What stands over what**, from below: the gridlines, the value axis' before the category axis'; the bars of
+  each series, all their fills before all their outlines, and its series lines, or the areas of all series; the
+  drop lines of an area chart; the error bars of bars and areas; the line of the value axis with its marks, then
+  the category axis'; the error bars of every series of a line or stock chart; every series that draws a line,
+  its line and then its markers; the drop lines; the high-low lines; the up bars and the down bars, the fills of
+  each before their outlines; the markers of every series that draws no line; the data labels of each series,
+  its trendline over them; the labels of the axes. A combined chart draws areas, then columns, then lines,
+  whichever pair of axes each stands on; of two charts of one kind everything of the first pair's comes before
+  everything of the second's, but for the labels and the trendlines.
+- **What the plot area cuts**: everything a series draws, glows and shadows with it, at the left and the top of the
+  plot and 0.75 past its right and its foot, each edge moved to the last whole unit before it of what is drawn on:
+  the points of a page, the pixels of a picture. The 217 plot areas of all modules, the radars' among them, were cut
+  so on their pages, one whose right stood 0.2442 past a whole point at that and one 0.25 past it at the next. The
+  pictures PowerPoint saved at 330 pixels to the inch of charts of these kinds, with outlines 0.75 and 6 wide and
+  with frames 0, 0.15, 0.25 and 0.6 past a whole point, were cut so at their pixels, and so were those of three
+  charts with glows and shadows (slides 129, 133 and 135 of the feature deck). An error bar is cut at the edge
+  itself in the direction it runs along, in a scatter chart each of the two in its own. A trendline is cut at the
+  edge itself on every side, on a page at 46 where the left or the top is 47.0. Markers with their glow, axis lines
+  and marks are cut at the frame alone. The marker of a point outside of the plot is not drawn, one on its edge is
+  whole. A bar past an end of the axis still shows the half of its line that reaches into the plot, a bar of no
+  length at that end nothing.
+- **Bars**: from the value at which the category axis crosses, or the end of the axis nearest to it; the first of
+  a stack from the end nearest to zero, every other from where the one before it ends though that lies past the
+  axis. A category axis that runs `maxMin` turns the bars of a category round with the categories.
+- **Up and down bars**: as wide as their category's slot divided by 1 + `c:gapWidth` %, between the first and the
+  last series. Ones that state no look are F9F9F9 and 3F3F3F in a line 0.5 wide in 000000. One at an edge of the
+  plot, where the points stand on the ticks, is as wide as the others and stands inside against that edge. Their
+  sides stand on the page's grid of 0.24, but for the furthest: the left of the first bar drawn, the right of the
+  last one and the highest top of all, and the lowest foot of the up bars and of the down bars, which stay where the
+  values put them.
+- **Drop lines**: one line a category, from its highest point to the axis, or on to its lowest where that lies
+  beyond the axis; in a stack from the top. One that states no look is 0.5 wide in 000000.
+- **Trendlines**: of a stacked series fitted to its own values and drawn at them; of horizontal bars along the
+  categories.
+- **Slots of the category axis**: a trendline or an error bar that reaches past the categories adds whole slots:
+  the axis begins at slot min(1, ⌈least number⌉) and ends at slot max(*n*, ⌈greatest number − 0.5⌉), the points
+  between the ticks or on them, and for every chart of a combination.
+- **Gridlines**: the one that would lie under the line of the other axis is left out where that line is drawn.
+  Marks and gridlines at every `c:tickMarkSkip`th category count from the start of the axis, whichever way it
+  runs; its end has one only where the count reaches it.
+- **Two pairs of axes**: series whose value axis is deleted stand on the scale of the other pair's where that is
+  drawn, else on the first pair's, the one whose axes the file states first; a scale that finds its own ends
+  then holds the values of both.
+- **Where an axis stands**: the category axis at zero, or where it states to cross, inside the plot, in combined
+  charts and over two pairs too. A value axis crossing at category *n* stands at the start of that category's
+  slot, past the empty ones before the first. Beside a value axis that runs `maxMin` the names and marks of a
+  category axis inside the plot lie on the other side of its line.
+- **Where labels stand**: `low` and `high` name an end of the axis that theirs crosses, whichever way that runs
+  and wherever theirs stands; the title stays on the axis' own side, and the gap between them falls away where
+  the labels stand on the other.
+- **Room for labels**: along the top as much as along the foot, on the right as much as on the left. A side takes
+  the larger of the band of the labels along it and what the end labels of the other axis reach past the plot,
+  never both: 5 and half a line at the top and the foot, half a label at the sides, though it stands off the
+  axis' end.
+- **Stated boxes**: `outer` holds the labels and 6 beside them, and half a line over the topmost. `inner` is the
+  plot; where its labels would leave the frame it is moved in and then made smaller, by the same rooms. Titles do
+  not count; they stay in the frame over the labels.
+- **Data labels**: a label's box is its words with 3 beside them and 1.5 over and under, and stays in the frame.
+  On bars side by side it never lies across the end the bar grows from: `ctr` stands in the middle of the whole
+  bar, `inBase` at its base, `inEnd` within its end and `outEnd` past it, and one that would reach over the base
+  is moved to begin there. In a stack it stands between the bar's end and its base, the base cut at the plot; in
+  stacked areas between the area's edge and the one under it, for the lowest the axis.
+- **Words**: categories without names are 1, 2, 3 on the axis, in data labels and on an axis of days. The labels
+  of an axis of shares are whole percents where its format is linked to the source or not stated.
+- **Automatic colours**: dealt out to one place more than the greatest number of a series in the plot area, or to
+  as many as there are series where that is more.
+
+## Scatter charts
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 12 | lines, markers, error bars both ways, trendlines and labels, series without a line, the axes drawn, points past their ends |
+| 13 to 27 | numbers on both sides of zero, labels low and high, axes running `maxMin` or crossing at the far end, `c:crossBetween` |
+| 28 to 39 | axes along the top and on the right by the size of their text and the frame |
+| 40, 41 | stated boxes that leave the labels no room in the frame |
+| 42 to 50 | marks and titles beside labels low and high and axes running `maxMin` |
+
+- **What stands over what**: the gridlines of the axis up and the axis across, all drawn; the lines of both axes;
+  the error bars of every series, those up and those across in the order of the file; each series' line with its
+  markers; the markers of series without a line; labels, trendlines and the labels of the axes as above.
+- **Where an axis stands**: at the number it crosses at; one that states `c:crossBetween val="between"` itself
+  stands half a unit of numbers before it, both kept in the plot. Its labels go with it into the plot.
+- **Room for labels**: as in charts of categories. Where the axis across crosses at the far end and stands half
+  a unit under it, its labels begin there too, so the plot is higher: its top is (*T* − *r E*)/(1 − *r*), *T* the
+  top that leaves the whole band free, *r* half a unit as a share of the axis up, and *E* the foot of the frame
+  less 5 and what the labels of the axis up reach past the plot. A title and its gap are added to that.
+
+## Error bars
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 26 | each kind of amount (`c:errValType`) in line, column, bar, stacked and area charts |
+| 27 to 40 | the same in charts of shares |
+| 41 to 65 | one half alone, blanks, negative values |
+| 66 to 98 | bars reaching past the ends of the axis, along the categories, on a logarithmic axis, in scatter charts |
+| 99 to 110 | negative amounts, stated amounts by point and by reference, one amount for all, one point alone |
+| 111 to 127 | scales that find their own ends round error bars |
+
+- **What is drawn**: at every point the half towards less and the half towards more, then the end of each, 4.5
+  long whatever the line. A line stating nothing is 0.5 wide in 000000. `errBarType` leaves one half out, an
+  amount of 0 too. A blank has no error bar; shown as zero it has one.
+- **Which way**: `c:errDir` names the way on the page, so in a horizontal bar chart `x` runs along the values and
+  `y` along the categories. Stating none, they run along the values.
+- **Where**: at the end of the point's value, in a stack at the sum. `stdDev` stands round the mean of the series
+  instead, in a stack round the mean of the sums. Along the categories, columns' bars start from the middle of
+  their own column.
+- **How far**: `fixedVal` its number; `percentage` (0.1 where none is stated) of the point's own value, with its
+  sign, or of the category's number; `stdDev` as many times (1 where none is stated) the deviation of a sample;
+  `stdErr` that deviation divided by the root of the number of points; `cust` the amount of its point, one amount
+  alone for all points, with its sign, none where it states none. A series of one point has no bar of `stdDev`
+  or `stdErr`. In charts of shares an amount counts in the values' own units.
+- **Logarithmic axes**: a half that ends at or under zero is not drawn and does not count.
+- **Scales that find their own ends** treat the ends of error bars as values, also those of shares, which then
+  pass 0 and 100 %.
+
+## Positions half way between two lines of the grid
+
+A position goes to the nearest of the lines 0.24 pt apart that the page holds, one half way between two to the
+greater across and down; only the end of a horizontal bar goes to the lesser. The first and the last point of a line
+and of an area stay where they are, beside empty slots too, and so does a bar's base on an edge of the plot area. A
+bar whose value is the greatest of its axis ends on the line beside that edge, 0.04 from it on these pages, one past
+it at the edge.
+
+Not measured: a value axis crossing at a category in a combined chart whose labels stand high, labels low and high
+beside those of groups, stated boxes beside a legend, minor marks and gridlines under a `c:tickMarkSkip`, an axis
+of shares with a linked format of its own, a bar of no length inside the plot with a line round it, stacks over a
+category axis that states where it crosses, and picture fills with a line round them.

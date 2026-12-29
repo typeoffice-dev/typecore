@@ -22,6 +22,7 @@ use typecore_text::EquationFace;
 pub(crate) use self::letters::Letters;
 use self::letters::Shown;
 use super::PAGE_POINTS;
+use super::common::colors::automatic_color;
 use super::context::{Chart, Env, Sink};
 use super::frame::chart_items;
 use super::picture::MAX_CHART_COPIES;
@@ -127,12 +128,22 @@ pub(crate) fn chart_data<'a>(
     for one in &mut series {
         one.across = Some(&*CATEGORIES);
     }
-    ChartData {
+    dealt(ChartData {
         chart_type,
         series,
         categories: vec!["A".to_owned(), "B".to_owned(), "C".to_owned()],
         ..ChartData::default()
+    })
+}
+
+/// `chart` with the automatic colour of its place under its theme and its style given to every series.
+pub(crate) fn dealt(mut chart: ChartData<'_>) -> ChartData<'_> {
+    let places = chart.series.len();
+    for at in 0..places {
+        let place = chart.series[at].index.map_or(at, |index| index as usize);
+        chart.series[at].automatic = automatic_color(&chart, place, places);
     }
+    chart
 }
 
 /// The document charts are drawn against, and how a chart reads its pictures and its own
@@ -254,12 +265,7 @@ impl Rig {
                 parts: Vec::new(),
             }),
         };
-        f(&Chart {
-            data,
-            env: &env,
-            dates: None,
-            names: None,
-        })
+        f(&Chart::of(data, &env))
     }
 
     /// Everything `data` draws in a frame `w` by `h` px.

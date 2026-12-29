@@ -10,6 +10,8 @@ use super::{MAX_TRENDLINES, trendline_extent, trendlines};
 use crate::chart::rig::{Drawn, Rig, body, line, near, paths, runs};
 
 const FRAME: (f64, f64) = (400.0, 300.0);
+/// The frame and a plot that shows whatever the tests draw.
+const BOXES: ((f64, f64), (f64, f64, f64, f64)) = (FRAME, (-1e4, -1e4, 2e4, 2e4));
 
 fn linear<'a>() -> ChartTrendline<'a> {
     ChartTrendline {
@@ -30,7 +32,7 @@ fn categories(values: &[f64]) -> Vec<(f64, f64)> {
 /// `tls` drawn over `points`, ten px a category, the value as y.
 fn render(tls: &[ChartTrendline<'_>], points: &[(f64, f64)]) -> Vec<Item> {
     Rig::default().with_fonts(&ChartData::default(), |chart| {
-        trendlines(chart, tls, points, FRAME, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+        trendlines(chart, tls, points, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
     })
 }
 
@@ -73,7 +75,7 @@ fn a_trendline_leaves_what_it_does_not_state_to_the_charts_unstated_lines() {
         };
         let items = Rig::default().with(&chart, |chart| {
             let points = categories(&[1.0, 2.0, 3.0]);
-            trendlines(chart, &tls, &points, FRAME, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+            trendlines(chart, &tls, &points, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
         });
         paths(&items)
     };

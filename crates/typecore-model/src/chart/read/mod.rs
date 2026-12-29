@@ -27,7 +27,7 @@ pub(crate) use amount::stated_runs;
 pub(crate) use cache::{held, point_names, under};
 pub(crate) use tokens::cell_format;
 
-use axis::{AxisView, axes_of};
+use axis::{AxisView, axes_of, first_axis};
 pub use cache::MAX_BLANKS;
 use cache::{categories, plain_text, rich};
 use group::{Group, groups};
@@ -98,6 +98,13 @@ pub fn read<'a>(
     let theme_text = scheme_rgb(&palette, "tx1")?;
     let style = chart_style(space);
     let series_count: usize = groups.iter().map(|g| g.series.len()).sum();
+    // The automatic colours are dealt out to as many places as the greatest `c:idx` leaves room for:
+    // PowerPoint 16.114 for Mac gave the series 0, 1 and 2 beside one numbered 9 the colours of the first
+    // of two rounds (`testing/powerpoint-probes/chart-drawing`, `layers`).
+    let places = groups.iter().flat_map(|g| &g.series);
+    let places = places.filter_map(|raw| tokens::unsigned(raw.idx)).max();
+    let places = places.map_or(0, |last| (last as usize).saturating_add(1));
+    let places = places.max(series_count);
 
     let mut all_series = Vec::with_capacity(series_count);
     let mut counter: u32 = 0;
@@ -110,7 +117,7 @@ pub fn read<'a>(
                 theme_text,
                 style,
                 slot as usize,
-                series_count,
+                places,
             ));
             let mut s = series::series(raw, g, automatic, &palette)?;
             if is_combo {
@@ -161,6 +168,10 @@ pub fn read<'a>(
                 }),
                 gap_width: percent(g.gap_width.and_then(|v| v.val)),
                 overlap: percent(g.overlap.and_then(|v| v.val)),
+                drop_lines: g.drop_lines.map(chart_lines),
+                hi_low_lines: g.hi_low_lines.map(chart_lines),
+                up_down_bars: g.up_down_bars.map(up_down_bars),
+                series_lines: g.ser_lines.map(chart_lines),
             })
             .collect()
     } else {
@@ -332,31 +343,45 @@ impl<'a> Axes<'a> {
         let val = axes_of(plot, AxisKind::Value);
         let date = axes_of(plot, AxisKind::Date);
         let ser = axes_of(plot, AxisKind::Series);
-        let xy = groups
-            .first()
-            .is_some_and(|g| matches!(g.kind, ChartType::Scatter | ChartType::Bubble));
+        // The first pair is the one the plot area writes the first axis of, whichever of its charts it
+        // writes first: PowerPoint 16.114 for Mac drew columns written first, on a second pair written
+        // after the first of the lines, as those of the second pair
+        // (`testing/powerpoint-probes/chart-drawing`, `layers`).
+        let written_first = first_axis(plot);
+        let first = groups
+            .iter()
+            .find(|g| written_first.is_some_and(|id| g.ax_ids.contains(&id)))
+            .or(groups.first());
+        let primary_ids = first.map_or(&[][..], |g| g.ax_ids.as_slice());
+        let xy = first.is_some_and(|g| matches!(g.kind, ChartType::Scatter | ChartType::Bubble));
         // Both axes of an x-y chart are value axes: its first is the category (x) axis,
         // and a secondary value axis is the third.
+        let category_node = cat
+            .iter()
+            .map(|v| (v, AxisKind::Category))
+            .chain(date.iter().map(|v| (v, AxisKind::Date)));
+        let named = |v: &AxisView<'a>| v.id.is_some_and(|id| primary_ids.contains(&id));
+        let category_node = category_node
+            .clone()
+            .find(|(v, _)| named(v))
+            .or_else(|| category_node.clone().next());
         let (category, value) = if xy {
             (
                 val.first().map(|v| axis::axis(v, AxisKind::Value)),
                 val.get(1).map(|v| axis::axis(v, AxisKind::Value)),
             )
         } else {
+            let value = val.iter().find(|v| named(v)).or(val.first());
             (
-                cat.first()
-                    .map(|v| axis::axis(v, AxisKind::Category))
-                    .or_else(|| date.first().map(|v| axis::axis(v, AxisKind::Date))),
-                val.first().map(|v| axis::axis(v, AxisKind::Value)),
+                category_node.map(|(v, kind)| axis::axis(v, kind)),
+                value.map(|v| axis::axis(v, AxisKind::Value)),
             )
         };
-        // The secondary pair is the one a later sub-chart names that the first does not:
+        // The secondary pair is the one another sub-chart names that the first pair's does not:
         // its second `c:axId` is the value axis, whatever order the axes stand in.
         // Failing that, the axis at the index the chart's kind implies.
-        let primary_ids = groups.first().map(|g| g.ax_ids.as_slice()).unwrap_or(&[]);
         let secondary_id = groups
             .iter()
-            .skip(1)
             .find_map(|g| (g.ax_ids.len() >= 2 && g.ax_ids != primary_ids).then(|| g.ax_ids[1]));
         let secondary_node: Option<&AxisView<'a>> = secondary_id
             .and_then(|id| val.iter().find(|v| v.id == Some(id)))
@@ -372,7 +397,7 @@ impl<'a> Axes<'a> {
                 }
             }
             if !xy {
-                let primary_cat = cat.first().or(date.first()).and_then(|v| v.id);
+                let primary_cat = category_node.and_then(|(v, _)| v.id);
                 secondary_category = groups
                     .iter()
                     .zip(&pairs)
@@ -399,5 +424,56 @@ impl<'a> Axes<'a> {
             secondary_id,
             groups: pairs,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_ooxml::read_fragment;
+
+    use super::Axes;
+    use super::group::groups;
+    use crate::chart::data::AxisGroup;
+    use crate::schema::c;
+
+    const NS: &str = r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+    /// A chart of `kind` on the axes `category` and `value`.
+    fn chart(kind: &str, category: u32, value: u32) -> String {
+        format!(
+            r#"<c:{kind}><c:ser><c:idx val="0"/><c:order val="0"/></c:ser><c:axId val="{category}"/><c:axId val="{value}"/></c:{kind}>"#
+        )
+    }
+
+    /// A pair of axes whose value axis ends at `max`.
+    fn pair(category: u32, value: u32, max: u32) -> String {
+        format!(
+            r#"<c:catAx><c:axId val="{category}"/><c:crossAx val="{value}"/></c:catAx><c:valAx><c:axId val="{value}"/><c:scaling><c:max val="{max}"/></c:scaling><c:crossAx val="{category}"/></c:valAx>"#
+        )
+    }
+
+    /// The greatest values of the first and of the second value axis of a plot area, the ids of what
+    /// each crosses and the pair each of its charts stands on.
+    #[allow(clippy::type_complexity)]
+    fn read(held: &str) -> ([Option<(f64, i64)>; 2], Vec<AxisGroup>) {
+        let xml = format!("<c:plotArea {NS}>{held}</c:plotArea>");
+        let plot: c::PlotArea = read_fragment(xml.as_bytes()).expect("a plot area");
+        let axes = Axes::read(&plot, &groups(&plot));
+        let seen = [&axes.value, &axes.secondary_value]
+            .map(|axis| axis.as_ref().and_then(|a| Some((a.max?, a.crossed?))));
+        (seen, axes.groups)
+    }
+
+    #[test]
+    fn the_first_pair_is_the_one_whose_axes_are_written_first() {
+        let first = [Some((40.0, 1)), Some((80.0, 3))];
+        let (one, two) = (AxisGroup::Primary, AxisGroup::Secondary);
+        let axes = pair(1, 2, 40) + &pair(3, 4, 80);
+        let [columns, lines] = [chart("barChart", 1, 2), chart("lineChart", 3, 4)];
+        assert_eq!(
+            read(&(columns.clone() + &lines + &axes)),
+            (first, vec![one, two])
+        );
+        assert_eq!(read(&(lines + &columns + &axes)), (first, vec![two, one]));
     }
 }

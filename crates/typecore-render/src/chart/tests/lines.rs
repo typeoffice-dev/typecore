@@ -7,7 +7,9 @@ use typecore_model::chart::{
     ChartType, CrossBetween, LegendPosition, ScatterStyle, TickMark, TrendlineType,
 };
 
-use crate::chart::rig::{Drawn, Rig, chart_data, filled, line, paths, runs, series, stroked};
+use crate::chart::rig::{
+    Drawn, Rig, chart_data, dealt, filled, line, paths, runs, series, stroked,
+};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -271,7 +273,7 @@ fn a_hidden_series_line_leaves_its_markers_in_line_and_scatter_charts() {
             Rgb::new(0xBB, 0xBB, 0xBB),
             Rgb::new(0xCC, 0xCC, 0xCC),
         ];
-        let items = Rig::default().draw(&c, W, H);
+        let items = Rig::default().draw(&dealt(c), W, H);
         for kept in ["111111", "333333"] {
             assert!(
                 stroked(&items, kept).iter().any(|d| d.fill.is_none()),

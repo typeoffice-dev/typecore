@@ -1,0 +1,203 @@
+//! The charts a combination is made of: which series each holds, on which pair of axes it stands and what its
+//! element states.
+
+use typecore_model::chart::{
+    AxisGroup, ChartAxis, ChartData, ChartSeries, ChartSubChart, ChartType, CrossBetween,
+};
+
+use crate::chart::cartesian::points::points_between_categories;
+use crate::chart::scale::axis_is_deleted;
+
+/// One sub-chart of a combination chart: the series it holds, by their place in the chart.
+pub(super) struct Group<'e> {
+    /// The properties its element states.
+    pub style: ChartSubChart<'e>,
+    pub chart_type: ChartType,
+    pub axis: AxisGroup,
+    pub series: Vec<usize>,
+}
+
+/// Where a type's sub-chart lies among the others: lower first.
+pub(super) const fn layer(chart_type: ChartType) -> u8 {
+    match chart_type {
+        ChartType::Area => 0,
+        ChartType::Bar => 1,
+        ChartType::Line => 2,
+        ChartType::Stock => 3,
+        ChartType::Scatter => 4,
+        _ => 5,
+    }
+}
+
+/// The kind of chart `series` belongs to in `chart` and the pair of axes that chart stands on.
+pub(crate) fn kind_of(chart: &ChartData<'_>, series: &ChartSeries<'_>) -> (ChartType, AxisGroup) {
+    let kind = series.sub_chart_type.unwrap_or(chart.chart_type);
+    (kind, series.axis_group.unwrap_or_default())
+}
+
+/// The pair of axes over whose values the charts of `pair` are drawn: their own, but where its value axis is
+/// deleted the other, and the first where both are.
+///
+/// PowerPoint 16.114 for Mac drew lines, columns, stacked columns and areas on a second pair whose deleted
+/// value axis ran to 80 over the 0 to 40, or 100, of the first, and lines on a first pair whose value axis
+/// was deleted over the 0 to 80 of the second's, which was drawn
+/// (`testing/powerpoint-probes/chart-drawing`, `layers`).
+pub(crate) fn values_over(chart: &ChartData<'_>, pair: AxisGroup) -> AxisGroup {
+    let Some(second) = chart.secondary_value_axis.as_ref() else {
+        return pair;
+    };
+    if axis_is_deleted(Some(second)) {
+        AxisGroup::Primary
+    } else if axis_is_deleted(chart.value_axis.as_ref()) {
+        AxisGroup::Secondary
+    } else {
+        pair
+    }
+}
+
+/// The value axis of `pair`.
+pub(super) const fn value_axis_of<'c, 'e>(
+    chart: &'c ChartData<'e>,
+    pair: AxisGroup,
+) -> Option<&'c ChartAxis<'e>> {
+    match pair {
+        AxisGroup::Primary => chart.value_axis.as_ref(),
+        AxisGroup::Secondary => chart.secondary_value_axis.as_ref(),
+    }
+}
+
+/// The properties of the sub-chart of `chart_type` on `axis`: the ones the model keeps for
+/// it, else the chart-level ones for the sub-chart of the chart's own type on the primary
+/// pair and the defaults for another.
+fn style_of<'e>(
+    chart: &ChartData<'e>,
+    chart_type: ChartType,
+    axis: AxisGroup,
+) -> ChartSubChart<'e> {
+    let stated = chart
+        .sub_charts
+        .iter()
+        .find(|c| c.chart_type == chart_type && c.axis_group == axis);
+    if let Some(own) = stated {
+        return own.clone();
+    }
+    let bare = ChartSubChart::of(chart_type, axis);
+    if chart_type != chart.chart_type || axis != AxisGroup::Primary {
+        return bare;
+    }
+    ChartSubChart {
+        grouping: chart.grouping,
+        bar_direction: chart.bar_direction,
+        gap_width: chart.gap_width,
+        overlap: chart.overlap,
+        drop_lines: chart.drop_lines,
+        hi_low_lines: chart.hi_low_lines,
+        up_down_bars: chart.up_down_bars.clone(),
+        series_lines: chart.series_lines,
+        ..bare
+    }
+}
+
+/// The sub-charts of `chart` in the order they are drawn.
+///
+/// A series belongs to the sub-chart of its type on its pair of axes. The properties of a
+/// sub-chart are those [`ChartData::sub_charts`] keeps for it; a chart that keeps none (one
+/// built in code) gives the chart-level ones to the sub-chart of its own type on the
+/// primary pair and leaves the others to their defaults.
+pub(super) fn groups_of<'e>(chart: &ChartData<'e>) -> Vec<Group<'e>> {
+    let mut groups: Vec<Group<'e>> = Vec::new();
+    for (index, s) in chart.series.iter().enumerate() {
+        let (chart_type, axis) = kind_of(chart, s);
+        if let Some(group) = groups
+            .iter_mut()
+            .find(|g| g.chart_type == chart_type && g.axis == axis)
+        {
+            group.series.push(index);
+        } else {
+            groups.push(Group {
+                chart_type,
+                axis,
+                series: vec![index],
+                style: style_of(chart, chart_type, axis),
+            });
+        }
+    }
+    groups.sort_by_key(|g| (layer(g.chart_type), g.axis == AxisGroup::Secondary));
+    groups
+}
+
+/// The chart one sub-chart is drawn as: `shell` (the combination chart without its series)
+/// holding the sub-chart's own series and properties.
+fn sub_chart<'e>(
+    shell: &ChartData<'e>,
+    chart: &ChartData<'e>,
+    group: &Group<'e>,
+    between: CrossBetween,
+) -> ChartData<'e> {
+    let mut sub = shell.clone();
+    sub.series = group
+        .series
+        .iter()
+        .filter_map(|i| chart.series.get(*i))
+        .cloned()
+        .collect::<Vec<ChartSeries<'e>>>();
+    sub.chart_type = group.chart_type;
+    sub.is_combo = false;
+    sub.sub_charts = Vec::new();
+    sub.grouping = group.style.grouping;
+    sub.bar_direction = group.style.bar_direction;
+    sub.gap_width = group.style.gap_width;
+    sub.overlap = group.style.overlap;
+    sub.drop_lines = group.style.drop_lines;
+    sub.hi_low_lines = group.style.hi_low_lines;
+    sub.up_down_bars.clone_from(&group.style.up_down_bars);
+    sub.series_lines = group.style.series_lines;
+    // The varied colours of a one-series chart are a property of the chart's own element,
+    // which a combination states once per sub-chart.
+    sub.vary_colors = Some(false);
+    sub.data_table = None;
+    sub.legend = None;
+    sub.title = None;
+    let secondary = group.axis == AxisGroup::Secondary;
+    let stated = value_axis_of(chart, values_over(chart, group.axis));
+    // A chart with no axis element draws the axis it implies.
+    let mut value_axis = stated.cloned().unwrap_or_else(|| ChartAxis {
+        delete: Some(false),
+        ..ChartAxis::default()
+    });
+    // Every sub-chart lays its categories out as the chart's value axis says: the points
+    // between the ticks or on them.
+    value_axis.cross_between = Some(between);
+    sub.value_axis = Some(value_axis);
+    if secondary && let Some(axis) = chart.secondary_category_axis.as_ref() {
+        sub.category_axis = Some(axis.clone());
+    }
+    sub.secondary_value_axis = None;
+    sub.secondary_category_axis = None;
+    sub
+}
+
+/// The charts `groups` of `chart` are drawn as, their categories widened to the `shared_span` slots a scatter
+/// needs of them where it does.
+pub(super) fn sub_charts<'e>(
+    chart: &ChartData<'e>,
+    groups: &[Group<'e>],
+    shared_span: Option<usize>,
+) -> Vec<ChartData<'e>> {
+    let between = if points_between_categories(chart) {
+        CrossBetween::Between
+    } else {
+        CrossBetween::MidCat
+    };
+    // The chart without its series, which each sub-chart then holds its own of.
+    let mut shell = chart.clone();
+    shell.series = Vec::new();
+    if let Some(span) = shared_span {
+        shell.categories.resize(span, String::new());
+    }
+    shell.sub_charts = Vec::new();
+    groups
+        .iter()
+        .map(|g| sub_chart(&shell, chart, g, between))
+        .collect()
+}

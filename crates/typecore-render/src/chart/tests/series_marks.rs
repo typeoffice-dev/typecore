@@ -13,7 +13,7 @@ use super::marks::value_label;
 use super::{named, shown_axis};
 use crate::chart::common::legend::legend_entries;
 use crate::chart::layout::chart_layout;
-use crate::chart::rig::{Rig, chart_data, fills, line, near, runs_of, sized, stroked};
+use crate::chart::rig::{Rig, chart_data, fills, line, near, paths, runs_of, sized, stroked};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -136,10 +136,10 @@ fn a_data_label_text_size_draws_the_labels() {
         text_properties: Some(&fourteen),
         ..ChartDataLabels::default()
     });
-    // The value axis labels 7 too; the data label is drawn after it.
+    // The value axis labels 7 too, after the data label.
     let size = |c: &ChartData<'_>| {
         runs_of(&Rig::default().draw_text(c, W, H), "7")
-            .last()
+            .first()
             .map_or(0.0, |r| r.size)
     };
     assert!(near(size(&c), 18.67, 0.01));
@@ -237,7 +237,7 @@ fn a_filled_point_is_bordered_by_the_series_line() {
             }
             let mut c = chart_data(kind, vec![s]);
             c.bar_direction = Some(BarDirection::Col);
-            fills(&Rig::default().draw(&c, W, H))
+            paths(&Rig::default().draw(&c, W, H))
                 .iter()
                 .filter(|d| d.stroke.is_some_and(|(c, _)| c.rgb == Rgb::new(0, 0, 0)))
                 .count()

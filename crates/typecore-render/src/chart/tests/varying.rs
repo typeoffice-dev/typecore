@@ -405,9 +405,8 @@ fn reverse_order_turns_the_axis_upside_down() {
     }
     let after = fills(&Rig::default().draw(&c, W, H))[0].bounds.y;
     assert!(after < before, "{before} vs {after}");
-    // The plot's top: the 11 pt inset, which half a 10 pt label line under 5 pt does not
-    // pass.
-    assert!(near(after, 40.0 / 3.0 * 1.1, 0.01), "{after}");
+    // The plot's top: half a 10 pt label line under 5 pt, past the 11 pt inset.
+    assert!(near(after, (5.0 + 6.1035) * 4.0 / 3.0, 0.01), "{after}");
 }
 
 #[test]

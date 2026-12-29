@@ -58,20 +58,38 @@ fn nearest(absolute: f64) -> f64 {
     (absolute / CELL + 0.5 + 1e-6).floor() * CELL
 }
 
+/// Whether `at` stays where it is: on an end of `[lo, hi]`, or no position at all.
+fn stays(at: f64, lo: f64, hi: f64) -> bool {
+    !at.is_finite() || (at - lo).abs() <= EDGE_EPSILON || (at - hi).abs() <= EDGE_EPSILON
+}
+
 /// `x`, a position along the chart's width, on the grid, unless it stands
 /// on `[lo, hi]`'s ends.
-pub(super) fn along_x(x: f64, lo: f64, hi: f64) -> f64 {
-    if !x.is_finite() || x <= lo + EDGE_EPSILON || x >= hi - EDGE_EPSILON {
+pub(crate) fn along_x(x: f64, lo: f64, hi: f64) -> f64 {
+    if stays(x, lo, hi) {
         return x;
     }
     let origin = ORIGIN.with(Cell::get).0;
     nearest(origin + x) - origin
 }
 
+/// `x`, an end of a bar that runs across the chart, on the grid as [`along_x`] puts a position, but for one
+/// half way between two lines, which goes to the lesser: PowerPoint 16.114 drew the bar that ended 2282.5
+/// cells along the page to the 2282nd, where a gridline stood on the 2283rd
+/// (`testing/powerpoint-probes/chart-drawing`, `ties`).
+pub(crate) fn bar_end(x: f64, lo: f64, hi: f64) -> f64 {
+    // The width is run from the other side, where the lesser line is the upper one.
+    let origin = ORIGIN.with(Cell::get).0;
+    if stays(x, lo, hi) {
+        return x;
+    }
+    -nearest(-(origin + x)) - origin
+}
+
 /// `y`, a position along the chart's height, on the grid, unless it stands
 /// on `[lo, hi]`'s ends.
-pub(super) fn along_y(y: f64, lo: f64, hi: f64) -> f64 {
-    if !y.is_finite() || y <= lo + EDGE_EPSILON || y >= hi - EDGE_EPSILON {
+pub(crate) fn along_y(y: f64, lo: f64, hi: f64) -> f64 {
+    if stays(y, lo, hi) {
         return y;
     }
     let origin = ORIGIN.with(Cell::get).1;
@@ -94,6 +112,18 @@ mod tests {
         assert_eq!(along_y(0.0, 0.0, 600.0), 0.0);
         assert_eq!(along_y(600.0, 0.0, 600.0), 600.0);
         assert_eq!(along_x(14.803, 14.803, 900.0), 14.803);
+    }
+
+    #[test]
+    fn a_position_between_two_lines_goes_to_the_upper_but_the_end_of_a_bar_to_the_lesser() {
+        for cells in [10.5, 11.5] {
+            let x = cells * CELL;
+            assert!((along_x(x, 0.0, 100.0) / CELL - (cells + 0.5)).abs() < 1e-9);
+            assert!((along_y(x, 0.0, 100.0) / CELL - (cells + 0.5)).abs() < 1e-9);
+            assert!((bar_end(x, 0.0, 100.0) / CELL - (cells - 0.5)).abs() < 1e-9);
+        }
+        assert!((bar_end(10.6 * CELL, 0.0, 100.0) / CELL - 11.0).abs() < 1e-9);
+        assert_eq!(bar_end(100.0, 0.0, 100.0), 100.0);
     }
 
     #[test]

@@ -1,24 +1,31 @@
 //! Area charts: each series' area down to the axis, or its band over the series below it
-//! when stacked, and the labels over every area.
+//! when stacked, and what stands over every area: the drop lines, the error bars of every series and, over
+//! the axis lines, each series' data labels and its trendlines
+//! (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `layers`).
 
 use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
-use super::axes::{category_axis_inside, category_reversed};
+use super::axes::category_reversed;
+use super::axis_lines::sided_axis_lines;
 use super::grid::{CategorySlots, plot_scale};
-use super::line::{category_axis_marks, category_grid_and_value_labels};
-use super::names::category_names;
-use super::points::point_x;
-use super::{Parts, category_count, category_label, forecast_categories};
-use crate::chart::common::bars::{ShadowPiece, clipped_to};
+use super::line::{upright_axis_labels, upright_grid};
+use super::points::{category_points, numbers_along, point_x};
+use super::{Parts, category_label};
+use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
+use crate::chart::common::bars::ShadowPiece;
 use crate::chart::common::blanks::held;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::pt_px;
 use crate::chart::common::values::Stacking;
+use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
+use crate::chart::decor::drop_lines;
+use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::paint::{plain_line, polygon};
 use crate::chart::scale::{Rect, baseline_ratio};
+use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
 
@@ -105,8 +112,10 @@ pub(crate) fn area_parts(
     let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
-    let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
-    let cat_count = category_count(chart) + forecast_categories(chart);
+    // The category a point belongs to and the slot it stands in.
+    let category_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
+    let slot_of = |i: usize| chart.empty.before + category_of(i);
+    let cat_count = chart.slots();
     if cat_count == 0 {
         return Ok(Vec::new());
     }
@@ -115,8 +124,6 @@ pub(crate) fn area_parts(
         return Ok(Vec::new());
     };
     let scale = &plot.scale;
-    let inside = category_axis_inside(chart, scale);
-    let line_y = inside.map(|ratio| y + h - ratio * h);
     let mut out = Vec::new();
     // The gridlines lie under the areas and the axis lines and tick marks over them: the PDF
     // PowerPoint 16.113.4 for Mac saved of an area chart and a stacked one drew the
@@ -124,13 +131,11 @@ pub(crate) fn area_parts(
     // (`testing/powerpoint-probes/chart-plot-area`, `axis-order`), and the data labels over
     // the axis lines (`label-order`: an area, a stacked area and a `midCat` area chart).
     let mut over = Vec::new();
-    if parts.furniture {
-        out.extend(category_grid_and_value_labels(
-            chart, &plot, plot_rect, cat_count,
-        )?);
+    if parts.grid {
+        out.extend(upright_grid(chart, &plot, plot_rect, cat_count)?);
     }
     if parts.marks {
-        over.extend(category_axis_marks(chart, &plot, plot_rect, cat_count)?);
+        over.extend(sided_axis_lines(chart, &plot, plot_rect, cat_count)?);
     }
     // A category axis running `maxMin` runs the same positions from the right, as the line
     // chart does.
@@ -145,18 +150,23 @@ pub(crate) fn area_parts(
     // plot to the seventh (177.30 to 797.61 pt in a plot from 73.92 to 901.00), and one
     // stating `midCat` from edge to edge.
     let cats = CategorySlots::of(chart, w, cat_count);
-    if parts.furniture {
-        out.extend(category_names(chart, (y, h), line_y, cats.size, |c| {
-            x + cats.middle(c)
-        })?);
-    }
+    let axis_labels = || {
+        let middle = |c: usize| x + cats.middle(c);
+        upright_axis_labels(chart, &plot, plot_rect, (cat_count, cats.size), middle)
+    };
     if !parts.series && !parts.labels {
         out.extend(over);
+        if parts.axis_labels {
+            out.extend(axis_labels()?);
+        }
         return Ok(out);
     }
     let baseline = y + h - baseline_ratio(scale, chart.category_axis.as_ref()) * h;
-    // The labels, drawn over every area.
-    let mut label_items = Vec::new();
+    // Category `n` is x = n, counted from 1.
+    let first = x + cats.middle(chart.empty.before);
+    let along_categories = |number: f64| first + (number - 1.0) * cats.size;
+    // What is drawn over every area.
+    let (mut points, mut errors, mut words) = (Vec::new(), Vec::new(), Vec::new());
     for (s_idx, s) in chart.series.iter().enumerate() {
         let values = held(&s.values);
         let labels = resolve_series_data_labels(chart, s);
@@ -164,6 +174,7 @@ pub(crate) fn area_parts(
         let mut bases: Vec<(f64, f64)> = Vec::new();
         // Each point's index and value, for its label.
         let mut marks: Vec<(usize, f64)> = Vec::new();
+        let mut places = vec![None; values.len()];
         for (i, slot) in values.iter().enumerate() {
             let Some(value) = *slot else {
                 continue;
@@ -172,14 +183,26 @@ pub(crate) fn area_parts(
             let px = point_x(
                 x + cats.middle(slot_of(i)),
                 slot_of(i),
-                (cat_count.max(2) - 1) as f64,
-                x,
-                w,
+                chart.empty.ends(cat_count),
+                (x, w),
             );
             tops.push((px, y + h - scale.ratio(top_v) * h));
             bases.push((px, y + h - scale.ratio(base_v) * h));
             marks.push((i, value));
+            places[i] = tops.last().copied();
         }
+        let up = |value: f64| y + h - scale.ratio(value) * h;
+        let ends_up = |value: f64| y + h - scale.place(value) * h;
+        let axis = ErrorAxis {
+            at: &|i, value| plot.segment(s_idx, i, value).1,
+            unit: &|i| plot.unit(i),
+            ..ErrorAxis::of(false, &s.values, &ends_up)
+        };
+        let numbers = numbers_along(chart, s_idx, &category_of);
+        let along = ErrorAxis::beside(true, &numbers, &along_categories);
+        let bars = error_bars(chart, (s_idx, s), &places, [&axis, &along], plot_rect)?;
+        errors.extend(bars);
+        points.push(places);
         let (Some(first_top), Some(last_top), Some(first_base), Some(last_base)) =
             (tops.first(), tops.last(), bases.first(), bases.last())
         else {
@@ -188,8 +211,16 @@ pub(crate) fn area_parts(
         let (first_top, last_top, first_base, last_base) =
             (*first_top, *last_top, *first_base, *last_base);
         // An area's label stands in the middle of its band at each point: from the area's
-        // edge to the axis for an area alone, and from the one below it for a stacked band
-        // (`chart-text.pptx` slide 11).
+        // edge to the axis for an area alone and the lowest of a stack, and from the one below
+        // it for the others (`chart-text.pptx` slide 11; PowerPoint 16.114 where the axis
+        // starts over zero, `testing/powerpoint-probes/chart-drawing`, `layers`).
+        let foot = |base: f64| {
+            if s_idx == 0 {
+                baseline
+            } else {
+                baseline_or(plot.mode, baseline, base)
+            }
+        };
         for (k, (i, value)) in marks.iter().enumerate() {
             if hidden_over_max(
                 chart,
@@ -207,12 +238,17 @@ pub(crate) fn area_parts(
                 Host::Band {
                     x: tops[k].0,
                     top: tops[k].1,
-                    bottom: baseline_or(plot.mode, baseline, bases[k].1),
+                    bottom: foot(bases[k].1),
                 },
                 frame,
             )?;
-            label_items.extend(chart.env.mark(s_idx, Some(*i), "l", label)?);
+            words.extend(chart.env.mark(s_idx, Some(*i), "l", label)?);
         }
+        let mut to_px = |number: f64, value: f64| (along_categories(number), up(value));
+        let fitted = category_points(&s.values, &category_of);
+        let boxes = (frame, plot_rect);
+        let trends = trendlines(chart, &s.trendlines, &fitted, boxes, &mut to_px)?;
+        words.extend(chart.env.mark(s_idx, None, "t", trends)?);
         // An area fills at its colour's own alpha: PowerPoint 16.113 for Mac painted
         // opaque series colours opaque, each area hiding the one behind it.
         let fill = chart.series_fill(s, s.color)?;
@@ -235,16 +271,12 @@ pub(crate) fn area_parts(
             None => Vec::new(),
         };
         // The series' own shadow and glow go under its area, over the areas drawn before
-        // it, and stop at the plot's bottom and top: PowerPoint 16.113.2 drew the second
-        // series' red glow over the first series' area along their border, and both series'
-        // effects past the plot's sides but none below it; a 20 pt glow and a shadow 15 pt
-        // straight up from a peak at the axis maximum stopped on the plot's top, while the
-        // glow of a peak 2 units under it rose past the peak.
+        // it: PowerPoint 16.113.2 drew the second series' red glow over the first series' area along
+        // their border.
         let mut under = Vec::new();
         // A shadow that scales or skews is a copy of the whole area on the box of its
         // outline: PowerPoint 16.113.2 drew one flattened at `bl` and leaning right from the
-        // area's foot, past the plot's right side, and a flipped one at `b` below the plot,
-        // where the cut below takes all of it.
+        // area's foot, and none of a flipped one at `b`, which stands below the plot.
         let outline: Vec<(f64, f64)> = tops
             .iter()
             .chain(bases.iter())
@@ -264,30 +296,30 @@ pub(crate) fn area_parts(
             )?);
         }
         under.extend(chart.series_under_layer(s, &area)?);
-        let reach = w.abs() + h;
-        let above_bottom = Rect::new(
-            x.min(x + w) - reach,
-            y - reach,
-            w.abs() + 2.0 * reach,
-            h + reach,
-        );
-        let within_plot = Rect::new(x.min(x + w) - reach, y, w.abs() + 2.0 * reach, h);
         if !parts.series {
             continue;
         }
-        let mut band = clipped_to(under, within_plot)?;
-        // A stroked area's line is cut at the plot's bottom as its effects are: PowerPoint
-        // drew the inner half of a 6 pt line along the axis and none of the outer half.
-        if stroke.is_some() {
-            band.extend(clipped_to(area, above_bottom)?);
-        } else {
-            band.extend(area);
+        under.extend(area);
+        out.extend(
+            chart
+                .env
+                .mark(s_idx, None, "", within(under, series_box(plot_rect))?)?,
+        );
+    }
+    if parts.series {
+        if let Some(lines) = &chart.drop_lines {
+            let (color, px) = (unstated_line_color(chart), unstated_line_px(chart));
+            let lines = drop_lines(chart, lines, &points, baseline, color, px)?;
+            out.extend(within(lines, series_box(plot_rect))?);
         }
-        out.extend(chart.env.mark(s_idx, None, "", band)?);
+        out.extend(errors);
     }
     out.extend(over);
     if parts.labels {
-        out.extend(label_items);
+        out.extend(words);
+    }
+    if parts.axis_labels {
+        out.extend(axis_labels()?);
     }
     Ok(out)
 }

@@ -1,26 +1,24 @@
 //! A cartesian plot's axis lines and labels, and where its axes stand.
 
 use typecore_draw::Item;
-use typecore_model::chart::{
-    BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition, TickMark,
-};
+use typecore_model::chart::{BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition};
 
-use super::grid::{CategorySlots, PlotScale, axis_format, plot_scale};
+use super::axis_lines::{AxisMarks, axis_lines};
+use super::grid::{CategorySlots, named_slots};
 use super::names::across_stand;
 use super::points::points_between_categories;
-use super::{category_count, forecast_categories};
+use super::scatter::scatter_scales;
+use crate::chart::combo::{crossed_pair, pair_scale};
 use crate::chart::common::axis::{
-    Stand, axis_line, axis_text, major_gridline, value_axis_labels, value_axis_options,
-    value_axis_parts,
+    Across, LabelsUp, ValueAxisLabelOptions, axis_label_options, value_axis_grid,
+    value_axis_labels, value_axis_marks, value_axis_options,
 };
-use crate::chart::common::values::value_text;
-use crate::chart::common::{UNSTATED_TICK_MARK, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::axis_sides;
 use crate::chart::levels::{draws_level_rows, levels};
-use crate::chart::paint::segment;
-use crate::chart::scale::{AxisScale, axis_is_deleted, baseline_ratio, draws_nth};
-use crate::chart::snap;
+use crate::chart::scale::{
+    AxisScale, axis_is_deleted, baseline_ratio, crosses_at_far_end, inside_ratio, stands_between,
+};
 use crate::error::RenderError;
 
 /// The outer levels of a multi-level category axis under the plot: the dividers and the
@@ -38,11 +36,17 @@ pub(crate) fn level_labels(
     else {
         return Ok(Vec::new());
     };
-    if !draws_level_rows(chart) || axis_sides(chart).horizontal_top {
+    if !draws_level_rows(chart) || axis_sides(chart).labels_top {
         return Ok(Vec::new());
     }
     let slots = CategorySlots::of(chart, plot.2, count);
+    let (count, plot) = named_slots(chart, slots, count, plot, false);
     levels(chart, axis, plot, count, slots, reversed)
+}
+
+/// Whether a chart draws its bars across the plot, its category axis up the side.
+pub(crate) fn horizontal_bars(chart: &ChartData<'_>) -> bool {
+    chart.bar_direction == Some(BarDirection::Bar)
 }
 
 /// Whether a category axis draws its labels at all.
@@ -51,100 +55,31 @@ pub(crate) fn category_labels_drawn(axis: Option<&ChartAxis<'_>>) -> bool {
         && axis.and_then(|a| a.tick_label_position) != Some(TickLabelPosition::None)
 }
 
-/// The plot's own two axis lines crossing at `cross`, px, the horizontal line at `cross.1`
-/// and the vertical one at `cross.0`, leaving out either one whose axis the source
-/// deleted.
-pub(crate) fn axis_lines_at(
-    chart: &Chart<'_, '_>,
+/// How the value axis of a column, line or area chart is drawn over the plot at `(x, y, w, h)`: on its right
+/// when [`axis_sides`] stands the axis there, or of a horizontal bar chart along the bottom or the top.
+pub(crate) fn sided_value_axis<'o, 'd, 'e>(
+    chart: &'o Chart<'d, 'e>,
     (x, y, w, h): (f64, f64, f64, f64),
-    cross: (f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let mut out = Vec::new();
-    if !axis_is_deleted(chart.category_axis.as_ref()) {
-        let stated = chart
-            .env
-            .outline(chart.category_axis.as_ref().and_then(|a| a.line))?;
-        let line = axis_line(chart, stated.as_ref());
-        out.extend(chart.env.path_item(
-            segment(x, cross.1, x + w, cross.1)?,
-            None,
-            line.as_ref(),
-        )?);
-    }
-    if !axis_is_deleted(chart.value_axis.as_ref()) {
-        let stated = chart
-            .env
-            .outline(chart.value_axis.as_ref().and_then(|a| a.line))?;
-        let line = axis_line(chart, stated.as_ref());
-        out.extend(chart.env.path_item(
-            segment(cross.0, y, cross.0, y + h)?,
-            None,
-            line.as_ref(),
-        )?);
-    }
-    Ok(out)
-}
-
-/// The axis lines of a bar, column, line or area chart, each on the side [`axis_sides`]
-/// puts it. `inside` is how far along the value axis the category axis stands when it
-/// crosses away from the plot's edge ([`category_axis_inside`]).
-pub(crate) fn sided_axis_lines(
-    chart: &Chart<'_, '_>,
-    plot: (f64, f64, f64, f64),
-    inside: Option<f64>,
-) -> Result<Vec<Item>, RenderError> {
-    let (x, y, w, h) = plot;
-    let sides = axis_sides(chart);
-    let horizontal_bars = matches!(chart.bar_direction, Some(BarDirection::Bar));
-    let line_x = match inside {
-        Some(ratio) if horizontal_bars => x + ratio * w,
-        _ => match value_axis_inside(chart) {
-            Some(ratio) if !horizontal_bars => x + ratio * w,
-            _ if sides.vertical_right => x + w,
-            _ => x,
-        },
-    };
-    let line_y = match inside {
-        Some(ratio) if !horizontal_bars => y + h - ratio * h,
-        _ if sides.horizontal_top => y,
-        _ => y + h,
-    };
-    axis_lines_at(chart, plot, (line_x, line_y))
-}
-
-/// The value axis labels and gridlines of a column, line or area chart, on the plot's right
-/// when [`axis_sides`] stands the axis there.
-pub(crate) fn sided_value_labels(
-    chart: &Chart<'_, '_>,
-    scale: &AxisScale,
-    plot: (f64, f64, f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    Ok(sided_value_parts(chart, scale, plot)?.0)
-}
-
-/// The value axis tick marks of a column, line or area chart, which draw with its axis
-/// lines ([`value_axis_parts`]).
-pub(crate) fn sided_value_marks(
-    chart: &Chart<'_, '_>,
-    scale: &AxisScale,
-    plot: (f64, f64, f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    Ok(sided_value_parts(chart, scale, plot)?.1)
-}
-
-/// [`value_axis_parts`] of a column, line or area chart's value axis.
-fn sided_value_parts(
-    chart: &Chart<'_, '_>,
-    scale: &AxisScale,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
+) -> ValueAxisLabelOptions<'o, 'd, 'e> {
     let mut options = value_axis_options(chart, w);
-    options.right = axis_sides(chart).vertical_right;
-    options.line_x = value_axis_inside(chart).map(|ratio| x + ratio * w);
-    value_axis_parts(scale, x, y, h, options)
+    let (axis, sides) = (chart.value_axis.as_ref(), axis_sides(chart));
+    if horizontal_bars(chart) {
+        let line_y = if sides.horizontal_top { y } else { y + h };
+        options.gridlines = axis.is_some_and(|a| a.major_gridlines);
+        options.across = Some(Across {
+            line_y,
+            over: sides.horizontal_top,
+            labels: across_stand(axis, sides, (y, h), line_y),
+        });
+    } else {
+        options.right = sides.vertical_right;
+        options.labels = LabelsUp::of(axis, sides);
+        options.line_x = value_axis_inside(chart).map(|ratio| x + ratio * w);
+    }
+    options
 }
 
-/// Whether the category axis runs `maxMin`, its first category at the far end.
+/// Whether the category axis of a chart runs `maxMin`.
 pub(crate) fn category_reversed(chart: &ChartData<'_>) -> bool {
     chart.category_axis.as_ref().and_then(|a| a.reverse_order) == Some(true)
 }
@@ -152,52 +87,38 @@ pub(crate) fn category_reversed(chart: &ChartData<'_>) -> bool {
 /// How far along the value axis, from its low end (0 to 1), the category axis stands when
 /// it crosses away from the plot's edge: at `autoZero` over values on both sides of zero, or
 /// at a stated `crossesAt` above the low end. `None` for an axis on the low edge, for one at
-/// a far edge [`axis_sides`] already stands it on, and for the charts whose axis rows are
-/// drawn elsewhere (a data table, outer category levels, a combo chart).
+/// a far edge [`axis_sides`] already stands it on, and for one with outer category levels.
 ///
 /// Measured in PowerPoint 16.113 for Mac on `chart-look.pptx` slide 3 (a category axis
 /// stating `crossesAt 10` over 0 to 30 stood a third of the way up) and on
 /// `chart-series.pptx` slide 12 (a value axis running -5 to 30 stood the category axis at
-/// zero the same way).
+/// zero the same way); 16.114 stood it so over a data table and in a chart of several too
+/// (`testing/powerpoint-probes/chart-drawing`, `layers`).
 pub(crate) fn category_axis_inside(chart: &ChartData<'_>, scale: &AxisScale) -> Option<f64> {
-    if chart.is_combo
-        || chart.secondary_value_axis.is_some()
-        || chart.data_table.is_some()
-        || !chart.category_levels.is_empty()
-        || axis_is_deleted(chart.category_axis.as_ref())
-    {
+    let axis = chart.category_axis.as_ref();
+    if !chart.category_levels.is_empty() || axis_is_deleted(axis) {
         return None;
     }
-    let sides = axis_sides(chart);
-    let horizontal = matches!(chart.bar_direction, Some(BarDirection::Bar));
-    if (horizontal && sides.vertical_right) || (!horizontal && sides.horizontal_top) {
-        return None;
-    }
-    let ratio = baseline_ratio(scale, chart.category_axis.as_ref());
-    (ratio > 0.0005).then_some(ratio)
+    inside_ratio(scale, axis)
 }
 
 /// How far along the category axis, from its start (0 to 1), the value axis of a column,
 /// line or area chart stands when it states `crossesAt` a category inside the plot: the
-/// start of that category's slot under `between`, its tick under `midCat`. `None` for an
-/// axis on the plot's edge and for the charts whose axes are drawn elsewhere
-/// (`chart-cross.pptx` slides 15 to 21, `chart-look.pptx` slide 2).
-pub(crate) fn value_axis_inside(chart: &ChartData<'_>) -> Option<f64> {
-    if chart.is_combo
-        || chart.secondary_value_axis.is_some()
-        || chart.data_table.is_some()
+/// start of that category's slot under `between`, its tick under `midCat`, past the slots left
+/// empty before the first. `None` for an axis on the plot's edge, and for one over a data table
+/// or beside outer category levels (`chart-cross.pptx` slides 15 to 21, `chart-look.pptx`
+/// slide 2; the empty slots `testing/powerpoint-probes/chart-drawing`, `layers`).
+pub(crate) fn value_axis_inside(chart: &Chart<'_, '_>) -> Option<f64> {
+    if chart.data_table.is_some()
         || !chart.category_levels.is_empty()
-        || !matches!(
-            chart.chart_type,
-            ChartType::Bar | ChartType::Line | ChartType::Area
-        )
-        || matches!(chart.bar_direction, Some(BarDirection::Bar))
+        || !(chart.is_combo || over_categories(chart))
+        || horizontal_bars(chart)
         || axis_is_deleted(chart.value_axis.as_ref())
     {
         return None;
     }
     let at = chart.value_axis.as_ref()?.crosses_at?;
-    if !at.is_finite() || category_count(chart) + forecast_categories(chart) == 0 {
+    if !at.is_finite() || chart.slots() == 0 {
         return None;
     }
     let ratio = category_share(chart, at);
@@ -207,14 +128,14 @@ pub(crate) fn value_axis_inside(chart: &ChartData<'_>) -> Option<f64> {
 /// How far along the plot, 0 to 1, an axis crossing the category axis at the category `at` (1 the
 /// first) stands: the start of that category's slot under `between`, its tick under `midCat`. A
 /// category beyond the last puts it on the plot's far edge, its labels inside the plot beside it.
-pub(crate) fn category_share(chart: &ChartData<'_>, at: f64) -> f64 {
-    let count = category_count(chart) + forecast_categories(chart);
+pub(crate) fn category_share(chart: &Chart<'_, '_>, at: f64) -> f64 {
+    let count = chart.slots();
     let slots = if points_between_categories(chart) {
         count
     } else {
         count.saturating_sub(1)
     };
-    let share = ((at - 1.0) / slots.max(1) as f64).clamp(0.0, 1.0);
+    let share = ((at - 1.0 + chart.empty.before as f64) / slots.max(1) as f64).clamp(0.0, 1.0);
     if category_reversed(chart) {
         1.0 - share
     } else {
@@ -230,128 +151,92 @@ pub(crate) fn category_axis_inside_in(
     w: f64,
     h: f64,
 ) -> Result<bool, RenderError> {
-    let cat_count = category_count(chart) + forecast_categories(chart);
-    let horizontal = matches!(chart.bar_direction, Some(BarDirection::Bar));
-    // The chart kinds whose category axis draws through `sided_axis_lines`.
-    if !matches!(
-        chart.chart_type,
-        ChartType::Bar | ChartType::Line | ChartType::Area
-    ) || cat_count == 0
-        || chart.series.is_empty()
-    {
+    let horizontal = horizontal_bars(chart);
+    let held = chart.is_combo || over_categories(chart);
+    if !held || chart.slots() == 0 || chart.series.is_empty() {
         return Ok(false);
     }
     let length = if horizontal { w } else { h };
-    Ok(plot_scale(chart, cat_count, length, horizontal)?
-        .and_then(|plot| category_axis_inside(chart, &plot.scale))
-        .is_some())
+    let scale = pair_scale(chart, crossed_pair(chart), length, horizontal)?;
+    Ok(scale.is_some_and(|scale| category_axis_inside(chart, &scale).is_some()))
 }
 
-/// The x axis of a scatter or bubble chart, a value axis along the bottom, in two layers:
-/// its gridlines across the plot and its labels, and its tick marks at `line_y`, where the y
-/// axis crosses it. PowerPoint for Mac 16.113 labels it as it labels the y axis, by the
-/// automatic range and unit over the plot's width: a scatter chart of x 1..4 ran 0 to 4.5
-/// by 0.5.
-fn x_value_axis(
-    chart: &Chart<'_, '_>,
-    scale: &AxisScale,
-    (x, y, w, h): (f64, f64, f64, f64),
-    line_y: f64,
-) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
-    let axis = chart.category_axis.as_ref();
-    let mut out = Vec::new();
-    let mut marks = Vec::new();
-    if scale.is_degenerate() {
-        return Ok((out, marks));
-    }
-    let deleted = axis_is_deleted(axis);
-    let mark = axis.map_or(TickMark::Out, |a| {
-        a.major_tick_mark.unwrap_or(UNSTATED_TICK_MARK)
-    });
-    let stated = chart.env.outline(axis.and_then(|a| a.line))?;
-    let mark_line = axis_line(chart, stated.as_ref());
-    let grid_line = major_gridline(chart, axis)?;
-    let gridlines = axis.is_some_and(|a| a.major_gridlines);
-    let label = axis_text(chart, axis)?;
-    let format = axis_format(axis);
-    let skip = axis.and_then(|a| a.tick_label_skip);
-    let labels = category_labels_drawn(axis);
-    for (index, &tick) in scale.ticks.iter().enumerate() {
-        let ratio = scale.ratio(tick);
-        if !(-0.001..=1.001).contains(&ratio) {
-            continue;
-        }
-        let tick_x = x + ratio * w;
-        let line_x = snap::along_x(tick_x, x, x + w);
-        if gridlines {
-            out.extend(chart.env.path_item(
-                segment(line_x, y, line_x, y + h)?,
-                None,
-                grid_line.as_ref(),
-            )?);
-        }
-        if !deleted && !matches!(mark, TickMark::None) {
-            let (in_len, out_len) = label.major_marks(mark);
-            marks.extend(chart.env.path_item(
-                segment(line_x, line_y - in_len, line_x, line_y + out_len)?,
-                None,
-                mark_line.as_ref(),
-            )?);
-        }
-        if labels && draws_nth(index, skip) {
-            out.extend(label.set_along(
-                chart,
-                (
-                    label.turn.unwrap_or(0.0),
-                    &[value_text(tick, format).into()],
-                ),
-                (tick_x, 0.0),
-                Stand::Under(line_y),
-            )?);
+/// The chart kinds whose category axis draws through [`sided_axis_lines`](super::axis_lines::sided_axis_lines).
+fn over_categories(chart: &ChartData<'_>) -> bool {
+    matches!(
+        chart.chart_type,
+        ChartType::Bar | ChartType::Line | ChartType::Area | ChartType::Stock
+    )
+}
+
+/// The two value axes of a scatter or bubble chart, crossing where [`value_axes_cross`] puts them. PowerPoint
+/// for Mac 16.113 labels the one across as it labels the one up, by the automatic range and unit over the
+/// plot's width: a scatter chart of x 1..4 ran 0 to 4.5 by 0.5.
+pub(crate) struct ValueAxes<'o, 'd, 'e> {
+    chart: &'o Chart<'d, 'e>,
+    plot: (f64, f64, f64, f64),
+    cross: (f64, f64),
+    up: (&'o AxisScale, ValueAxisLabelOptions<'o, 'd, 'e>),
+    across: (&'o AxisScale, ValueAxisLabelOptions<'o, 'd, 'e>),
+}
+
+impl<'o, 'd, 'e> ValueAxes<'o, 'd, 'e> {
+    /// Those of `chart` over `plot`, the one across of `x_scale` and the one up of `y_scale`.
+    pub(crate) fn of(
+        chart: &'o Chart<'d, 'e>,
+        x_scale: &'o AxisScale,
+        y_scale: &'o AxisScale,
+        plot: (f64, f64, f64, f64),
+    ) -> Self {
+        let (_, y, w, h) = plot;
+        let cross = value_axes_cross(chart, x_scale, y_scale, plot);
+        let sides = axis_sides(chart);
+        let mut up = value_axis_options(chart, w);
+        up.line_x = Some(cross.0);
+        up.right = sides.vertical_right;
+        up.labels = LabelsUp::of(chart.value_axis.as_ref(), sides);
+        let axis = chart.data.category_axis.as_ref();
+        let mut across = axis_label_options(chart, axis, w);
+        across.gridlines = axis.is_some_and(|a| a.major_gridlines);
+        across.across = Some(Across {
+            line_y: cross.1,
+            over: sides.horizontal_top,
+            labels: across_stand(axis, sides, (y, h), cross.1),
+        });
+        Self {
+            chart,
+            plot,
+            cross,
+            up: (y_scale, up),
+            across: (x_scale, across),
         }
     }
-    Ok((out, marks))
-}
 
-/// The two value axes of a scatter or bubble chart, crossing where [`value_axes_cross`]
-/// puts them: the axis lines, then each axis's gridlines, labels and tick marks.
-pub(crate) fn value_axes(
-    chart: &Chart<'_, '_>,
-    x_scale: &AxisScale,
-    y_scale: &AxisScale,
-    plot: (f64, f64, f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let (x, y, w, h) = plot;
-    let cross = value_axes_cross(chart, x_scale, y_scale, plot);
-    let mut out = axis_lines_at(chart, plot, cross)?;
-    let mut options = value_axis_options(chart, w);
-    options.line_x = Some(cross.0);
-    out.extend(value_axis_labels(y_scale, x, y, h, options)?);
-    let (furniture, marks) = x_value_axis(chart, x_scale, plot, cross.1)?;
-    out.extend(furniture);
-    out.extend(marks);
-    Ok(out)
-}
+    /// The gridlines of the axis up the plot, then of the one across.
+    pub(crate) fn grid(&self) -> Result<Vec<Item>, RenderError> {
+        let (x, y, _, h) = self.plot;
+        let mut out = value_axis_grid(self.up.0, (x, y, h), self.up.1)?;
+        out.extend(value_axis_grid(self.across.0, (x, y, h), self.across.1)?);
+        Ok(out)
+    }
 
-/// [`value_axes`] in the two layers a scatter chart draws apart: the gridlines and the
-/// labels, and the axis lines and the tick marks.
-pub(crate) fn value_axes_parts(
-    chart: &Chart<'_, '_>,
-    x_scale: &AxisScale,
-    y_scale: &AxisScale,
-    plot: (f64, f64, f64, f64),
-) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
-    let (x, y, w, h) = plot;
-    let cross = value_axes_cross(chart, x_scale, y_scale, plot);
-    let mut marks = axis_lines_at(chart, plot, cross)?;
-    let mut options = value_axis_options(chart, w);
-    options.line_x = Some(cross.0);
-    let (mut furniture, y_marks) = value_axis_parts(y_scale, x, y, h, options)?;
-    marks.extend(y_marks);
-    let (x_furniture, x_marks) = x_value_axis(chart, x_scale, plot, cross.1)?;
-    furniture.extend(x_furniture);
-    marks.extend(x_marks);
-    Ok((furniture, marks))
+    /// The axis lines with their tick marks.
+    pub(crate) fn lines(&self) -> Result<Vec<Item>, RenderError> {
+        let (x, y, _, h) = self.plot;
+        let marks = AxisMarks {
+            value: value_axis_marks(self.up.0, (x, y, h), self.up.1)?,
+            category: value_axis_marks(self.across.0, (x, y, h), self.across.1)?,
+        };
+        axis_lines(self.chart, self.plot, self.cross, marks)
+    }
+
+    /// The labels of the axis up the plot, then of the one across.
+    pub(crate) fn labels(&self) -> Result<Vec<Item>, RenderError> {
+        let (x, y, _, h) = self.plot;
+        let mut out = value_axis_labels(self.up.0, (x, y, h), self.up.1)?;
+        out.extend(value_axis_labels(self.across.0, (x, y, h), self.across.1)?);
+        Ok(out)
+    }
 }
 
 /// Where the axes of a scatter or bubble chart cross, px: the y axis at the x value its own
@@ -370,75 +255,47 @@ pub(crate) fn value_axes_cross(
     )
 }
 
-/// Which of a scatter chart's two axes stand inside the plot rather than on its low edge,
+/// Which of a scatter chart's two axes stand inside the plot rather than on one of its edges,
 /// `(y axis, x axis)`, over a plot `w` by `h` px.
 ///
-/// An axis that states `crossesAt` stands at that value of the axis it crosses, clamped into
-/// it, and its labels keep to that axis's low side: inside the plot when the value is above
-/// the axis's low end, where no band of the frame is theirs (`chart-look.pptx` slides 5
-/// and 6).
+/// An axis stands at the value of the axis it crosses that it states, or at zero, clamped into it, and
+/// its labels keep to that axis's low side: inside the plot when the value is above the axis's low
+/// end, where no band of the frame is theirs (`chart-look.pptx` slides 5 and 6;
+/// `testing/powerpoint-probes/chart-drawing`, `scatters`, with numbers on both sides of zero).
 pub(crate) fn scatter_axes_inside(
     chart: &Chart<'_, '_>,
     w: f64,
     h: f64,
 ) -> Result<(bool, bool), RenderError> {
-    let (x_scale, y_scale) = super::scatter::scatter_scales(chart, w, h)?;
-    let inside = |axis: Option<&ChartAxis<'_>>, crossed: &AxisScale| {
-        axis.is_some_and(|a| a.crosses_at.is_some()) && baseline_ratio(crossed, axis) > 0.0
-    };
+    let (x_scale, y_scale) = scatter_scales(chart, w, h)?;
+    let inside = |axis: Option<&ChartAxis<'_>>, crossed| inside_ratio(crossed, axis).is_some();
     Ok((
         inside(chart.value_axis.as_ref(), &x_scale),
         inside(chart.category_axis.as_ref(), &y_scale),
     ))
 }
 
-/// A horizontal bar chart's value axis along the bottom: its gridlines up the plot at its
-/// ticks and its labels under them. The gridline at zero lies under the category axis's
-/// line and is drawn where that axis is deleted.
-pub(super) fn bottom_value_axis(
+/// The room of `band` px that the labels of a scatter chart's axis across take over the plot where it states
+/// that it stands at the far end of the other, whose labels reach `foot` px down the room of `size`.
+///
+/// One stating `c:crossBetween val="between"` is drawn on the plot's top, but its labels are given the
+/// room they would need half a unit under it: PowerPoint 16.114 stood an 18 pt plot that ran from -15 to
+/// 15 at 35.01 pt in place of 39.89 at the full band, the same under a title, and one from 0 to 35 at 35.71
+/// (`testing/powerpoint-probes/chart-drawing`, `scatters`, at 10, 18 and 28 pt).
+pub(crate) fn band_at_far_end(
     chart: &Chart<'_, '_>,
-    plot: &PlotScale,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let scale = &plot.scale;
-    let mut out = Vec::new();
-    if chart.value_axis.as_ref().is_some_and(|a| a.major_gridlines) {
-        let line = major_gridline(chart, chart.value_axis.as_ref())?;
-        let zero_drawn = axis_is_deleted(chart.category_axis.as_ref());
-        let axis_value = plot.baseline;
-        for &tick in &scale.ticks {
-            let ratio = scale.ratio(tick);
-            let under_axis = (tick - axis_value).abs() <= 1e-9 * axis_value.abs().max(1.0);
-            if !(-0.001..=1.001).contains(&ratio) || (under_axis && !zero_drawn) {
-                continue;
-            }
-            let at = snap::along_x(x + ratio * w, x, x + w);
-            out.extend(
-                chart
-                    .env
-                    .path_item(segment(at, y, at, y + h)?, None, line.as_ref())?,
-            );
-        }
+    size: (f64, f64),
+    (band, foot): (f64, f64),
+) -> Result<f64, RenderError> {
+    let axis = chart.category_axis.as_ref();
+    let (_, up) = scatter_scales(chart, size.0, size.1)?;
+    if !crosses_at_far_end(axis) || !stands_between(&up, axis) {
+        return Ok(band);
     }
-    let format = axis_format(chart.value_axis.as_ref());
-    let skip = chart.value_axis.as_ref().and_then(|a| a.tick_label_skip);
-    // `c:dispUnits` divides the labels along the bottom as it divides those up the side.
-    let divisor = unit_divisor(chart.value_axis.as_ref());
-    if category_labels_drawn(chart.value_axis.as_ref()) {
-        let label = axis_text(chart, chart.value_axis.as_ref())?;
-        for (index, &tick) in scale.ticks.iter().enumerate() {
-            let ratio = scale.ratio(tick);
-            if !(-0.001..=1.001).contains(&ratio) || !draws_nth(index, skip) {
-                continue;
-            }
-            let text = value_text(tick / divisor, format);
-            out.extend(label.set_along(
-                chart,
-                (label.turn.unwrap_or(0.0), &[text.into()]),
-                (x + ratio * w, 0.0),
-                across_stand(chart, y, h, None),
-            )?);
-        }
-    }
-    Ok(out)
+    let share = 0.5 / (up.max - up.min);
+    Ok(if share < 1.0 {
+        ((band - share * foot) / (1.0 - share)).max(0.0)
+    } else {
+        0.0
+    })
 }

@@ -252,7 +252,7 @@ fn a_series_draws_its_scaled_or_skewed_shadow_as_copies() {
 
 /// PowerPoint 16.113.2 stroked an area series only where its `a:ln` states a colour: at
 /// the stated width, or 0.75 pt where it states none. No `a:ln`, `a:noFill`, or a width
-/// alone drew the fill only. A stroked area is cut at the plot's bottom.
+/// alone drew the fill only. A stroked area is cut at the plot's edges.
 #[test]
 fn an_area_strokes_only_the_line_it_states() {
     let width_only = line(r#"<a:ln w="76200"/>"#);
@@ -286,6 +286,7 @@ fn an_area_strokes_only_the_line_it_states() {
     assert_eq!(stroke(None), (None, 0));
     assert_eq!(stroke(Some(&width_only)).0, None);
     assert_eq!(stroke(Some(&hidden)).0, None);
-    assert_eq!(stroke(Some(&navy)), (Some(("203864".to_owned(), 1.0)), 1));
-    assert_eq!(stroke(Some(&wide_navy)).0, Some(("203864".to_owned(), 8.0)));
+    let looks = |px: f64| Some(("203864".to_owned(), px));
+    assert_eq!(stroke(Some(&navy)), (looks(1.0), 1));
+    assert_eq!(stroke(Some(&wide_navy)), (looks(8.0), 1));
 }

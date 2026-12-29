@@ -14,6 +14,7 @@ pub(crate) mod line;
 pub(crate) mod smooth;
 pub(crate) mod stroke;
 pub(crate) mod values;
+pub(crate) mod within;
 
 use typecore_model::chart::{ChartAxis, TickMark};
 

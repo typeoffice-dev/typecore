@@ -9,8 +9,9 @@ use typecore_model::chart::{
 };
 
 use super::named;
+use crate::chart::common::within::{cut_box, series_box};
 use crate::chart::layout::chart_layout;
-use crate::chart::rig::{Drawn, Rig, chart_data, fills, hex, near, paths, series, stroked};
+use crate::chart::rig::{Drawn, Rig, chart_data, dealt, fills, hex, near, paths, series, stroked};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -274,7 +275,7 @@ fn a_radar_draws_automatic_markers_unless_it_is_filled() {
                 ..ChartMarker::default()
             });
         }
-        let items = Rig::default().draw(&c, W, H);
+        let items = Rig::default().draw(&dealt(c), W, H);
         let count = |colour: &str| paths(&items).iter().filter(|d| hex(d) == colour).count();
         (count("C00000"), count("00B050"), count("7030A0"))
     };
@@ -335,9 +336,9 @@ fn bar_spans(values: &[f64], cross: CrossBetween, direction: BarDirection) -> Ve
         .iter()
         .map(|d| {
             if direction == BarDirection::Bar {
-                (d.bounds.y, d.bounds.height)
+                (d.shown().y, d.shown().height)
             } else {
-                (d.bounds.x, d.bounds.width)
+                (d.shown().x, d.shown().width)
             }
         })
         .collect()
@@ -353,11 +354,13 @@ fn mid_cat_columns_sit_on_the_ticks_and_the_plot_cuts_the_ends() {
     let (left, w) = plot_span(&values, CrossBetween::Between, BarDirection::Col);
     let bar = w / 3.0 / 2.5;
     let mid = bar_spans(&values, CrossBetween::MidCat, BarDirection::Col);
+    let (from, _, shown, _) = cut_box(series_box((left, 0.0, w, H)));
+    let last = left + w - bar / 2.0;
     let want = [
-        (left, bar / 2.0),
+        (from, left + bar / 2.0 - from),
         (left + w / 3.0 - bar / 2.0, bar),
         (left + 2.0 * w / 3.0 - bar / 2.0, bar),
-        (left + w - bar / 2.0, bar / 2.0),
+        (last, from + shown - last),
     ];
     assert_eq!(mid.len(), want.len(), "{mid:?}");
     for (got, want) in mid.iter().zip(want) {
@@ -374,9 +377,10 @@ fn mid_cat_columns_sit_on_the_ticks_and_the_plot_cuts_the_ends() {
 fn one_mid_cat_column_sits_on_the_first_edge() {
     let (left, w) = plot_span(&[10.0], CrossBetween::Between, BarDirection::Col);
     let mid = bar_spans(&[10.0], CrossBetween::MidCat, BarDirection::Col);
+    let (from, ..) = cut_box((left, 0.0, w, H));
     assert_eq!(mid.len(), 1);
     assert!(
-        near(mid[0].0, left, 0.34) && near(mid[0].1, w / 5.0, 0.34),
+        near(mid[0].0, from, 0.34) && near(mid[0].1, left + w / 5.0 - from, 0.34),
         "{mid:?}"
     );
 }
@@ -425,12 +429,13 @@ fn mid_cat_bars_sit_on_the_ticks_from_the_bottom() {
     let (top, h) = plot_span(&values, CrossBetween::Between, BarDirection::Bar);
     let bottom = top + h;
     let bar = h / 3.0 / 2.5;
+    let (_, from, _, shown) = cut_box(series_box((0.0, top, W, h)));
     let mid = bar_spans(&values, CrossBetween::MidCat, BarDirection::Bar);
     let want = [
-        (bottom - bar / 2.0, bar / 2.0),
+        (bottom - bar / 2.0, from + shown - bottom + bar / 2.0),
         (bottom - h / 3.0 - bar / 2.0, bar),
         (top + h / 3.0 - bar / 2.0, bar),
-        (top, bar / 2.0),
+        (from, top + bar / 2.0 - from),
     ];
     assert_eq!(mid.len(), want.len(), "{mid:?}");
     for (got, want) in mid.iter().zip(want) {

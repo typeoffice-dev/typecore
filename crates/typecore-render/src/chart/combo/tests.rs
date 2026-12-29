@@ -7,6 +7,7 @@ use typecore_model::chart::{
 };
 
 use super::{combo_chart, groups_of, layer};
+use crate::chart::common::within::{cut_box, series_box};
 use crate::chart::layout::{SecondAxisPlace, chart_layout};
 use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, runs_of, segments, series};
 
@@ -94,14 +95,15 @@ fn close(got: &[f64], want: &[f64], what: &str) {
 
 /// PowerPoint for Mac 16.113 put a combo's categories between the ticks, and under `midCat`
 /// on them: bars of the slot over 2.5 at the default gap, centred on the ticks at thirds of
-/// the plot, the end bars cut in half at its edges, and the line's points on the ticks.
+/// the plot, the end bars cut in half where the plot cuts its series, and the line's points on
+/// the ticks.
 #[test]
 fn a_combo_puts_its_categories_where_the_value_axis_crosses() {
     let bars = |items: &[Item]| -> Vec<(f64, f64)> {
         fills(items)
             .iter()
             .filter(|d| hex(d) == "110000")
-            .map(|d| (d.bounds.x, d.bounds.width))
+            .map(|d| (d.shown().x, d.shown().width))
             .collect()
     };
     let line_xs = |items: &[Item]| -> Vec<f64> {
@@ -134,11 +136,12 @@ fn a_combo_puts_its_categories_where_the_value_axis_crosses() {
         "line on the ticks",
     );
     let bar = third / 2.5;
+    let (from, _, shown, _) = cut_box(series_box((0.0, 0.0, 800.0, 400.0)));
     let want = [
-        (0.0, bar / 2.0),
+        (from, bar / 2.0 - from),
         (third - bar / 2.0, bar),
         (2.0 * third - bar / 2.0, bar),
-        (800.0 - bar / 2.0, bar / 2.0),
+        (800.0 - bar / 2.0, from + shown - 800.0 + bar / 2.0),
     ];
     close(
         &bars(&mid)
@@ -208,20 +211,12 @@ fn a_stacked_group_sets_its_axis_by_its_stacks() {
     ]);
     chart.sub_charts = vec![
         ChartSubChart {
-            chart_type: ChartType::Bar,
-            axis_group: AxisGroup::Primary,
             grouping: Some(ChartGrouping::Stacked),
-            bar_direction: None,
-            gap_width: None,
-            overlap: None,
+            ..ChartSubChart::of(ChartType::Bar, AxisGroup::Primary)
         },
         ChartSubChart {
-            chart_type: ChartType::Line,
-            axis_group: AxisGroup::Secondary,
             grouping: Some(ChartGrouping::Standard),
-            bar_direction: None,
-            gap_width: None,
-            overlap: None,
+            ..ChartSubChart::of(ChartType::Line, AxisGroup::Secondary)
         },
     ];
     let items = drawn(&chart);
@@ -369,6 +364,7 @@ fn crossed_on(crossed: i64) -> Vec<Item> {
         value_axis: Some(ChartAxis {
             id: Some(2),
             crossed: Some(1),
+            delete: Some(false),
             min: Some(0.0),
             max: Some(40.0),
             ..ChartAxis::default()
@@ -376,6 +372,7 @@ fn crossed_on(crossed: i64) -> Vec<Item> {
         secondary_value_axis: Some(ChartAxis {
             id: Some(4),
             crossed: Some(3),
+            delete: Some(false),
             min: Some(0.0),
             max: Some(80.0),
             ..ChartAxis::default()

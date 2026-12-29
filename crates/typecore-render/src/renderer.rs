@@ -74,7 +74,8 @@ pub fn letter_key(shape: &str, paragraph: usize, letter: usize) -> String {
 /// The key of the group drawing point `category` of series `series` (both from 0, the series
 /// in plot order) of the chart in the frame keyed `frame`, when
 /// [`Renderer::graphic_parts`] asks for one; `suffix` tells the point's further groups
-/// apart (`h` its shadow, `l` its label).
+/// apart (`h` its shadow, `o` the line round its bar, `s` the line that ends at it, `e` its error
+/// bars, `v` the high-low line of its category, `l` its label).
 #[must_use]
 pub fn chart_point_key(frame: &str, series: usize, category: usize, suffix: &str) -> String {
     format!("{frame}#s{series}c{category}{suffix}")

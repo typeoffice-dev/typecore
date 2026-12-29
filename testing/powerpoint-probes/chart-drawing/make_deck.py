@@ -1,4 +1,5 @@
-"""Writes chart-drawing.pptx and chart-drawing.json into <out-dir>: radar charts.
+"""Writes chart-drawing.pptx and chart-drawing.json into <out-dir>: radar charts, and the order the parts of a line
+and a stock chart stand in.
 
 One chart a slide, its plot area filled magenta, in the order of the modules below. chart-drawing.json holds
 what each slide states.
@@ -14,12 +15,16 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "side-legend")]
 
+import errors  # noqa: E402
+import layers  # noqa: E402
 import probe_deck  # noqa: E402
 import radars  # noqa: E402
+import scatters  # noqa: E402
+import ties  # noqa: E402
 from chart_parts import filled  # noqa: E402
 from probe_deck import LAYOUT_REL, Slide, relationships, slide_xml, write_deck, xfrm  # noqa: E402
 
-MODULES = (radars,)
+MODULES = (radars, layers, scatters, errors, ties)
 # The deck whose masters the slides stand on, in the repository that holds probe_deck.py.
 BASE = os.path.join(os.path.dirname(probe_deck.__file__), "..", "consistency", "decks", "05_charts.pptx")
 CHART_TYPE = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
@@ -41,7 +46,7 @@ def part(module, stated):
     if "title" in states:
         run = '<a:p><a:pPr><a:defRPr sz="1800"/></a:pPr><a:r><a:rPr lang="en-US" sz="1800"/><a:t>Title</a:t></a:r></a:p>'
         title = f'<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>{run}</c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>'
-    text = f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{stated["size"] * 100}"><a:latin typeface="Calibri"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+    text = f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{stated["size"] * 100}"><a:latin typeface="{stated.get("face", "Calibri")}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
     side = next((state.split()[1] for state in states if state.startswith("legend ")), None)
     legend = f'<c:legend><c:legendPos val="{side}"/><c:overlay val="0"/>{text}</c:legend>' if side else ""
     target = next((state.split()[0] for state in states if state in ("inner box", "outer box")), None)
@@ -52,7 +57,7 @@ def part(module, stated):
     return (
         "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
         f'<c:chartSpace {NS}><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>{title}<c:plotArea>{place}{module.chart(stated)}{filled(PLOT)}</c:plotArea>'
-        f'{legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>{text}</c:chartSpace>'
+        f'{legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="{'zero' if 'zeros' in states else 'gap'}"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>{text}</c:chartSpace>'
     ).encode()
 
 

@@ -15,7 +15,7 @@ use typecore_model::chart::{
 use super::named;
 use crate::chart::common::blanks::settle;
 use crate::chart::rig::{
-    Rig, body, chart_data, colour, fills, hex, line, near, runs, segments, stroked,
+    Rig, body, chart_data, colour, fills, hex, line, near, paths, runs, segments, stroked,
 };
 
 const W: f64 = 960.0;
@@ -50,13 +50,11 @@ fn drop_lines_hi_low_lines_and_up_down_bars_are_drawn_when_stated() {
     let lines = |c: &ChartData<'_>| segments(&Rig::default().draw(c, W, H)).len();
     let filled = |c: &ChartData<'_>| fills(&Rig::default().draw(c, W, H)).len();
     let (before_lines, before_fills) = (lines(&base), filled(&base));
+    let black = |c: &ChartData<'_>| stroked(&Rig::default().draw(c, W, H), "000000").len();
     let mut dropped = base.clone();
     dropped.drop_lines = Some(ChartLines::default());
-    assert_eq!(lines(&dropped), before_lines + 6);
-    assert_eq!(
-        stroked(&Rig::default().draw(&dropped, W, H), "BFBFBF").len(),
-        6
-    );
+    assert_eq!(lines(&dropped), before_lines + 3);
+    assert_eq!(black(&dropped), black(&base) + 3);
     let mut hi_low = base.clone();
     hi_low.hi_low_lines = Some(ChartLines::default());
     assert_eq!(lines(&hi_low), before_lines + 3);
@@ -72,7 +70,8 @@ fn drop_lines_hi_low_lines_and_up_down_bars_are_drawn_when_stated() {
 
 /// PowerPoint 16.113 for Mac drew a line chart's up-down bars a category slot wide divided
 /// by one plus the gap: the distance from one point to the next over 2.5 at the gap of
-/// 150 %, with the points mid-category (`between`) and on the edges (`midCat`) alike.
+/// 150 %, with the points mid-category (`between`) and on the edges (`midCat`) alike, where
+/// 16.114 stood the bars of the end points against the sides of the plot.
 #[test]
 fn up_down_bars_take_the_slot_between_two_points() {
     for cross in [CrossBetween::Between, CrossBetween::MidCat] {
@@ -83,23 +82,33 @@ fn up_down_bars_take_the_slot_between_two_points() {
                 named("Close", &[45.0, 50.0, 43.0, 52.0], "00FF00"),
             ],
         );
+        c.categories = ["Q1", "Q2", "Q3", "Q4"].map(str::to_owned).to_vec();
         c.up_down_bars = Some(ChartUpDownBars::default());
         c.value_axis = Some(ChartAxis {
             cross_between: Some(cross),
             ..ChartAxis::default()
         });
-        let bars: Vec<(f64, f64)> = fills(&Rig::default().draw(&c, W, H))
+        let mut bars: Vec<(f64, f64)> = fills(&Rig::default().draw(&c, W, H))
             .iter()
             .filter(|d| hex(d) == "F9F9F9" || hex(d) == "3F3F3F")
             .map(|d| (d.bounds.x, d.bounds.width))
             .collect();
+        bars.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert_eq!(bars.len(), 4, "{cross:?}");
-        let centre = |(x, w): (f64, f64)| x + w / 2.0;
-        let slot = centre(bars[1]) - centre(bars[0]);
+        let slot = bars[2].0 - bars[1].0;
+        // The sides stand on the 0.32 px grid, so a distance of two is as much more or less.
+        let grid = 0.33;
         assert!(
-            bars.iter().all(|b| near(b.1 * 2.5, slot, 0.05)),
+            bars.iter().all(|b| near(b.1 * 2.5, slot, 3.5 * grid)),
             "{cross:?} {bars:?}"
         );
+        let end = bars[1].0 - bars[0].0;
+        let against = if cross == CrossBetween::MidCat {
+            slot - bars[0].1 / 2.0
+        } else {
+            slot
+        };
+        assert!(near(end, against, 2.5 * grid), "{cross:?} {bars:?}");
     }
 }
 
@@ -107,10 +116,17 @@ fn up_down_bars_take_the_slot_between_two_points() {
 /// one stem a point.
 #[test]
 fn error_bars_are_drawn_for_each_value_type() {
-    let base = chart_data(
+    let mut base = chart_data(
         ChartType::Bar,
         vec![named("One", &[10.0, 20.0, 30.0], "FF0000")],
     );
+    // The bars do not widen a stated axis, whose gridlines are counted with them.
+    base.value_axis = Some(ChartAxis {
+        delete: Some(false),
+        min: Some(0.0),
+        max: Some(40.0),
+        ..ChartAxis::default()
+    });
     let lines = |c: &ChartData<'_>| segments(&Rig::default().draw(c, W, H)).len();
     let before = lines(&base);
     for value_type in [
@@ -159,11 +175,16 @@ fn a_negative_bar_takes_the_inverted_fill_when_asked() {
     assert_eq!(reds(&c), 2);
     c.series[0].invert_if_negative = Some(true);
     assert_eq!(reds(&c), 1);
-    let inverted = fills(&Rig::default().draw(&c, W, H))
-        .into_iter()
-        .find(|d| hex(d) == "FFFFFF")
-        .expect("an inverted bar");
-    assert_eq!(inverted.stroke.map(|s| s.0.rgb), Some(Rgb::new(0xFF, 0, 0)));
+    let drawn = paths(&Rig::default().draw(&c, W, H));
+    let inverted = drawn
+        .iter()
+        .find(|d| d.fill.is_some() && hex(d) == "FFFFFF");
+    let inverted = inverted.expect("an inverted bar").bounds;
+    let line = drawn
+        .iter()
+        .find(|d| d.fill.is_none() && d.bounds == inverted)
+        .expect("its line");
+    assert_eq!(line.stroke.map(|s| s.0.rgb), Some(Rgb::new(0xFF, 0, 0)));
 }
 
 #[test]

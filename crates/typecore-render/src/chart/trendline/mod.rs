@@ -25,6 +25,7 @@ use typecore_units::Pt;
 
 use super::common::axis::{unstated_line_color, unstated_line_px};
 use super::common::colors::text_body_text;
+use super::common::within::within;
 use super::context::Chart;
 use super::frame::text_box;
 use super::layout::axes::padded;
@@ -69,7 +70,7 @@ pub(crate) fn trendlines(
     chart: &Chart<'_, '_>,
     trendlines: &[ChartTrendline<'_>],
     points: &[(f64, f64)],
-    frame: (f64, f64),
+    (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
     to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let mut out = Vec::new();
@@ -82,22 +83,21 @@ pub(crate) fn trendlines(
         let stroke = stroke(chart, tl)?;
         if tl.trendline_type == TrendlineType::MovingAvg {
             let ma = compute_moving_average(&points, tl.period.unwrap_or(2));
-            out.extend(moving_average(chart, &ma, stroke.as_ref(), to_px)?);
+            let line = moving_average(chart, &ma, stroke.as_ref(), to_px)?;
+            out.extend(within(line, plot)?);
             continue;
         }
         let Some(model) = build_model(tl, &points) else {
             continue;
         };
-        let start_x = first_x - tl.backward.unwrap_or(0.0).max(0.0);
-        let end_x = last_x + tl.forward.unwrap_or(0.0).max(0.0);
+        let (start_x, end_x) = run(tl, (first_x, last_x));
+        let mut line = None;
         if matches!(model, Model::Linear { .. }) {
             let (sx, sy) = to_px(start_x, model.predict(start_x));
             let (ex, ey) = to_px(end_x, model.predict(end_x));
-            out.extend(
-                chart
-                    .env
-                    .path_item(segment(sx, sy, ex, ey)?, None, stroke.as_ref())?,
-            );
+            line = chart
+                .env
+                .path_item(segment(sx, sy, ex, ey)?, None, stroke.as_ref())?;
         } else {
             let span_px = (to_px(end_x, 0.0).0 - to_px(start_x, 0.0).0).abs();
             let samples: Vec<(f64, f64)> =
@@ -106,12 +106,34 @@ pub(crate) fn trendlines(
                     .map(|(x, y)| to_px(x, y))
                     .collect();
             if let Some(path) = polyline(&samples)? {
-                out.extend(chart.env.path_item(path, None, stroke.as_ref())?);
+                line = chart.env.path_item(path, None, stroke.as_ref())?;
             }
         }
+        out.extend(within(line.into_iter().collect(), plot)?);
         out.extend(label(chart, tl, &model, &points, end_x, frame, to_px)?);
     }
     Ok(out)
+}
+
+/// Where the curve of `tl` starts and ends across the plot, fitted to points from `first` to `last`.
+fn run(tl: &ChartTrendline<'_>, (first, last): (f64, f64)) -> (f64, f64) {
+    let past = |stated: Option<f64>| stated.unwrap_or(0.0).max(0.0);
+    (first - past(tl.backward), last + past(tl.forward))
+}
+
+/// Where the first of `trendlines` starts across the plot and the last ends, `None` when none is drawn.
+pub(crate) fn run_across(
+    trendlines: &[ChartTrendline<'_>],
+    points: &[(f64, f64)],
+) -> Option<(f64, f64)> {
+    let points = finite(points);
+    let span = x_span(&points);
+    trendlines
+        .iter()
+        .take(MAX_TRENDLINES)
+        .filter(|tl| !points.is_empty() && tl.trendline_type != TrendlineType::MovingAvg)
+        .map(|tl| run(tl, span))
+        .reduce(|(low, high), (start, end)| (low.min(start), high.max(end)))
 }
 
 /// The values `trendlines` reach over the span they are drawn across, as `(lowest,
@@ -144,8 +166,7 @@ pub(crate) fn trendline_extent(
         let Some(model) = build_model(tl, &points) else {
             continue;
         };
-        let start_x = first_x - tl.backward.unwrap_or(0.0).max(0.0);
-        let end_x = last_x + tl.forward.unwrap_or(0.0).max(0.0);
+        let (start_x, end_x) = run(tl, (first_x, last_x));
         for (_, v) in sample_curve(start_x, end_x, 2.0 * EXTENT_SAMPLES, |x| model.predict(x)) {
             take(v);
         }

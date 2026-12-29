@@ -69,7 +69,7 @@ impl<'a> Units<'a> {
             let (lw, _) = chart.side_label_extent(axis, true, outer.h, false)?;
             let offset = axis_text(chart, Some(axis))?.side_offset();
             let (across, along) = chart.unit_label_extent(&label);
-            let far = bands.sides.vertical_right || bands.left_labels_high;
+            let far = bands.sides.labels_right;
             let auto = Rect::new(
                 if far {
                     plot.x + plot.w + offset + lw + UNIT_LABEL_GAP

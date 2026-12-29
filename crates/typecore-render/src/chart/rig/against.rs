@@ -3,20 +3,24 @@
 //! and shapes in the order they stand in.
 
 use serde_json::Value;
-use typecore_draw::Item;
+use typecore_draw::{Item, Rect as Bounds};
 
 use super::parts::{numbers, states, text};
 use super::{Leaf, Letters, Rig, Run, leaves, runs};
+use crate::chart::common::blanks::settle;
 use crate::chart::common::pt_px;
 use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
 use crate::chart::scale::Rect;
+use crate::chart::snap;
 use crate::ui_language::UiLanguage;
 
 /// The PDF states a filled rectangle to a hundredth of a point, a point of a line to half of a grid of
-/// 0.24 pt, and an origin of text or the edge of a marker on that grid.
+/// 0.24 pt, and an origin of text or the edge of a marker on that grid. The end of a bar at the greatest value of
+/// its axis stands on the line of that grid beside the plot area's edge, 0.04 pt from it on these pages.
 const BOX_WITHIN: f64 = 0.07;
 const LINE_WITHIN: f64 = 0.15;
+const FILL_WITHIN: f64 = 0.045;
 const PLACE_WITHIN: f64 = 0.35;
 const MARKER_WITHIN: f64 = 0.45;
 
@@ -41,6 +45,13 @@ const RISEN_WITHIN: f64 = 0.11;
 /// The longest side of a shape read as a marker, pt.
 const MARKER: f64 = 15.0;
 
+/// How far the edges of a box that cuts what a series draws may stand from the plot area's for the plot area
+/// itself, pt: two of them stand past its own, and a page moves each to a whole point.
+const CUT_AT_THE_PLOT: f64 = 1.3;
+
+/// The width of a fill that shows nothing, pt.
+const HAIR: f64 = 0.05;
+
 /// The width of the first line style of the decks' theme, EMU.
 const THEME_LINE: i64 = 6_350;
 
@@ -52,24 +63,27 @@ fn pt(px: f64) -> f64 {
 /// states, its letters as wide as `advances` says and what it says itself in the language of the
 /// PowerPoint that drew them, and fails where one is not as PowerPoint drew it.
 pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) -> String) {
-    let letters = Letters::of(advances);
+    let mut letters = Letters::of(advances);
     let slides: Vec<Value> = serde_json::from_str(readings).expect("the readings");
     let mut misses = Vec::new();
     for (i, slide) in slides.iter().enumerate() {
         let rig = Rig::default().in_language(UiLanguage::Korean);
         let space = Rig::chart_space(&part(slide));
         let mut data = rig.read(&space);
+        settle(&mut data);
         data.theme_line_width = Some(THEME_LINE);
-        let [_, _, w, h] = numbers(&slide["frame"]).map(pt_px);
+        let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
+        let _origin = snap::enter(x, y);
         let [left, _, right, _] = numbers(&slide["plot"]);
         let near =
             right - left < DOT || states(slide).iter().any(|state| state.starts_with(CLOSER));
         let within = if near { LINE_WITHIN } else { BOX_WITHIN };
+        letters.at(slide["size"].as_f64().expect("a size"));
         let missed: Vec<String> = rig.with_letters(&data, &letters, |chart| {
             let layout = chart_layout(chart, w, h).expect("a layout");
             let items = chart_items(chart, w, h).expect("a chart");
             let plot = plot(layout.plot, &slide["plot"], within);
-            let shapes = shapes(&items, &slide["shapes"]).filter(|_| !near);
+            let shapes = shapes(&items, layout.plot, &slide["shapes"]).filter(|_| !near);
             plot.into_iter()
                 .chain(words(&items, slide, &letters))
                 .chain(shapes)
@@ -180,9 +194,33 @@ enum Shape {
     },
 }
 
+/// What the plot area `plot` leaves of the box `edges` of a fill, or of a line `width` wide, that is cut at
+/// `cut`; `None` where it leaves nothing. Of a line beside the plot area that is wide enough to reach into it
+/// the box lies on the side it stands at.
+fn left(edges: [f64; 4], width: f64, cut: Option<[f64; 4]>, plot: [f64; 4]) -> Option<[f64; 4]> {
+    let at_plot = |cut: &[f64; 4]| {
+        let apart = cut.iter().zip(plot).map(|(a, b)| (a - b).abs());
+        apart.fold(0.0, f64::max) <= CUT_AT_THE_PLOT
+    };
+    if cut.as_ref().is_none_or(|cut| !at_plot(cut)) {
+        return Some(edges);
+    }
+    let span = |low: usize| {
+        let (start, end) = (plot[low], plot[low + 2]);
+        let (from, to) = (edges[low], edges[low + 2]);
+        let beside = from > end || to < start;
+        let reach = (to + width / 2.0).min(end) - (from - width / 2.0).max(start);
+        (!beside || reach >= HAIR).then(|| (from.max(start).min(end), to.max(start).min(end)))
+    };
+    let ((x0, x1), (y0, y1)) = (span(0)?, span(1)?);
+    (x1 - x0 >= HAIR || y1 - y0 >= HAIR).then_some([x0, y0, x1, y1])
+}
+
 impl Shape {
-    /// The fills and the lines of `items` with the words between them, in the order they are drawn in.
-    fn all(items: &[Item]) -> Vec<Self> {
+    /// The fills and the lines of `items` with the words between them, in the order they are drawn in, each as
+    /// the plot area `plot` shows it.
+    fn all(items: &[Item], plot: Rect) -> Vec<Self> {
+        let plot = [plot.x, plot.y, plot.x + plot.w, plot.y + plot.h].map(pt);
         let mut out = Vec::new();
         for leaf in leaves(items) {
             let Leaf::Path(path) = leaf else {
@@ -191,11 +229,17 @@ impl Shape {
                 }
                 continue;
             };
-            let b = path.bounds;
-            let edges = [b.x, b.y, b.x + b.width, b.y + b.height].map(pt);
+            let sides = |b: Bounds| [b.x, b.y, b.right(), b.bottom()].map(pt);
             let fill = path.fill.filter(|fill| fill.alpha > 0.0);
             let line = path.stroke.map(|(colour, px)| (colour, pt(px)));
             for (colour, line) in fill.map(|fill| (fill, 0.0)).into_iter().chain(line) {
+                let cut = path.clip.map(sides);
+                let Some(edges) = left(sides(path.bounds), line, cut, plot) else {
+                    continue;
+                };
+                if line == 0.0 && (edges[2] - edges[0] < HAIR || edges[3] - edges[1] < HAIR) {
+                    continue;
+                }
                 let rgb = colour.rgb;
                 let colour = format!("{:02X}{:02X}{:02X}", rgb.r, rgb.g, rgb.b);
                 out.push(Self::Path {
@@ -223,19 +267,42 @@ impl Shape {
         }
         let edge = |i: usize| read[i + 2].as_f64().expect("an edge");
         let small = edge(2) - edge(0) < MARKER && edge(3) - edge(1) < MARKER;
-        let within = if small { MARKER_WITHIN } else { LINE_WITHIN };
+        let within = match (small, *line == 0.0) {
+            (true, _) => MARKER_WITHIN,
+            (false, true) => FILL_WITHIN,
+            (false, false) => LINE_WITHIN,
+        };
         text(&read[0]) == colour
             && (read[1].as_f64().expect("a width") - line).abs() < 0.05
             && (0..4).all(|i| (edge(i) - edges[i]).abs() < within)
     }
 }
 
-/// The first miss of the shapes `items` draws, which are those of `read` one by one, where the slide is
-/// there for them.
-fn shapes(items: &[Item], read: &Value) -> Option<String> {
-    let read = read.as_array()?;
-    let drawn = Shape::all(items);
-    let miss = drawn.iter().zip(read).position(|(shape, of)| !shape.is(of));
+/// Whether a shape PowerPoint drew paints anything in the plot area `plot`: it fills the line of an error bar
+/// and of its end as well, which encloses nothing, and a bar of no length, and the plot cuts a line that only
+/// touches it to a point.
+fn paints(read: &Value, plot: [f64; 4]) -> bool {
+    let number = |i: usize| read[i].as_f64().unwrap_or(0.0);
+    let flat = |low: usize| number(low + 2) - number(low) < HAIR;
+    if read.is_string() || !(flat(2) || flat(3)) {
+        return true;
+    }
+    let edge = |(i, side): (usize, &f64)| (number(i + 2) - side).abs() < HAIR;
+    let touches = flat(2) && flat(3) && plot.iter().enumerate().any(edge);
+    number(1) != 0.0 && !touches
+}
+
+/// The first miss of the shapes `items` draws in the plot area `plot`, which are those of `read` one by one,
+/// where the slide is there for them.
+fn shapes(items: &[Item], plot: Rect, read: &Value) -> Option<String> {
+    let drawn = Shape::all(items, plot);
+    let sides = [plot.x, plot.y, plot.x + plot.w, plot.y + plot.h].map(pt);
+    let read = read.as_array()?.iter();
+    let read: Vec<&Value> = read.filter(|shape| paints(shape, sides)).collect();
+    let miss = drawn
+        .iter()
+        .zip(&read)
+        .position(|(shape, of)| !shape.is(of));
     let end = drawn.len().min(read.len());
     let at = miss.or_else(|| (drawn.len() != read.len()).then_some(end))?;
     Some(format!(
@@ -243,6 +310,6 @@ fn shapes(items: &[Item], read: &Value) -> Option<String> {
         drawn.len(),
         drawn.get(at),
         read.len(),
-        read.get(at).map(Value::to_string),
+        read.get(at).map(|read| read.to_string()),
     ))
 }

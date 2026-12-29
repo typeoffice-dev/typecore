@@ -136,10 +136,17 @@ fn automatic_fills_are_told_apart_by_patterns_in_black_and_white() {
     let chart = Rig::chart_space(&space(&columns(&stated), false));
     let mut data = rig.read(&chart);
     state(&mut data);
-    for bar in filled(&rig.draw(&data, 400.0, 300.0)) {
-        let line = bar.stroke.as_ref().expect("a ruled bar");
-        assert!((line.width() - 1.0).abs() < 1e-9, "{}", line.width());
-        assert!(matches!(&line.paint, Paint::Solid(c) if c.rgb.r == 0));
+    let drawn = paths(&rig.draw(&data, 400.0, 300.0));
+    let bars = drawn
+        .iter()
+        .filter(|d| d.fill.is_some() || d.pattern)
+        .map(|d| d.bounds);
+    for bar in bars {
+        let ruled = |d: &&Drawn| d.fill.is_none() && !d.pattern && d.bounds == bar;
+        let line = drawn.iter().find(ruled).and_then(|d| d.stroke);
+        let (colour, width) = line.expect("a ruled bar");
+        assert!((width - 1.0).abs() < 1e-9, "{width}");
+        assert_eq!(colour.rgb.r, 0);
     }
 }
 

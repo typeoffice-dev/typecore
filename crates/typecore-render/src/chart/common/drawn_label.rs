@@ -30,9 +30,6 @@ const OTHER_LEADER_LINE_PX: f64 = 0.75;
 /// The length of the level stroke, px.
 const LEADER_TAIL: f64 = 6.1;
 
-/// How close a label's box may stand to the chart frame's edge, px.
-const LABEL_FRAME_MARGIN: f64 = 1.5;
-
 /// The share of the chart's width a label's line may take before it wraps, less
 /// [`LABEL_WRAP_MARGIN`] px.
 const LABEL_WRAP_SHARE: f64 = 0.2;
@@ -145,22 +142,21 @@ impl<'e> LaidLabel<'e> {
             },
         );
         let moved = (placed.x - at.x).abs() > 0.5 || (placed.y - at.y).abs() > 0.5;
-        // A label stays inside the chart's frame: PowerPoint 16.113 for Mac kept the box of a
-        // label dragged past the bottom 1.5 px from it (`chart-text.pptx` slide 13).
-        let (box_w, box_h) = geom.extent();
-        let keep = |centre: f64, half: f64, frame: f64| {
-            let (lo, hi) = (LABEL_FRAME_MARGIN + half, frame - LABEL_FRAME_MARGIN - half);
-            if lo <= hi {
-                centre.clamp(lo, hi)
+        // The box of a label stays inside the chart's frame, wherever its point or its own layout puts it
+        // (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`, labels of points past the
+        // ends of the axis at 10, 18 and 28 pt).
+        let (half, raised) = (geom.half_box(), geom.raised());
+        let keep = |middle: f64, half: f64, frame: f64| {
+            if 2.0 * half <= frame {
+                middle.clamp(half, frame - half)
             } else {
-                centre
+                middle
             }
         };
-        let middle = (
-            keep(at.centre.0 + placed.x - at.x, box_w / 2.0, chart_size.0),
-            keep(at.centre.1 + placed.y - at.y, box_h / 2.0, chart_size.1),
-        );
-        stand(&mut at, middle);
+        at = at.about((
+            keep(at.centre.0 + placed.x - at.x, half.0, chart_size.0),
+            keep(at.centre.1 + placed.y - at.y + raised, half.1, chart_size.1) - raised,
+        ));
         Ok(Some(Self {
             label,
             host,
@@ -193,7 +189,7 @@ impl<'e> LaidLabel<'e> {
 
     /// Takes the box of the label to `middle`, at the end of the leader line `line`.
     pub(crate) fn take(&mut self, middle: (f64, f64), line: LeaderWay) {
-        stand(&mut self.at, (middle.0, middle.1 + LINES_DROP));
+        self.at = self.at.about((middle.0, middle.1 + LINES_DROP));
         self.line = Some(line);
     }
 
@@ -310,13 +306,6 @@ impl<'e> LaidLabel<'e> {
         }
         Ok(out)
     }
-}
-
-/// `at` moved so that the middle of its box stands at `middle`.
-fn stand(at: &mut Placed, middle: (f64, f64)) {
-    at.x += middle.0 - at.centre.0;
-    at.y += middle.1 - at.centre.1;
-    at.centre = middle;
 }
 
 /// `items` turned by an angle in degrees about a point.

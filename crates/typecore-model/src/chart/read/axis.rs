@@ -123,6 +123,18 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
         .collect()
 }
 
+/// The id of the first axis `plot` writes.
+pub(super) fn first_axis(plot: &c::PlotArea) -> Option<i64> {
+    use c::PlotAreaChoice2Choice as P;
+    let id = plot.choice_2.first().and_then(|choice| match choice {
+        P::ValAx(ax) => ax.ax_id.as_deref(),
+        P::CatAx(ax) => ax.ax_id.as_deref(),
+        P::DateAx(ax) => ax.ax_id.as_deref(),
+        P::SerAx(ax) => ax.ax_id.as_deref(),
+    });
+    id.and_then(|id| id.val)
+}
+
 /// The axis `view` describes, read as an axis of `kind` (an x-y chart's first value axis
 /// is read as its category axis would be, keeping its kind).
 pub(super) fn axis<'a>(view: &AxisView<'a>, kind: AxisKind) -> ChartAxis<'a> {

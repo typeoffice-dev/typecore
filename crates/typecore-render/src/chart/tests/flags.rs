@@ -310,9 +310,10 @@ fn a_date_axis_draws_its_minor_marks_by_its_minor_unit() {
         .filter(|d| d % 7.0 != 0.0)
         .collect();
     assert_eq!(minor, expected);
+    // The gridline on the plot's edge is under the value axis's line and left out.
     assert_eq!(
         gridline_slots(&xml, "808080", 46.0),
-        [0.0, 7.0, 14.0, 21.0, 28.0, 35.0, 42.0]
+        [7.0, 14.0, 21.0, 28.0, 35.0, 42.0]
     );
     // Slide 3: a month major over 7-day minors: the majors 31 days apart.
     let xml = dated(
@@ -321,7 +322,7 @@ fn a_date_axis_draws_its_minor_marks_by_its_minor_unit() {
         r#"<c:minorUnit val="7"/><c:minorTimeUnit val="days"/>"#,
         days,
     );
-    assert_eq!(gridline_slots(&xml, "808080", 46.0), [0.0, 31.0]);
+    assert_eq!(gridline_slots(&xml, "808080", 46.0), [31.0]);
     assert_eq!(
         gridline_slots(&xml, "FF8080", 46.0),
         [7.0, 14.0, 21.0, 28.0, 35.0, 42.0]
@@ -425,7 +426,7 @@ fn a_column_past_the_maximum_stops_at_the_plot_top() {
     let mut tops: Vec<f64> = paths(&drawn)
         .iter()
         .filter(|d| d.fill.is_some_and(|f| f.rgb.r == 0xE0 && f.rgb.g == 0x40))
-        .map(|d| d.bounds.y)
+        .map(|d| d.shown().y)
         .collect();
     tops.sort_by(f64::total_cmp);
     assert_eq!(tops.len(), 4, "{tops:?}");

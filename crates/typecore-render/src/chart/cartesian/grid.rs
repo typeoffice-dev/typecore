@@ -1,22 +1,19 @@
-//! A cartesian plot's value scale, its categories' slots, and the category axis's
-//! gridlines and tick marks.
+//! A cartesian plot's value scale, its categories' slots, and the category axis's gridlines.
 
 use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, ChartData, ChartSeries};
 
-use super::axes::category_reversed;
+use super::axes::{category_reversed, horizontal_bars};
+use super::axis_lines::value_line;
+use super::empty_slots::widened;
 use super::points::{category_points, points_between_categories};
 use super::{fitted_range, trended_extent, value_extent};
-use crate::chart::common::UNSTATED_TICK_MARK;
-use crate::chart::common::axis::{axis_line, axis_text, major_gridline, minor_gridline};
+use crate::chart::common::axis::{axis_line_drawn, major_gridline, minor_gridline};
 use crate::chart::common::values::{StackLayout, Stacking, stack_layout, stacking};
 use crate::chart::context::Chart;
-use crate::chart::layout::sides::axis_sides;
-use crate::chart::marker::{error_amount, error_bar};
+use crate::chart::error_bars::{ErrorAxis, reach};
 use crate::chart::paint::segment;
-use crate::chart::scale::{
-    AxisScale, Padding, axis_is_deleted, baseline_value, build_scale, draws_nth,
-};
+use crate::chart::scale::{AxisScale, Padding, baseline_value, build_scale, draws_nth, on_axis};
 use crate::chart::snap;
 use crate::error::RenderError;
 
@@ -34,7 +31,10 @@ pub(crate) struct PlotScale {
 }
 
 impl PlotScale {
-    /// The interval one series' point covers on the value axis: its base and its top.
+    /// The interval one series' point covers on the value axis: its base and its top. The first of a stack
+    /// begins at the end of the axis nearest to zero where zero lies past it, and every other where the one
+    /// before it ends though that lies past the axis (PowerPoint 16.114,
+    /// `testing/powerpoint-probes/chart-drawing`, `layers`, stacked columns with a line round them).
     pub(crate) fn segment(&self, series_index: usize, category: usize, value: f64) -> (f64, f64) {
         match &self.stack {
             Some(layout) => (
@@ -43,16 +43,19 @@ impl PlotScale {
                     .get(series_index)
                     .and_then(|row| row.get(category))
                     .copied()
-                    .unwrap_or(0.0),
-                layout
-                    .tops
-                    .get(series_index)
-                    .and_then(|row| row.get(category))
-                    .copied()
-                    .unwrap_or(0.0),
+                    .filter(|base| *base != 0.0)
+                    .unwrap_or_else(|| baseline_value(&self.scale, None)),
+                layout.top(series_index, category),
             ),
             None => (self.baseline, value),
         }
+    }
+
+    /// What 1 of the numbers of a category comes to on the value axis: a share of their sum in a chart of
+    /// shares, else 1.
+    pub(crate) fn unit(&self, category: usize) -> f64 {
+        let stack = self.stack.as_ref();
+        stack.map_or(1.0, |layout| layout.unit(category))
     }
 }
 
@@ -65,6 +68,9 @@ pub(crate) struct PlotExtent {
     pub high: f64,
     /// Which grouping the chart states.
     pub mode: Stacking,
+    /// Whether an axis that chooses its ends by itself ends at the whole: that of a chart of shares whose
+    /// error bars do not reach out of it.
+    pub whole: bool,
     /// Where each series' segment starts and ends, when stacked.
     pub stack: Option<StackLayout>,
 }
@@ -73,11 +79,14 @@ pub(crate) struct PlotExtent {
 /// other than zero.
 pub(crate) fn plot_extent(chart: &ChartData<'_>, cat_count: usize) -> Option<PlotExtent> {
     let mode = stacking(chart);
+    let mut whole = false;
     let (low, high, stack) = match mode {
         Stacking::None => {
             let (lo, hi) = trended_extent(chart, value_extent(&chart.series), |s| {
                 category_points(&s.values, &|i| i)
             });
+            let own = |_: usize, _: usize, value: f64| value;
+            let (lo, hi) = barred_extent(chart, (lo, hi), &own, &|_| 1.0);
             if lo == 0.0 && hi == 0.0 {
                 return None;
             }
@@ -88,29 +97,59 @@ pub(crate) fn plot_extent(chart: &ChartData<'_>, cat_count: usize) -> Option<Plo
             if layout.max == 0.0 && layout.min == 0.0 {
                 return None;
             }
-            (layout.min, layout.max, Some(layout))
+            let ends = (layout.min, layout.max);
+            let top = |series: usize, category: usize, _: f64| layout.top(series, category);
+            let barred = barred_extent(chart, ends, &top, &|c| layout.unit(c));
+            whole = mode == Stacking::Percent && barred == ends;
+            (barred.0, barred.1, Some(layout))
         }
     };
     Some(PlotExtent {
         low,
         high,
         mode,
+        whole,
         stack,
     })
 }
 
+/// `extent` widened to the ends of the error bars of `chart` along its value axis: `at` is the value a point
+/// of a series, a category and a value stands at, and `unit` what 1 of the values of a category comes to.
+fn barred_extent(
+    chart: &ChartData<'_>,
+    extent: (f64, f64),
+    at: &dyn Fn(usize, usize, f64) -> f64,
+    unit: &dyn Fn(usize) -> f64,
+) -> (f64, f64) {
+    let bars = chart.series.iter().enumerate();
+    bars.filter(|(_, series)| !series.error_bars.is_empty())
+        .fold(extent, |extent, (index, series)| {
+            let place = |value| on_axis(chart.value_axis.as_ref(), value);
+            let axis = ErrorAxis {
+                at: &|category, value| at(index, category, value),
+                unit,
+                ..ErrorAxis::of(horizontal_bars(chart), &series.values, &place)
+            };
+            widened(extent, reach(series, &axis))
+        })
+}
+
 /// The scale `axis` takes over `low` to `high`, `length` px long: its own statements, else
-/// the automatic range and unit.
+/// the automatic range and unit, which ends at the `whole` of a chart of shares ([`PlotExtent::whole`]).
+///
+/// PowerPoint 16.114 for Mac ran a percent-stacked chart with an error bar past the whole to 120 and 140 per
+/// cent, and one with bars past both ends from -40 to 160
+/// (`testing/powerpoint-probes/chart-drawing`, `errors`).
 pub(crate) fn value_scale(
     chart: &Chart<'_, '_>,
     axis: Option<&ChartAxis<'_>>,
     (low, high): (f64, f64),
-    mode: Stacking,
+    whole: bool,
     length: f64,
     horizontal: bool,
 ) -> Result<AxisScale, RenderError> {
     let auto = fitted_range(chart, axis, length, horizontal, Padding::Category)?;
-    Ok(if mode == Stacking::Percent {
+    Ok(if whole {
         // A percent-stacked plot ends at 100 per cent exactly, with no margin past it.
         let mut axis = axis.cloned().unwrap_or_default();
         axis.max = axis.max.or(Some(high));
@@ -139,7 +178,7 @@ pub(crate) fn plot_scale(
         chart,
         chart.value_axis.as_ref(),
         (extent.low, extent.high),
-        extent.mode,
+        extent.whole,
         length,
         horizontal,
     )?;
@@ -153,32 +192,6 @@ pub(crate) fn plot_scale(
         mode: extent.mode,
         baseline,
     }))
-}
-
-/// The format code an axis's labels are drawn through.
-pub(crate) fn axis_format<'a>(axis: Option<&'a ChartAxis<'_>>) -> Option<&'a str> {
-    axis.and_then(|a| a.number_format.as_ref())
-        .map(|f| f.format_code.as_str())
-}
-
-/// The error bars of one series' point, given where the point sits and how a value maps to
-/// pixels along the value axis.
-pub(crate) fn error_bars(
-    chart: &Chart<'_, '_>,
-    series: &ChartSeries<'_>,
-    index: usize,
-    value: f64,
-    point: (f64, f64),
-    to_value_px: &dyn Fn(f64) -> f64,
-) -> Result<Vec<Item>, RenderError> {
-    let mut out = Vec::new();
-    for bars in &series.error_bars {
-        let amount = error_amount(bars, &series.values, index);
-        let plus_px = to_value_px(value + amount.plus);
-        let minus_px = to_value_px(value - amount.minus);
-        out.extend(error_bar(chart, bars, point, plus_px, minus_px)?);
-    }
-    Ok(out)
 }
 
 /// Whether one bar takes the inverted fill.
@@ -235,6 +248,28 @@ impl CategorySlots {
     }
 }
 
+/// The `count` slots of a category axis laid out in `cats` along the bottom of the plot `rect`, or `upright`
+/// beside it, without the empty ones before its first category: how many there are and the part of the plot
+/// they take.
+pub(crate) fn named_slots(
+    chart: &Chart<'_, '_>,
+    cats: CategorySlots,
+    count: usize,
+    (x, y, w, h): (f64, f64, f64, f64),
+    upright: bool,
+) -> (usize, (f64, f64, f64, f64)) {
+    let before = cats.size * chart.empty.before as f64;
+    // The categories run from the left and from the foot, and turned round from the other end.
+    let from_end = category_reversed(chart);
+    let rect = match (upright, from_end) {
+        (false, false) => (x + before, y, w - before, h),
+        (false, true) => (x, y, w - before, h),
+        (true, false) => (x, y, w, h - before),
+        (true, true) => (x, y + before, w, h - before),
+    };
+    (count - chart.empty.before, rect)
+}
+
 /// The category axis's gridlines across a plot, as the positions along the axis (from its
 /// start, `span` long) at which they are drawn: the major ones on the axis's ticks, the
 /// minor ones halfway between two ticks (PowerPoint 16.113.2 on four-category column, bar
@@ -257,7 +292,7 @@ impl CategoryGrid {
                     .windows(2)
                     .map(|w| f64::midpoint(w[0], w[1]))
                     .collect();
-                (ticks, minor)
+                (marked_ticks(axis, ticks), minor)
             }
         };
         let major = if axis.is_some_and(|a| a.major_gridlines) {
@@ -273,26 +308,51 @@ impl CategoryGrid {
         Self { major, minor }
     }
 
+    /// Where the position `at` of the category axis of `chart`, from its start, stands on the page, px: the
+    /// axis runs along the foot of a plot at `(x, y, w, h)` from its left, or `upright` beside it from its
+    /// foot, and turned round from the other end.
+    pub(super) fn on_page(
+        chart: &ChartData<'_>,
+        (x, y, w, h): (f64, f64, f64, f64),
+        upright: bool,
+        at: f64,
+    ) -> f64 {
+        match (upright, category_reversed(chart)) {
+            (false, false) => x + at,
+            (false, true) => x + w - at,
+            (true, false) => y + h - at,
+            (true, true) => y + at,
+        }
+    }
+
     /// The gridlines drawn across a plot at `(x, y, w, h)`, the category axis running along
-    /// its bottom, or up its left side when `vertical`.
+    /// its bottom, or up its left side when `vertical`. The one where the line of the value axis is drawn
+    /// lies under that line and is left out (`testing/powerpoint-probes/chart-drawing`, `layers`).
     pub(crate) fn items(
         &self,
         chart: &Chart<'_, '_>,
-        (x, y, w, h): (f64, f64, f64, f64),
+        plot: (f64, f64, f64, f64),
         vertical: bool,
     ) -> Result<Vec<Item>, RenderError> {
+        let (x, y, w, h) = plot;
         let axis = chart.category_axis.as_ref();
+        let line = value_line(chart, plot);
+        let covered = axis_line_drawn(chart, chart.value_axis.as_ref())?.then_some(line);
         let mut out = Vec::new();
         for (positions, line) in [
             (&self.minor, minor_gridline(chart, axis)?),
             (&self.major, major_gridline(chart, axis)?),
         ] {
             for &at in positions {
+                let at = Self::on_page(chart, plot, vertical, at);
+                if covered.is_some_and(|line| (line - at).abs() < 1e-6) {
+                    continue;
+                }
                 let (x1, y1, x2, y2) = if vertical {
-                    let at = snap::along_y(y + h - at, y, y + h);
+                    let at = snap::along_y(at, y, y + h);
                     (x, at, x + w, at)
                 } else {
-                    let at = snap::along_x(x + at, x, x + w);
+                    let at = snap::along_x(at, x, x + w);
                     (at, y, at, y + h)
                 };
                 out.extend(
@@ -310,7 +370,11 @@ impl CategoryGrid {
 /// chart is laid out in time slots: on the slot boundaries [`DateTicks`] names under
 /// `between`, on those slots' middles under `midCat`; the minor marks of an axis stating no
 /// minor unit halfway between two major ones (`crate::chart::dates`).
-fn date_marks(chart: &Chart<'_, '_>, span: f64, count: usize) -> Option<(Vec<f64>, Vec<f64>)> {
+pub(super) fn date_marks(
+    chart: &Chart<'_, '_>,
+    span: f64,
+    count: usize,
+) -> Option<(Vec<f64>, Vec<f64>)> {
     let ticks = chart.dates?;
     let cats = CategorySlots::of(chart, span, count);
     let at = |b: &usize| {
@@ -333,7 +397,7 @@ fn date_marks(chart: &Chart<'_, '_>, span: f64, count: usize) -> Option<(Vec<f64
 
 /// The category axis's ticks along an axis `span` long, from its start: the slot boundaries
 /// under `between`, both ends included, and the categories themselves under `midCat`.
-fn category_ticks(chart: &ChartData<'_>, span: f64, count: usize) -> Vec<f64> {
+pub(super) fn category_ticks(chart: &ChartData<'_>, span: f64, count: usize) -> Vec<f64> {
     let cats = CategorySlots::of(chart, span, count);
     if cats.on_ticks {
         (0..count).map(|c| cats.middle(c)).collect()
@@ -342,128 +406,27 @@ fn category_ticks(chart: &ChartData<'_>, span: f64, count: usize) -> Vec<f64> {
     }
 }
 
-/// The category axis's own major and minor tick marks, on its line along the bottom or top
-/// of a plot at `(x, y, w, h)`, or up its left or right side when `vertical`.
-///
-/// Measured in PowerPoint 16.113.2's PDF export on three- and six-category column, bar and
-/// line charts: the major marks stood on the axis's ticks, every `c:tickMarkSkip`th of them
-/// from the first; the minor marks stood halfway between two ticks and
-/// once more at the axis's far end in category order. `out` marks point
-/// away from the plot; `in` marks into it. An axis stating neither mark drew both across its
-/// line.
-pub(crate) fn category_tick_marks(
-    chart: &Chart<'_, '_>,
-    plot: (f64, f64, f64, f64),
-    count: usize,
-    vertical: bool,
-) -> Result<Vec<Item>, RenderError> {
-    category_tick_marks_at(chart, plot, count, vertical, None)
+/// Those of the category axis's `ticks` that have a major mark and gridline: every `c:tickMarkSkip`th from
+/// the first (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`: every third of four
+/// categories had them at its start and three categories on).
+pub(super) fn marked_ticks(axis: Option<&ChartAxis<'_>>, ticks: Vec<f64>) -> Vec<f64> {
+    let skip = axis.and_then(|a| a.tick_mark_skip);
+    let numbered = ticks.into_iter().enumerate();
+    numbered
+        .filter(|(index, _)| draws_nth(*index, skip))
+        .map(|(_, tick)| tick)
+        .collect()
 }
 
-/// [`category_tick_marks`] for an axis standing `inside_ratio` of the way along the value
-/// axis: its marks stand on that line and point away from the plot's low edge as they do
-/// along it.
-pub(crate) fn category_tick_marks_at(
-    chart: &Chart<'_, '_>,
-    (x, y, w, h): (f64, f64, f64, f64),
-    count: usize,
-    vertical: bool,
-    inside_ratio: Option<f64>,
-) -> Result<Vec<Item>, RenderError> {
-    let axis = chart.category_axis.as_ref();
-    let mut out = Vec::new();
-    if axis_is_deleted(axis) || count == 0 {
-        return Ok(out);
-    }
-    let span = if vertical { h } else { w };
-    let inside = |v: &f64| (-0.001..=span + 0.001).contains(v);
-    let (major, minor): (Vec<f64>, Vec<f64>) = match date_marks(chart, span, count) {
-        Some((major, minor)) => (
-            major.into_iter().filter(inside).collect(),
-            minor.into_iter().filter(inside).collect(),
-        ),
-        None => {
-            let ticks = category_ticks(chart, span, count);
-            let far_end = if category_reversed(chart) { 0.0 } else { span };
-            let minor = ticks
-                .windows(2)
-                .map(|w| f64::midpoint(w[0], w[1]))
-                .chain(std::iter::once(far_end))
-                .filter(inside)
-                .collect();
-            let skip = axis.and_then(|a| a.tick_mark_skip);
-            let major = ticks
-                .iter()
-                .enumerate()
-                .filter(|(i, v)| draws_nth(*i, skip) && inside(v))
-                .map(|(_, v)| *v)
-                .collect();
-            (major, minor)
-        }
-    };
-    let major_mark = axis.map_or(UNSTATED_TICK_MARK, |a| {
-        a.major_tick_mark.unwrap_or(UNSTATED_TICK_MARK)
-    });
-    let minor_mark = axis.map_or(UNSTATED_TICK_MARK, |a| {
-        a.minor_tick_mark.unwrap_or(UNSTATED_TICK_MARK)
-    });
-    let sides = axis_sides(chart);
-    // Where the axis line stands across the axis, and which way is away from the plot.
-    let (line, away) = match (
-        vertical,
-        inside_ratio,
-        sides.vertical_right,
-        sides.horizontal_top,
-    ) {
-        (true, Some(ratio), _, _) => (x + ratio * w, -1.0),
-        (false, Some(ratio), _, _) => (y + h - ratio * h, 1.0),
-        (true, None, true, _) => (x + w, 1.0),
-        (true, None, false, _) => (x, -1.0),
-        (false, None, _, true) => (y, -1.0),
-        (false, None, _, false) => (y + h, 1.0),
-    };
-    let stated = chart.env.outline(axis.and_then(|a| a.line))?;
-    let mark_line = axis_line(chart, stated.as_ref());
-    let text = axis_text(chart, axis)?;
-    for (positions, (in_len, out_len)) in [
-        (&minor, text.minor_marks(minor_mark)),
-        (&major, text.major_marks(major_mark)),
-    ] {
-        if in_len == 0.0 && out_len == 0.0 {
-            continue;
-        }
-        let (from, to) = (line - away * in_len, line + away * out_len);
-        for &at in positions {
-            let (x1, y1, x2, y2) = if vertical {
-                let at = snap::along_y(y + h - at, y, y + h);
-                (from, at, to, at)
-            } else {
-                let at = snap::along_x(x + at, x, x + w);
-                (at, from, at, to)
-            };
-            out.extend(
-                chart
-                    .env
-                    .path_item(segment(x1, y1, x2, y2)?, None, mark_line.as_ref())?,
-            );
-        }
-    }
-    Ok(out)
-}
-
-/// The span `[start, start + len)` with each end on the grid unless it stands on the plot's
-/// `[lo, hi]`, as a start and a length; `down` for a span along the chart's height.
-pub(crate) fn snapped_span(start: f64, len: f64, lo: f64, hi: f64, down: bool) -> (f64, f64) {
-    let along = if down { snap::along_y } else { snap::along_x };
-    let from = along(start, lo, hi);
-    let to = along(start + len, lo, hi);
+/// The span `[start, start + len)` with each end put on the grid by `snapped` unless it stands on the
+/// plot's `[lo, hi]`, as a start and a length.
+pub(crate) fn snapped_span(
+    start: f64,
+    len: f64,
+    (lo, hi): (f64, f64),
+    snapped: fn(f64, f64, f64) -> f64,
+) -> (f64, f64) {
+    let from = snapped(start, lo, hi);
+    let to = snapped(start + len, lo, hi);
     (from, to - from)
-}
-
-/// The part of `[start, start + len)` inside `[lo, hi]`, as a start and a length: the part
-/// of a bar the plot does not cut off.
-pub(crate) fn clipped(start: f64, len: f64, lo: f64, hi: f64) -> (f64, f64) {
-    let from = start.max(lo);
-    let to = (start + len).min(hi);
-    (from, (to - from).max(0.0))
 }

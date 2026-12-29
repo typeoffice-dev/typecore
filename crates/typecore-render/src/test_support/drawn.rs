@@ -31,6 +31,16 @@ pub struct Drawn {
     pub linear: bool,
     /// Whether the fill is a pattern, which a picture fill paints with.
     pub pattern: bool,
+    /// The box the groups above it cut it at, on the frame; `None` where none does.
+    pub clip: Option<Rect>,
+}
+
+impl Drawn {
+    /// What the groups above it leave of its box.
+    pub fn shown(&self) -> Rect {
+        self.clip
+            .map_or(self.bounds, |clip| shared(self.bounds, clip))
+    }
 }
 
 /// A path or a run of text a drawing drew.
@@ -44,7 +54,7 @@ pub enum Leaf {
 /// order.
 pub fn leaves(items: &[Item]) -> Vec<Leaf> {
     let mut out = Vec::new();
-    walk(items, Affine::IDENTITY, false, &mut out);
+    walk(items, Affine::IDENTITY, (false, None), &mut out);
     out
 }
 
@@ -57,7 +67,17 @@ pub fn paths(items: &[Item]) -> Vec<Drawn> {
     leaves(items).into_iter().filter_map(path).collect()
 }
 
-fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Leaf>) {
+/// What two boxes have in common.
+fn shared(a: Rect, b: Rect) -> Rect {
+    let (left, top) = (a.x.max(b.x), a.y.max(b.y));
+    let (right, bottom) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
+    Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
+}
+
+/// Puts the leaves of `items` into `out`, which stand under groups that place them `at` and that carry a
+/// filter or a mask and cut them at a box as `above` says.
+fn walk(items: &[Item], at: Affine, above: (bool, Option<Rect>), out: &mut Vec<Leaf>) {
+    let (filtered, clip) = above;
     for item in items {
         match item {
             Item::Path(p) => {
@@ -109,6 +129,7 @@ fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Leaf>) {
                         .fill
                         .as_ref()
                         .is_some_and(|f| matches!(f.paint, Paint::Pattern(_))),
+                    clip,
                 }));
             }
             Item::Glyphs(run) => {
@@ -131,12 +152,16 @@ fn walk(items: &[Item], at: Affine, filtered: bool, out: &mut Vec<Leaf>) {
                     turn,
                 }));
             }
-            Item::Group(g) => walk(
-                &g.items,
-                at.then(g.transform),
-                filtered || g.filter.is_some() || g.mask.is_some(),
-                out,
-            ),
+            Item::Group(g) => {
+                let at = at.then(g.transform);
+                let own = g.clip.as_ref().map(|c| at.covering(tight_bounds(&c.path)));
+                let clip = match (clip, own) {
+                    (Some(a), Some(b)) => Some(shared(a, b)),
+                    (a, b) => a.or(b),
+                };
+                let filtered = filtered || g.filter.is_some() || g.mask.is_some();
+                walk(&g.items, at, (filtered, clip), out);
+            }
             Item::Picture(_) | Item::Warp(_) => {}
         }
     }

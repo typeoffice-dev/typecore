@@ -15,6 +15,7 @@ mod common;
 mod context;
 mod dates;
 mod decor;
+mod error_bars;
 mod frame;
 
 mod label_place;
@@ -32,7 +33,6 @@ pub(crate) mod rig;
 mod scale;
 mod snap;
 mod solid;
-mod specialty;
 mod style;
 mod table;
 #[cfg(test)]
@@ -172,12 +172,7 @@ pub fn draw<'a>(
         measurer.as_ref(),
     );
     env.marks = marks;
-    let chart = Chart {
-        data: &data,
-        env: &env,
-        dates: None,
-        names: None,
-    };
+    let chart = Chart::of(&data, &env);
     let mut items = frame::chart_items(&chart, box_frame.w, box_frame.h)?;
     let sink = env.sink.into_inner();
     let (notes, mut parts) = (sink.notes, sink.parts);

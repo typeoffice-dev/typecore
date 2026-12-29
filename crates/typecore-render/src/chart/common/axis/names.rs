@@ -231,8 +231,8 @@ impl AxisText {
         turned_extent(turn, width, lines as f64 * self.line())
     }
 
-    /// What labels of a value axis up the side, the widest `width` px, take: away from the axis,
-    /// and over the highest tick. Upright ones take the band of level ones
+    /// What a label of a value axis up the side, `width` px wide, takes: away from the axis, and over
+    /// and under its tick. Upright ones take the band of level ones
     /// (`testing/powerpoint-probes/axis-readings`, `stated-turns` slides 1 to 4).
     pub(crate) fn value_room_beside(&self, width: f64) -> (f64, f64) {
         match self.turn {
@@ -244,22 +244,39 @@ impl AxisText {
         }
     }
 
-    /// What labels of a value axis along the foot, the widest `width` px, take: away from the
-    /// axis, and past its last tick (`stated-turns` slides 6 to 10).
-    pub(crate) fn value_room_along(&self, width: f64) -> (f64, f64) {
+    /// What labels of a value axis along the foot, the widest `width` px, take away from the axis
+    /// (`stated-turns` slides 6 to 10).
+    pub(crate) fn value_band_along(&self, width: f64) -> f64 {
         let turn = self.turn.unwrap_or(0.0);
         if is_upright(turn) {
-            return (self.line(), 0.0);
+            return self.line();
         }
-        let (_, across) = self.block_extent(turn, width, 1);
-        let reach = if turn.abs() < f64::EPSILON {
-            width / 2.0
-        } else if turn < 0.0 {
-            self.line() * libm::sin(turn.to_radians()).abs()
+        self.block_extent(turn, width, 1).1
+    }
+
+    /// How far the room of a label of a value axis along the foot, `width` px wide, reaches left and
+    /// right of its tick: half its width where it is level, the ends of the box it turns in where it is
+    /// turned, whichever way the axis runs, and nothing upright. PowerPoint 16.114 kept 6.45 pt of "0"
+    /// and 15.53 pt of "40" at 18 pt turned by -45 degrees, 15.53 and 12.9 turned by 45
+    /// (`testing/powerpoint-probes/chart-drawing`, `layers`).
+    pub(crate) fn value_reach_along(&self, width: f64) -> (f64, f64) {
+        let turn = self.turn.unwrap_or(0.0);
+        if is_upright(turn) {
+            return (0.0, 0.0);
+        }
+        if turn.abs() < f64::EPSILON {
+            return (width / 2.0, width / 2.0);
+        }
+        let turned = turn.to_radians();
+        let (words, line) = (
+            width * libm::cos(turned).abs(),
+            self.line() * libm::sin(turned).abs(),
+        );
+        if turn < 0.0 {
+            (words, line)
         } else {
-            width * libm::cos(turn.to_radians()).abs()
-        };
-        (across, reach)
+            (line, words)
+        }
     }
 }
 
