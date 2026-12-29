@@ -15,7 +15,7 @@ const A_BUILD: usize = 32;
 
 /// The shares held for each part of the document, and beside them: more than the last two builds
 /// replaced, each of them every part.
-const HELD: (usize, usize) = (12, 256);
+const HELD: (usize, usize) = (16, 256);
 
 /// Holds in `replaced` the elements of the tree `was` that `is`, the tree evaluated after it,
 /// holds others in place of.
@@ -62,7 +62,7 @@ impl Memo {
         hold_tree(&mut self.replaced, &was.evaluated, &is.evaluated);
         if let (Ok(was), Ok(is)) = (&was.built, &is.built) {
             self.product
-                .hold_replaced(self.part.as_ref(), was, is, &mut self.replaced);
+                .hold_replaced(self.part.as_mut(), was, is, &mut self.replaced);
             let (each, beside) = HELD;
             self.replaced.keep(each * is.parts.len() + beside);
         }

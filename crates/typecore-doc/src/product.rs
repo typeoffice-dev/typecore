@@ -70,8 +70,15 @@ pub trait Product: Send + Sync + 'static {
     ) -> LocalBoxFuture<'a, Result<Built, DocError>>;
 
     /// Holds in `replaced` a share of each part of `was` that `is`, the build of `memo` after
-    /// it, does not hold: its units and what was found of them.
-    fn hold_replaced(&self, memo: &dyn PartMemo, was: &Built, is: &Built, replaced: &mut Replaced);
+    /// it, does not hold: its units and what was found of them, with what `memo` kept of `was`
+    /// and `is` took nothing from, which `memo` lets go of.
+    fn hold_replaced(
+        &self,
+        memo: &mut dyn PartMemo,
+        was: &Built,
+        is: &Built,
+        replaced: &mut Replaced,
+    );
 
     /// The units whose drawing may differ between two builds: units of a different hash, and
     /// the units that inherit from a changed unit.
