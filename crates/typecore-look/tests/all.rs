@@ -25,6 +25,7 @@ mod menu_reason;
 mod menu_rows;
 mod menu_size;
 mod menu_toggle;
+mod narrow_settings;
 mod pace;
 mod pane_sizes;
 mod panes;

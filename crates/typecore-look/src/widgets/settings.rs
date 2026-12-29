@@ -12,7 +12,7 @@ use typecore_l10n::{Key, Localizer, ScreenText};
 use super::{Button, Checkbox, Dropdown, describe, name};
 use crate::Look;
 use crate::fonts::bold;
-use crate::form::Form;
+use crate::form::{Form, Metrics};
 use crate::keys::{
     LOOK_DARK_MODE_OFF, LOOK_GROUP_PERSONAL, LOOK_GROUP_START, LOOK_RECENT_CLEAR, LOOK_STARTUP,
 };
@@ -169,17 +169,24 @@ impl SettingRow {
                 .as_ref()
                 .map_or(0.0, |d| DESCRIPTION_GAP + d.size().y);
         let top = ui.cursor().min;
-        let value_top = top.y + PADDING + text_height + DESCRIPTION_GAP * 2.0;
+        let words_bottom = top.y + PADDING + text_height;
+        // The value's line is as high as a target, its controls centred in it as in the wide
+        // layout; a higher value grows downward, and a row without one ends under its words.
+        let line = Rect::from_min_size(
+            pos2(top.x, words_bottom + DESCRIPTION_GAP * 2.0),
+            vec2(width, Metrics::of(ui).min_target),
+        );
         let mut child = ui.new_child(
             UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    pos2(top.x, value_top),
-                    vec2(width, f32::INFINITY),
-                ))
+                .max_rect(line)
                 .layout(Layout::left_to_right(Align::Center)),
         );
         let inner = value(&mut child);
-        let bottom = child.min_rect().bottom().max(value_top) + PADDING;
+        let drawn = child.min_rect();
+        let bottom = match drawn.is_positive() {
+            true => drawn.bottom().max(line.bottom()),
+            false => words_bottom,
+        } + PADDING;
         let rect = Rect::from_min_max(top, pos2(top.x + width, bottom));
         let response = ui.allocate_rect(rect, Sense::hover());
         ui.painter().hline(
