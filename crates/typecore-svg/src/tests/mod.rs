@@ -5,6 +5,7 @@ mod filter;
 mod glyphs;
 mod group;
 mod paint;
+mod warp;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;

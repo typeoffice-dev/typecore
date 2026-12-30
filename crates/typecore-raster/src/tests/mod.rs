@@ -9,6 +9,7 @@ mod paint;
 mod path;
 mod picture;
 mod retention;
+mod solids;
 mod target;
 mod warp;
 

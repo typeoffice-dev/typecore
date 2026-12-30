@@ -17,6 +17,10 @@
 //! characters in `aria-label`. `<text>` is not written: a viewer would draw
 //! it in whatever fonts it holds, and the same list would not give the same
 //! picture everywhere.
+//!
+//! A solid ([`Surface::Solid`](typecore_draw::Surface)) is the one item written as pixels: SVG has
+//! no way to tell which of its planes is nearest the viewer, so `typecore-raster` draws it and the
+//! document holds the picture.
 
 mod error;
 mod filter;
@@ -57,7 +61,8 @@ impl<F: Fn(&Jump) -> Option<String>> JumpFragments for F {
 /// [`SvgError::Invalid`] when the list breaks one of its own rules
 /// (`DisplayList::validate`), [`SvgError::NoFace`] for a glyph run whose
 /// face `faces` does not hold,
-/// [`SvgError::Png`] when decoded pixels cannot be encoded, and
+/// [`SvgError::Png`] when decoded pixels cannot be encoded,
+/// [`SvgError::Raster`] when a solid cannot be drawn into pixels, and
 /// [`SvgError::UnsafeLink`] for a link that would run code.
 pub fn write_svg(
     list: &DisplayList,

@@ -6371,6 +6371,7 @@ dependencies = [
  "typecore-draw",
  "typecore-font",
  "typecore-image",
+ "typecore-raster",
  "typecore-text",
 ]
 

@@ -13,7 +13,8 @@ use tiff::encoder::{TiffEncoder, colortype};
 use typecore_draw::{
     Affine, Compose, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData,
     ImageFormat, Input, Item, LinearGradient, Mask, MaskKind, Opacity, Paint, PathItem, Pattern,
-    Picture, Point, Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
+    Picture, Plane, PlaneOutline, PlanePaint, Point, Primitive, RadialGradient, Rect, Sight, Solid,
+    Spread, Stops, Stroke, Warp,
 };
 use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 
@@ -508,4 +509,34 @@ fn a_picture_is_interpolated_as_powerpoint_draws_it() {
     assert_eq!(count(&out.pdf, b"/Interpolate true"), 2, "image and mask");
     let ops = page_content(&out.pdf, "405");
     assert!(ops.contains("/Im1 Do"), "{ops}");
+}
+
+#[test]
+fn a_solid_is_an_image_at_three_hundred_pixels_to_the_inch() {
+    let corners = [(8.0, 8.0), (40.0, 8.0), (40.0, 24.0), (8.0, 24.0)];
+    let front = Plane {
+        outline: PlaneOutline::Quad(corners.map(|(x, y)| Point::new(x, y))),
+        sight: Sight::flat(0.0),
+        paint: PlanePaint::Drawing,
+        shading: None,
+        beneath: false,
+    };
+    let solid = Solid::new(vec![front], Vec::new()).expect("a solid");
+    let source = Group::new(vec![filled(rect(0.0, 0.0, 48.0, 32.0), "C86428")]);
+    let area = Rect::new(0.0, 0.0, 48.0, 32.0);
+    let warp = Warp::over(source, area, solid).expect("a warp");
+    let mut placed = Group::new(vec![Item::Warp(warp)]);
+    placed.transform = Affine::translate(100.0, 100.0);
+    let out = export_one(&slide(vec![Item::Group(placed)]));
+    assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+    let ops = page_content(&out.pdf, "405");
+    // Over the 32 by 16 px it covers, and no path of what lies on it.
+    assert!(ops.contains("32 0 0 -16 108 124 cm\n/Im1 Do"), "{ops}");
+    assert!(!ops.contains(" rg"), "{ops}");
+    let streams = inflated_streams(&out.pdf);
+    let rgb = streams
+        .iter()
+        .find(|s| s.len() == 100 * 50 * 3)
+        .expect("the colour samples");
+    assert!(rgb.as_chunks::<3>().0.iter().all(|p| *p == [200, 100, 40]));
 }

@@ -66,6 +66,12 @@ pub(crate) fn data_url(image: &ImageData, work: &mut PictureWork) -> Result<Stri
     Ok(format!("data:{media};base64,{}", base64(bytes)))
 }
 
+/// The `data:` URL holding decoded `pixels` of straight alpha.
+pub(crate) fn pixels_url(width: u32, height: u32, pixels: &[u8]) -> Result<String, SvgError> {
+    let png = encode_png(width, height, Alpha::Straight, pixels)?;
+    Ok(format!("data:image/png;base64,{}", base64(&png)))
+}
+
 /// Decoded pixels as a PNG file, with straight alpha.
 fn encode_png(width: u32, height: u32, alpha: Alpha, pixels: &[u8]) -> Result<Vec<u8>, SvgError> {
     let straight: Vec<u8>;

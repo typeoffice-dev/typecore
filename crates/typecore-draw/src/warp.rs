@@ -1,16 +1,20 @@
-//! A warp: one drawing laid onto a plane piecewise, a triangle of it at a time.
+//! A warp: one drawing laid onto a surface piecewise.
 //!
-//! A [`Warp`] holds a source group and cells, each a triangle of the source drawn onto a
-//! triangle of the parent's space by the affine map between the two, then darkened by a
-//! shade. A projected or bent surface (a slide turned in perspective, a page curled) is a
-//! mesh of such cells. A backend draws the source once and reuses that drawing for every
-//! cell: the raster backend renders it into one buffer and draws textured triangles, SVG
-//! defines it once and uses it per cell under a clip and a matrix, PDF draws one form per
-//! cell under a clip and a matrix.
+//! A [`Warp`] holds a source group and the [`Surface`] it is laid onto. A projected or bent sheet
+//! (a slide turned in perspective, a page curled) is a mesh of cells, each a triangle of the
+//! source drawn onto a triangle of the parent's space by the affine map between the two, then
+//! darkened by a shade. A [`Solid`] is made of planes that hide one another, each under its own
+//! light.
+//!
+//! A backend draws the source once and reuses that drawing for every piece: the raster backend
+//! renders it into one buffer and reads that; SVG defines it once and uses it per cell under a
+//! clip and a matrix, PDF draws one form per cell under a clip and a matrix. Neither can tell
+//! which of two planes is nearer, so both place a solid as the raster backend's pixels.
 
 use crate::error::DrawError;
 use crate::geom::{Affine, Point, Rect};
 use crate::item::Group;
+use crate::solid::Solid;
 
 /// The most cells one warp holds: a mesh of 128 by 128 squares, two triangles each. A
 /// backend's work grows with the cells, so the bound keeps one item's work bounded whatever
@@ -52,12 +56,21 @@ impl WarpCell {
     }
 }
 
-/// A source group drawn onto the parent's space cell by cell.
+/// What a warp's source is laid onto.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Surface {
+    /// A sheet: its cells, bottom first.
+    Sheet(Vec<WarpCell>),
+    /// The planes of a solid.
+    Solid(Solid),
+}
+
+/// A source group drawn onto the parent's space piece by piece.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Warp {
     source: Box<Group>,
     area: Rect,
-    cells: Vec<WarpCell>,
+    surface: Surface,
 }
 
 impl Warp {
@@ -71,11 +84,7 @@ impl Warp {
     /// [`DrawError::CellOutsideSource`] for a source triangle reaching past the area, and
     /// [`DrawError::OpacityOutOfRange`] for a shade outside 0 to 1.
     pub fn new(source: Group, area: Rect, cells: Vec<WarpCell>) -> Result<Self, DrawError> {
-        if !(area.width > 0.0 && area.height > 0.0)
-            || ![area.x, area.y, area.width, area.height]
-                .iter()
-                .all(|v| v.is_finite())
-        {
+        if !area.has_area() {
             return Err(DrawError::NoArea("warp area"));
         }
         if cells.len() > MAX_WARP_CELLS {
@@ -108,46 +117,75 @@ impl Warp {
         Ok(Self {
             source: Box::new(source),
             area,
-            cells,
+            surface: Surface::Sheet(cells),
         })
     }
 
-    /// The drawing the cells read.
+    /// `source`, of which `area` is what the planes of `solid` show, laid over them. A plane that
+    /// reaches past the area shows its edge there.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::NoArea`] for an empty or infinite area.
+    pub fn over(source: Group, area: Rect, solid: Solid) -> Result<Self, DrawError> {
+        if !area.has_area() {
+            return Err(DrawError::NoArea("warp area"));
+        }
+        Ok(Self {
+            source: Box::new(source),
+            area,
+            surface: Surface::Solid(solid),
+        })
+    }
+
+    /// The drawing laid onto the surface.
     #[must_use]
     pub fn source(&self) -> &Group {
         &self.source
     }
 
-    /// The drawing the cells read, to change in place (a caller renaming its keys).
+    /// The drawing laid onto the surface, to change in place (a caller renaming its keys).
     pub fn source_mut(&mut self) -> &mut Group {
         &mut self.source
     }
 
-    /// The part of the source the cells read, in the source group's parent space.
+    /// The part of the source the surface shows, in the source group's parent space.
     #[must_use]
     pub fn area(&self) -> Rect {
         self.area
     }
 
-    /// The cells, bottom first.
+    /// What the source is laid onto.
     #[must_use]
-    pub fn cells(&self) -> &[WarpCell] {
-        &self.cells
+    pub const fn surface(&self) -> &Surface {
+        &self.surface
     }
 
-    /// The box the cells draw into, in the parent's space; `None` for no cells.
+    /// The cells of a sheet, bottom first; none for a solid.
+    #[must_use]
+    pub fn cells(&self) -> &[WarpCell] {
+        match &self.surface {
+            Surface::Sheet(cells) => cells,
+            Surface::Solid(_) => &[],
+        }
+    }
+
+    /// How many cells or planes the source is laid onto.
+    #[must_use]
+    pub fn pieces(&self) -> usize {
+        match &self.surface {
+            Surface::Sheet(cells) => cells.len(),
+            Surface::Solid(solid) => solid.planes().len(),
+        }
+    }
+
+    /// The box the surface covers in the parent's space; `None` for one without cells or planes.
     #[must_use]
     pub fn bounds(&self) -> Option<Rect> {
-        let mut points = self.cells.iter().flat_map(|c| c.to.iter());
-        let first = points.next()?;
-        let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x, first.y);
-        for p in points {
-            x0 = x0.min(p.x);
-            y0 = y0.min(p.y);
-            x1 = x1.max(p.x);
-            y1 = y1.max(p.y);
+        match &self.surface {
+            Surface::Sheet(cells) => Rect::covering(cells.iter().flat_map(|c| c.to)),
+            Surface::Solid(solid) => solid.bounds(),
         }
-        Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
     }
 }
 

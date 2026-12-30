@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use typecore_draw::DrawError;
+use typecore_raster::RasterError;
 
 /// Why a display list could not be written as SVG.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +18,8 @@ pub enum SvgError {
     NoFace(usize),
     /// Decoded pixels could not be encoded as PNG.
     Png(String),
+    /// A solid could not be drawn into pixels.
+    Raster(RasterError),
     /// A link names a scheme that runs code or carries a document when
     /// followed (`javascript:`, `vbscript:`, `data:`), which an SVG viewer
     /// in a browser would execute or open.
@@ -30,6 +33,7 @@ impl fmt::Display for SvgError {
             Self::NotImplemented(what) => write!(f, "{what} is not implemented in the SVG writer"),
             Self::NoFace(index) => write!(f, "no face was given for face {index} of the list"),
             Self::Png(e) => write!(f, "decoded pixels could not be encoded as PNG: {e}"),
+            Self::Raster(e) => write!(f, "a solid could not be drawn into pixels: {e}"),
             Self::UnsafeLink(url) => write!(f, "the link {url:?} names a scheme that runs code"),
         }
     }
@@ -39,6 +43,7 @@ impl Error for SvgError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Invalid(e) => Some(e),
+            Self::Raster(e) => Some(e),
             _ => None,
         }
     }

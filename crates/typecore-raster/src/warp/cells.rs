@@ -169,7 +169,7 @@ impl Placed {
 }
 
 /// The source's pixels, read between their middles.
-struct Source<'p> {
+pub(super) struct Source<'p> {
     pixels: &'p [PremulRgba8],
     width: usize,
     /// The last places a pixel's middle is read at.
@@ -178,7 +178,7 @@ struct Source<'p> {
 }
 
 impl<'p> Source<'p> {
-    fn new(pixmap: &'p Pixmap) -> Self {
+    pub(super) fn new(pixmap: &'p Pixmap) -> Self {
         Self {
             pixels: pixmap.data(),
             width: usize::from(pixmap.width()),
@@ -188,7 +188,7 @@ impl<'p> Source<'p> {
     }
 
     /// The colour at `x`, `y`, the source's edge pixels going on past its edges.
-    fn at(&self, x: f64, y: f64) -> [f32; 4] {
+    pub(super) fn at(&self, x: f64, y: f64) -> [f32; 4] {
         let x = (x - 0.5).clamp(0.0, self.right);
         let y = (y - 0.5).clamp(0.0, self.bottom);
         let (left, top) = (x as usize, y as usize);
@@ -206,6 +206,20 @@ impl<'p> Source<'p> {
         let upper = mixed(of(first), of(first + beside), fx);
         let lower = mixed(of(first + below), of(first + below + beside), fx);
         mixed(upper, lower, fy)
+    }
+
+    /// The largest alpha within a pixel of `x`, `y`, 0 to 255: how opaque what is drawn there is,
+    /// where a smooth edge covers part of the pixel.
+    pub(super) fn opacity(&self, x: f64, y: f64) -> u8 {
+        let around = |at: f64, last: f64| {
+            let middle = (at - 0.5).clamp(0.0, last);
+            ((middle - 1.0).max(0.0) as usize)..=((middle + 1.0).ceil().min(last) as usize)
+        };
+        around(y, self.bottom)
+            .flat_map(|row| around(x, self.right).map(move |column| row * self.width + column))
+            .map(|at| self.pixels[at].a)
+            .max()
+            .unwrap_or(0)
     }
 }
 

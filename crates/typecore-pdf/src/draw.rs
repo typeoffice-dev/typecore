@@ -9,7 +9,7 @@ use pdf_writer::types::BlendMode;
 use pdf_writer::{Content, Name, Ref};
 use typecore_draw::{
     Affine, Clip, Coverage, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item,
-    Link, Mask, MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Stroke, Warp,
+    Link, Mask, MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Stroke, Surface, Warp,
 };
 use typecore_font::{FontFace, OutlineCommand};
 use typecore_image::{PictureWork, SvgFonts, SvgPicture};
@@ -22,7 +22,7 @@ use crate::images::{read_svg_picture, render_picture};
 use crate::links::PlacedLink;
 use crate::page::{Canvas, GroupColor, SoftMask, pdf_matrix, pdf_rect, write_form};
 use crate::paths::{emit_path, render_path};
-use crate::raster::{PAGE_PIXELS, render_rasterized};
+use crate::raster::{PAGE_PIXELS, render_rasterized, render_solid};
 use crate::text::{PlannedRun, plan_run};
 use crate::writer::Writer;
 
@@ -357,8 +357,9 @@ fn render_group(
     drawn
 }
 
-/// A warp: its source drawn once into a form in its own space, then for each cell that form
-/// under the cell's map, clipped to the cell's target triangle, and the cell's shade over it.
+/// A warp. A sheet's source is drawn once into a form in its own space, then for each cell that
+/// form under the cell's map, clipped to the cell's target triangle, and the cell's shade over it.
+/// A solid is drawn into pixels: a page has no way to tell which of its planes is nearest.
 fn render_warp(
     warp: &Warp,
     scope: &DisplayList,
@@ -366,7 +367,11 @@ fn render_warp(
     canvas: &mut Canvas,
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
-    if warp.cells().is_empty() {
+    let cells = match warp.surface() {
+        Surface::Sheet(cells) => cells,
+        Surface::Solid(_) => return render_solid(warp, scope, at, canvas, walk),
+    };
+    if cells.is_empty() {
         return Ok(());
     }
     // The form is drawn under each cell's map on top of the page's own, so its default
@@ -382,7 +387,7 @@ fn render_warp(
         GroupColor::Parent,
     );
     let name = canvas.x_object(form);
-    for cell in warp.cells() {
+    for cell in cells {
         let Some(map) = cell.map() else {
             continue;
         };

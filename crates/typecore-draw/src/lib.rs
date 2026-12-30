@@ -13,7 +13,7 @@
 //! - Paints are in user space; render resolves bounding-box units ([`paint`]).
 //! - Arrowheads and text decorations are paths; there are no markers ([`style`]).
 //! - A drawing used twice is two subtrees; there are no references ([`item`]), but for a
-//!   warp, which lays one drawing onto the plane a triangle at a time ([`warp`]).
+//!   warp, which lays one drawing onto a bent sheet ([`warp`]) or a solid ([`solid`]).
 //! - Effects are filter graphs of SVG's primitives ([`filter`]).
 //! - Text is glyphs `typeslides-text` placed, never shaped again ([`text`]).
 //! - Pictures map a source rectangle of pixels onto a destination ([`picture`]).
@@ -34,6 +34,7 @@ pub mod node;
 pub mod paint;
 pub mod path;
 pub mod picture;
+pub mod solid;
 pub mod style;
 pub mod text;
 pub mod warp;
@@ -54,6 +55,9 @@ pub use node::{Address, Jump, Link, NodeKey, Run};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture, SvgOrigin};
+pub use solid::{
+    Corner, MAX_SOLID_PLANES, Plane, PlaneOutline, PlanePaint, Shade, Shades, Shading, Sight, Solid,
+};
 pub use style::{Coverage, Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke, whole_width};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};
-pub use warp::{MAX_WARP_CELLS, Warp, WarpCell};
+pub use warp::{MAX_WARP_CELLS, Surface, Warp, WarpCell};

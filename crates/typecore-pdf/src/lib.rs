@@ -27,9 +27,9 @@
 //!   samples with an `SMask` for alpha; an SVG picture read into display
 //!   list items by `typecore-image` and drawn in place as vectors;
 //! - a filtered group drawn by `typecore-raster` at [`RASTER_SCALE`]
-//!   times the slide's pixel size and placed as an image with an alpha
-//!   mask, the one place a page holds pixels, and the same pixels a PNG of
-//!   the slide holds;
+//!   times the slide's pixel size, and a solid at [`SOLID_SCALE`] times it,
+//!   placed as an image with an alpha mask, the one place a page holds
+//!   pixels, and the same pixels a PNG of the slide holds;
 //! - a link (a group's or a glyph run's) as a link annotation over what it
 //!   draws: a URL as a URI action, a slide jump as a go-to to that page,
 //!   and no annotation for the end of the show, for which PDF has no
@@ -80,7 +80,7 @@ mod unshown;
 mod writer;
 
 pub use error::PdfError;
-pub use raster::RASTER_SCALE;
+pub use raster::{RASTER_SCALE, SOLID_SCALE};
 pub use unshown::UnshownMark;
 
 use std::sync::Arc;

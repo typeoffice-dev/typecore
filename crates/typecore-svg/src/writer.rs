@@ -10,22 +10,34 @@ use std::sync::Arc;
 
 use typecore_draw::{
     Affine, Compose, Coverage, DisplayList, FillRule, GlyphRun, Group, ImageData, Item, Link,
-    MaskKind, PathEl, PathItem, Picture, Warp,
+    MaskKind, PathEl, PathItem, Picture, Surface, Warp,
 };
 use typecore_font::FontFace;
 use typecore_image::PictureWork;
+use typecore_raster::render_items_within;
 use typecore_text::outline::{MissingFace, covering, run_outline};
 
 use crate::JumpFragments;
 use crate::error::SvgError;
 use crate::fmt::{Num, escape_attr};
 use crate::glyphs;
-use crate::image::data_url;
+use crate::image::{data_url, pixels_url};
 use crate::paint::matrix;
 
 /// The most bytes the SVG pictures drawn more than once add to a document: each is written where
 /// it is drawn, so a picture drawn many times is written as often.
 const DRAWN_AGAIN_BYTES: usize = 64 << 20;
+
+/// The pixels per px a solid is written as: sharp where the document is shown at twice its size.
+const SOLID_SCALE: f64 = 2.0;
+
+/// The longest side the pixels of one solid may have, and the most of them a document holds: a
+/// solid past either is written at a coarser scale.
+const MAX_SIDE: f64 = 8192.0;
+const DOCUMENT_PIXELS: f64 = 2.0 * MAX_SIDE * MAX_SIDE;
+
+/// The part of the pixels left that one solid may take.
+const SHARE: f64 = 8.0;
 
 /// The state of one document being written.
 pub(crate) struct Writer<'l> {
@@ -42,6 +54,10 @@ pub(crate) struct Writer<'l> {
     /// written again.
     embedded: BTreeSet<usize>,
     again: usize,
+    /// What the pictures decoded so far leave the ones after them, and the solids drawn into
+    /// pixels.
+    work: PictureWork,
+    pixels: f64,
 }
 
 impl<'l> Writer<'l> {
@@ -58,6 +74,8 @@ impl<'l> Writer<'l> {
             next_id: 0,
             embedded: BTreeSet::new(),
             again: DRAWN_AGAIN_BYTES,
+            work: PictureWork::default(),
+            pixels: DOCUMENT_PIXELS,
         }
     }
 
@@ -70,14 +88,13 @@ impl<'l> Writer<'l> {
 
     /// The whole document.
     pub(crate) fn document(mut self) -> Result<String, SvgError> {
-        let mut work = PictureWork::default();
         for (index, image) in self.list.images().iter().enumerate() {
             // An SVG picture is written where it is drawn, at its drawn size
             // ([`Writer::picture`]).
             if image.format.is_svg() {
                 continue;
             }
-            let url = data_url(image, &mut work)?;
+            let url = data_url(image, &mut self.work)?;
             let _ = write!(
                 self.defs,
                 "<image id=\"i{index}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"{url}\"/>",
@@ -118,15 +135,20 @@ impl<'l> Writer<'l> {
         }
     }
 
-    /// A warp: its source defined once, then each cell a `<use>` of it under the cell's
-    /// matrix, clipped to the cell's target triangle, and the cell's shade over it.
+    /// A warp. A sheet's source is defined once, then each cell a `<use>` of it under the cell's
+    /// matrix, clipped to the cell's target triangle, and the cell's shade over it. A solid is
+    /// written as pixels: a document has no way to tell which of its planes is nearest.
     fn warp(&mut self, out: &mut String, warp: &Warp) -> Result<(), SvgError> {
+        let cells = match warp.surface() {
+            Surface::Sheet(cells) => cells,
+            Surface::Solid(_) => return self.solid(out, warp),
+        };
         let id = self.mint("w");
         let mut def = format!("<g id=\"{id}\">");
         self.group(&mut def, warp.source())?;
         def.push_str("</g>");
         self.defs.push_str(&def);
-        for cell in warp.cells() {
+        for cell in cells {
             let Some(map) = cell.map() else {
                 continue;
             };
@@ -159,6 +181,42 @@ impl<'l> Writer<'l> {
                 );
             }
         }
+        Ok(())
+    }
+
+    /// A solid as the picture `typecore-raster` draws of it, over the box it covers.
+    fn solid(&mut self, out: &mut String, warp: &Warp) -> Result<(), SvgError> {
+        let Some(area) = warp.bounds().filter(|area| area.has_area()) else {
+            return Ok(());
+        };
+        let scale = SOLID_SCALE
+            .min(MAX_SIDE / area.width.max(area.height))
+            .min((self.pixels / SHARE / (area.width * area.height)).sqrt());
+        // From a whole pixel on, so that a document shown at that scale shows each as it is.
+        let (left, top) = ((area.x * scale).floor(), (area.y * scale).floor());
+        // Between 1 and MAX_SIDE + 2 by the scale chosen, so the casts are exact.
+        let width = ((area.right() * scale).ceil() - left).max(1.0) as u32;
+        let height = ((area.bottom() * scale).ceil() - top).max(1.0) as u32;
+        self.pixels = (self.pixels - f64::from(width) * f64::from(height)).max(1.0);
+        let raster = render_items_within(
+            self.list,
+            self.faces,
+            &[Item::Warp(warp.clone())],
+            Affine::translate(-left, -top).then(Affine::scale(scale, scale)),
+            width,
+            height,
+            &mut self.work,
+        )
+        .map_err(SvgError::Raster)?;
+        let _ = write!(
+            out,
+            "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"{}\"/>",
+            Num(left / scale),
+            Num(top / scale),
+            Num(f64::from(width) / scale),
+            Num(f64::from(height) / scale),
+            pixels_url(width, height, &raster.straight())?
+        );
         Ok(())
     }
 
