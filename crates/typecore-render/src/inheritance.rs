@@ -23,6 +23,9 @@ pub trait Inheritance<'a> {
     /// The fill, line and effects of a shape, a picture or a connector: its own, then its
     /// style references, then what the product's stages give.
     fn shape(&self, element: &ElementView<'a>) -> Result<AppliedShape<'a>, RenderError>;
+    /// As [`Inheritance::shape`], for an element that states none of it itself: what its style
+    /// references name, then what the product's stages give.
+    fn inherited_shape(&self, element: &ElementView<'a>) -> Result<AppliedShape<'a>, RenderError>;
     /// Whether the element stands in one of the product's placeholders, which a stage of
     /// the product's inheritance fills.
     fn is_placeholder(&self, element: &ElementView<'a>) -> Result<bool, RenderError>;
