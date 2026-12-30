@@ -251,15 +251,6 @@ impl Chart<'_, '_> {
         self.face_metrics(faces, pt_px(look.size_pt))
     }
 
-    /// How far a line of body text stating `body` stands its baseline below its top, px.
-    pub(crate) fn body_ascent(&self, body: Option<&a::TextBody>) -> f64 {
-        let face = self.body_face(body);
-        self.body_size_px(body)
-            * self
-                .measurer()
-                .get_ascender_ratio(Some(&face), self.theme_minor_font_ea.as_deref())
-    }
-
     /// How far `text` drawn in `look` advances, in px.
     pub(crate) fn measure(&self, look: &TextLook, text: &str) -> f64 {
         line_width(

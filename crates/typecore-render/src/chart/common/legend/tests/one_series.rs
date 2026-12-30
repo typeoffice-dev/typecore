@@ -215,6 +215,9 @@ pub(super) fn chart(slide: &Value) -> String {
         let count = if named("longer second") { 6 } else { 4 };
         drawn += &series(1, "Costs", "", &points(&COSTS[..count]), "");
     }
+    if kind == "bubble" {
+        drawn += r#"<c:bubbleScale val="50"/>"#;
+    }
     let (element, head) = element(kind);
     let vary = u8::from(!named("alone"));
     format!(

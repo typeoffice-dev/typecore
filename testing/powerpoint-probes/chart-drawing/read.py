@@ -33,6 +33,9 @@ SHOWS = 0.05
 # How far the origins of two letters stand apart, in ems of the first: with a space between them, and at
 # most where the text goes on.
 SPACED, NEXT = 1.05, 1.6
+# The letters of text under so many points stand at whole points of the page, the next one at most so far past the
+# end of the last, pt.
+SMALL, STEP = 5, 1
 
 
 def hexed(colour):
@@ -133,17 +136,23 @@ def east_asian(char):
 
 
 def joined(line):
-    """The runs of a line, those of two faces that go on on one baseline as one: a letter, its size and
-    whether a space stands before it, which PowerPoint draws none for after an East Asian letter."""
+    """The runs of a line, those of two faces that go on on one baseline as one and those of small letters that
+    stand at whole points: a letter, its size and whether a space stands before it, which PowerPoint draws none
+    for after an East Asian letter. A space that only the reader of the PDF saw in a gap is none."""
     runs, way = [], line["dir"]
     for span in line["spans"]:
-        for run in level_runs(span["chars"], way):
+        for run in level_runs([char for char in span["chars"] if not char["synthetic"]], way):
             letters = [[char, span["size"], False] for char in run]
             if runs and runs[-1][-1][0]["c"] != " ":
                 last, size, _ = runs[-1][-1]
                 off = [a - b for a, b in zip(run[0]["origin"], last["origin"])]
                 along, across = off[0] * way[0] + off[1] * way[1], off[1] * way[0] - off[0] * way[1]
-                if (east_asian(last) or east_asian(run[0])) and abs(across) <= 0.1 and 0 < along < NEXT * size:
+                if east_asian(last) or east_asian(run[0]):
+                    goes_on = 0 < along < NEXT * size
+                else:
+                    wide = last["bbox"][2] - last["origin"][0]
+                    goes_on = size < SMALL and wide <= along <= wide + STEP
+                if goes_on and abs(across) <= 0.1:
                     runs[-1] += letters
                     continue
             runs.append(letters)
@@ -154,14 +163,31 @@ def joined(line):
     return runs
 
 
+def here(char):
+    return char["c"], *(round(v, 1) for v in char["origin"])
+
+
+def doubled(page):
+    """The letters that stand a second time where they stand, two equal ones of a run of small text: the runs of
+    a page have them once."""
+    held = set()
+    for span in page.get_texttrace():
+        for (one, _, at, _), (other, _, there, _) in zip(span["chars"], span["chars"][1:]):
+            if one == other and math.dist(at, there) < 0.01:
+                held.add(here({"c": chr(one), "origin": at}))
+    return held
+
+
 def words(page, frame):
     """The runs of text a part of which stands in the frame, those cut at its sides whole."""
     held, inside = [], pymupdf.Rect(frame[0], frame[1], frame[0] + frame[2], frame[1] + frame[3])
+    twice = doubled(page)
     for block in page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_CLIP)["blocks"]:
         for line in block.get("lines", []):
             turn = round(math.degrees(math.atan2(line["dir"][1], line["dir"][0])))
             for run in joined(line):
-                text = "".join((" " if spaced else "") + char["c"] for char, _, spaced in run).rstrip()
+                text = "".join((" " if spaced else "") + char["c"] * (1 + (here(char) in twice)) for char, _, spaced in run)
+                text = text.rstrip()
                 if text.strip() and any(inside.intersects(char["bbox"]) for char, _, _ in run):
                     x, y = run[0][0]["origin"]
                     held.append([text, round(x - frame[0], 2), round(y - frame[1], 2), *([turn] if turn else [])])

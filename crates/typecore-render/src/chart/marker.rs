@@ -10,10 +10,11 @@ use typecore_draw::kurbo::{Circle, Shape as _};
 use typecore_draw::{Item, Path, PathBuilder};
 use typecore_model::chart::{ChartMarker, ChartSeries, MarkerSymbol};
 
-use super::common::axis::unstated_line_px;
+use super::common::axis::{unstated_line_color, unstated_line_px};
 use super::common::colors::{point_color, varies_by_point};
+use super::common::pt_px;
 use super::context::Chart;
-use super::paint::{Outline, line_or, polygon, rect_path, solid};
+use super::paint::{line_or, polygon, rect_path, solid};
 use super::scale::Rect;
 use crate::error::RenderError;
 use crate::spec::{FillSpec, OutlineSpec};
@@ -358,16 +359,21 @@ fn symbol_items(
     }
 }
 
-/// The fill and line a negative bar takes when `c:invertIfNegative` is on: white, the
-/// series colour as the outline, since the model carries no inverted fill of its own.
+/// The width of the line round a negative bar and a negative bubble that state none, pt.
+const INVERTED_LINE_PT: f64 = 0.75;
+
+/// The fill and the line of a negative bar where `c:invertIfNegative` is on, and of a negative bubble
+/// whatever it is: white, in the border `stated` or, without one, in a line of its own.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `bubbles`: FFFFFF in a line 0.75 pt
+/// wide in 000000, whatever colour the series was filled in and though it stated no line.
 pub(crate) fn inverted_look(
-    color: &ResolvedColor,
-    outline: Option<&Outline>,
+    chart: &Chart<'_, '_>,
+    stated: Option<OutlineSpec>,
 ) -> (FillSpec, Option<OutlineSpec>) {
-    (
-        FillSpec::Solid(ResolvedColor::opaque(Rgb::new(0xFF, 0xFF, 0xFF))),
-        line_or(outline, *color, 1.0),
-    )
+    let white = FillSpec::Solid(ResolvedColor::opaque(Rgb::new(0xFF, 0xFF, 0xFF)));
+    let own = || line_or(None, unstated_line_color(chart), pt_px(INVERTED_LINE_PT));
+    (white, stated.or_else(own))
 }
 
 #[cfg(test)]

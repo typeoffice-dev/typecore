@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use crate::chart::rig::parts::{numbers as shares, points, solid, stated, states, stroke};
 
-/// What stands over an axis with a title.
-const TITLE: &str = r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1800" b="0"/></a:pPr><a:r><a:rPr lang="en-US" sz="1800" b="0"/><a:t>Title</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>"#;
+/// What stands beside an axis with a title.
+pub(super) const TITLE: &str = r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1800" b="0"/></a:pPr><a:r><a:rPr lang="en-US" sz="1800" b="0"/><a:t>Title</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>"#;
 /// The box of a plot area that states one, in shares of the frame, where the slide holds none.
 const BOX: [f64; 4] = [0.3, 0.2, 0.5, 0.6];
 /// A marker element that draws none.
@@ -94,7 +94,12 @@ pub(super) fn amount<T: Display>(value: T) -> String {
 
 /// The names of the categories.
 pub(super) fn categories() -> String {
-    let names = points(&["Q1", "Q2", "Q3", "Q4"]);
+    named(&["Q1", "Q2", "Q3", "Q4"])
+}
+
+/// Categories named `names`.
+pub(super) fn named(names: &[&str]) -> String {
+    let names = points(names);
     format!("<c:cat><c:strRef><c:f>A</c:f><c:strCache>{names}</c:strCache></c:strRef></c:cat>")
 }
 
@@ -176,8 +181,8 @@ pub(super) struct Axes {
     /// Where the labels of each stand.
     pub labels: [&'static str; 2],
     pub crosses: [Crossing; 2],
-    /// Whether each has a title.
-    pub titled: [bool; 2],
+    /// The title of each, nothing for none.
+    pub titles: [&'static str; 2],
     /// Whether both draw their marks outside the plot where they draw no gridlines.
     pub ticked: bool,
     /// How far the labels of the value axis are turned, degrees, where they state it.
@@ -202,7 +207,7 @@ impl Axes {
             between: [Some("between"); 2],
             labels: ["nextTo"; 2],
             crosses: [Crossing::Zero; 2],
-            titled: [false; 2],
+            titles: [""; 2],
             ticked: false,
             turn: None,
             skip: None,
@@ -232,7 +237,7 @@ impl Axes {
             return self.values((id, crossing), side, self.across, 0);
         }
         let (deleted, grid, marks) = self.look(0);
-        let (way, title, crosses) = (self.way(0), self.title(0), self.crosses[0].xml());
+        let (way, title, crosses) = (self.way(0), self.titles[0], self.crosses[0].xml());
         let (tag, last) = if self.dated {
             (
                 "dateAx",
@@ -246,11 +251,6 @@ impl Axes {
         format!(
             r#"<c:{tag}><c:axId val="{id}"/><c:scaling><c:orientation val="{way}"/></c:scaling><c:delete val="{deleted}"/><c:axPos val="{side}"/>{grid}{title}{marks}<c:crossAx val="{crossing}"/>{crosses}{last}</c:{tag}>"#
         )
-    }
-
-    /// The title of the axis at `place`.
-    const fn title(self, place: usize) -> &'static str {
-        if self.titled[place] { TITLE } else { "" }
     }
 
     fn values(
@@ -274,7 +274,7 @@ impl Axes {
         });
         let (way, title, crosses) = (
             self.way(place),
-            self.title(place),
+            self.titles[place],
             self.crosses[place].xml(),
         );
         format!(
@@ -339,6 +339,19 @@ fn plot_box(slide: &Value, states: &[&str]) -> String {
     })
 }
 
+/// How the box of a solid chart in `states` is turned.
+fn turned_box(states: &[&str]) -> String {
+    if !states.contains(&"solid") {
+        return String::new();
+    }
+    let angles = if states.contains(&"perspective") {
+        r#"<c:rAngAx val="0"/><c:perspective val="30"/>"#
+    } else {
+        r#"<c:rAngAx val="1"/>"#
+    };
+    format!(r#"<c:view3D><c:rotX val="15"/><c:rotY val="20"/>{angles}</c:view3D>"#)
+}
+
 /// The chart part of `slide` that holds `plots` and `axes`.
 pub(super) fn chart_space(slide: &Value, plots: &str, axes: &str) -> String {
     let size = slide["size"].as_f64().expect("a size") * 100.0;
@@ -355,7 +368,19 @@ pub(super) fn chart_space(slide: &Value, plots: &str, axes: &str) -> String {
     };
     let place = plot_box(slide, &states);
     let face = slide["face"].as_str().unwrap_or("Calibri");
+    let text = format!(
+        r#"<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="{size}"><a:latin typeface="{face}"/></a:defRPr></a:pPr></a:p></c:txPr>"#
+    );
+    let title = if states.contains(&"title") {
+        r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr><a:r><a:rPr lang="en-US" sz="1800"/><a:t>Title</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>"#
+    } else {
+        r#"<c:autoTitleDeleted val="1"/>"#
+    };
+    let legend = stated(&states, "legend ").map_or_else(String::new, |side| {
+        format!(r#"<c:legend><c:legendPos val="{side}"/><c:overlay val="0"/>{text}</c:legend>"#)
+    });
+    let view = turned_box(&states);
     format!(
-        r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:autoTitleDeleted val="1"/><c:plotArea>{place}{plots}{axes}{table}</c:plotArea><c:dispBlanksAs val="{blanks}"/></c:chart><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="{size}"><a:latin typeface="{face}"/></a:defRPr></a:pPr></a:p></c:txPr></c:chartSpace>"#
+        r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>{title}{view}<c:plotArea>{place}{plots}{axes}{table}</c:plotArea>{legend}<c:dispBlanksAs val="{blanks}"/></c:chart>{text}</c:chartSpace>"#
     )
 }

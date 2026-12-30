@@ -57,26 +57,3 @@ pub(super) const SECOND_AXIS_GAP: f64 = 8.0;
 /// of the height for the title along the bottom, of the width for the one up
 /// the left.
 pub(super) const AXIS_TITLE_SHARE: f64 = 0.2;
-
-/// A display-unit label beside a side axis: the room it adds to the
-/// label band beyond its own extent (9.3 pt), the gap between it and the
-/// tick labels (2.7 pt), and how far below the plot's top its upper end
-/// stands (3.1 pt). Measured in PowerPoint 16.113.4 for Mac on
-/// `chart-layout.pptx` slide 1: a `custUnit` label at 10 pt Calibri bold
-/// moved the value labels 21.2 pt right for its 12.2 pt line and an
-/// 18 pt Arial one 29.7 pt for its 20.1 pt line, each label's line
-/// starting 13.1 pt in from the frame, 2.5 to 2.9 pt before the labels,
-/// its upper end 14.1 pt down the frame where the plot's top stood at
-/// 11 pt. A label moved by its own layout kept that room.
-pub(super) const UNIT_LABEL_ROOM: f64 = 12.4;
-pub(super) const UNIT_LABEL_GAP: f64 = 3.6;
-pub(super) const UNIT_LABEL_TOP: f64 = 4.1;
-/// A display-unit label under an axis along the bottom: the room it adds
-/// to the label band beyond its own line (12.8 pt), the gap between the
-/// tick labels' line and its own (4.67 pt), and how far its right end
-/// stops short of the plot's right edge (3 pt). Measured on the same
-/// page's bar chart, whose value labels stood 12.8 pt higher than its
-/// 13.3 pt label line alone accounts for.
-pub(super) const UNIT_LABEL_BELOW_ROOM: f64 = 17.1;
-pub(super) const UNIT_LABEL_BELOW_GAP: f64 = 6.2;
-pub(super) const UNIT_LABEL_END: f64 = 4.0;

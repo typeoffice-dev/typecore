@@ -97,7 +97,7 @@ fn plot_items(
         ChartType::Doughnut => doughnut_chart(chart, plot, frame),
         ChartType::Area => area_chart(chart, plot, frame),
         ChartType::Scatter => scatter_chart(chart, plot, frame),
-        ChartType::Bubble => bubble_chart(chart, plot, frame),
+        ChartType::Bubble => bubble_chart(chart, plot, frame, layout.room),
         ChartType::Radar => radar_chart(chart, plot, frame, layout.web_half),
         ChartType::Surface => solid::surface_chart(chart, plot),
         ChartType::OfPie => of_pie_chart(chart, plot),
@@ -185,6 +185,7 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         return Ok(out);
     }
     let layout = chart_layout(chart, w, h)?;
+    let chart = &chart.with_scales(layout.scales);
     let (left_axis, bottom_axis) = if matches!(chart.bar_direction, Some(BarDirection::Bar)) {
         (chart.category_axis.as_ref(), chart.value_axis.as_ref())
     } else {
@@ -199,11 +200,12 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
     let (plot_fill, plot_outline) = chart.env.look(&chart.plot_area)?;
     let plot_fill = plot_fill.or_else(|| look.and_then(|l| l.plot_area_fill.clone()));
     if plot_fill.is_some() || plot_outline.is_some() {
-        out.extend(
-            chart
-                .env
-                .stated_rect(plot_fill.as_ref(), plot_outline.as_ref(), plot, 0.0)?,
-        );
+        out.extend(chart.env.stated_rect(
+            plot_fill.as_ref(),
+            plot_outline.as_ref(),
+            layout.area,
+            0.0,
+        )?);
     }
 
     // `c:dTable` holds the category labels and the levels of the axis, which the plot then

@@ -196,7 +196,7 @@ impl Turned {
         if chart.bar_direction == Some(BarDirection::Bar) {
             if let Some(axis) = flat.level.filter(|a| labels_drawn(Some(a))) {
                 let texts = chart
-                    .value_scale_texts(axis, flat.outer.w, true)?
+                    .value_scale_texts(axis, true)?
                     .unwrap_or_else(|| chart.label_texts(axis, true));
                 let half = |text: Option<&String>| match text {
                     Some(t) => Ok(chart.label_extent_of(axis, std::slice::from_ref(t))?.0 / 2.0),
@@ -272,7 +272,7 @@ fn upright_room(
         && let Some(axis) = drawn
     {
         let texts = chart
-            .value_scale_texts(axis, flat.outer.h, false)?
+            .value_scale_texts(axis, false)?
             .unwrap_or_else(|| chart.label_texts(axis, true));
         return Ok(Room {
             way: Way::Under,
@@ -321,7 +321,7 @@ fn level_room(
         room.labels = flat_names;
         return Ok(room);
     }
-    let (widest, line) = chart.side_label_extent(axis, values, flat.outer.w, true)?;
+    let (widest, line) = chart.side_label_extent(axis, values, true)?;
     let text = axis_text(chart, Some(axis))?;
     let lines = if values || !level_names {
         1

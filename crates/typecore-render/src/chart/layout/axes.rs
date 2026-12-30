@@ -2,23 +2,25 @@
 //! the plot is drawn.
 
 use typecore_draw::Item;
+use typecore_font::text_measurer::FaceLine;
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartSeries, ChartType, LabelPosition, LayoutMode, TickLabelPosition,
 };
-use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;
 
 use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::cartesian::scatter::scatter_scales;
 use crate::chart::combo::pair_scale;
-use crate::chart::common::axis::axis_text;
+use crate::chart::common::axis::{axis_text, over_two_value_axes};
+use crate::chart::common::breaks::NameLine;
 use crate::chart::common::labels::resolve_series_data_labels;
+use crate::chart::common::line::face_lines;
+use crate::chart::common::unit_divisor;
 use crate::chart::common::values::{axis_code, value_text};
-use crate::chart::common::{pt_px, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::scale::{Rect, axis_is_deleted, tick_label_position};
-use crate::chart::text::{UnitLabel, measured};
+use crate::chart::text::{UnitLabel, whole_points};
 use crate::error::RenderError;
 
 /// What a horizontal bar chart's level rows take beyond their steps.
@@ -97,18 +99,17 @@ impl Chart<'_, '_> {
     }
 
     /// [`Chart::label_extent`], reading a value axis off
-    /// the scale the plot will draw over `length` px rather than estimating it, since a
+    /// the scale the plot will draw rather than estimating it, since a
     /// scale stepping by 0.5 draws labels wider than its rounded top (`chart-layout.pptx`
     /// slide 1: `4.5` beside a top of `5`).
     pub(crate) fn side_label_extent(
         &self,
         axis: &ChartAxis<'_>,
         is_value: bool,
-        length: f64,
         horizontal: bool,
     ) -> Result<(f64, f64), RenderError> {
         let texts = if is_value {
-            self.value_scale_texts(axis, length, horizontal)?
+            self.value_scale_texts(axis, horizontal)?
         } else {
             None
         };
@@ -118,15 +119,16 @@ impl Chart<'_, '_> {
         }
     }
 
-    /// The labels of `axis`, one of the chart's value axes `length` px long, at its two ends on the page:
-    /// at the left and the right of a `horizontal` one, else at the foot and the top.
+    /// The labels of `axis`, one of the chart's value axes, at its two ends on the page:
+    /// at the left and the right of a `horizontal` one, else at the foot and the top. They state its
+    /// values divided by `divisor`.
     pub(crate) fn end_value_labels(
         &self,
         axis: &ChartAxis<'_>,
-        length: f64,
         horizontal: bool,
+        divisor: f64,
     ) -> Result<[String; 2], RenderError> {
-        let mut texts = match self.value_scale_texts(axis, length, horizontal)? {
+        let mut texts = match self.scale_texts(axis, horizontal, divisor)? {
             Some(texts) => texts,
             // The estimate names the greatest value first.
             None => self.label_texts(axis, true).into_iter().rev().collect(),
@@ -140,14 +142,12 @@ impl Chart<'_, '_> {
         })
     }
 
-    /// How far the labels at the two ends of `axis`, a value axis along the plot's foot or top and
-    /// `length` px long, reach past the plot's left and its right.
-    pub(crate) fn end_value_reach(
-        &self,
-        axis: &ChartAxis<'_>,
-        length: f64,
-    ) -> Result<(f64, f64), RenderError> {
-        let [first, last] = self.end_value_labels(axis, length, true)?;
+    /// How far the labels at the two ends of `axis`, a value axis along the plot's foot or top, reach past
+    /// the plot's left and its right. Those of an axis with a display unit keep the room of the whole
+    /// values (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `scales`: half of
+    /// "4000" at the right of an axis that ends at "4" in thousands).
+    pub(crate) fn end_value_reach(&self, axis: &ChartAxis<'_>) -> Result<(f64, f64), RenderError> {
+        let [first, last] = self.end_value_labels(axis, true, 1.0)?;
         let text = axis_text(self, Some(axis))?;
         let reach = |label: &str| -> Result<(f64, f64), RenderError> {
             Ok(text.value_reach_along(self.body_width(axis.text_properties, label)?))
@@ -155,13 +155,22 @@ impl Chart<'_, '_> {
         Ok((reach(&first)?.0, reach(&last)?.1))
     }
 
-    /// The labels of the scale of `axis`, one of the chart's value axes over a plot of categories or of a
-    /// scatter chart, `length` px long.
+    /// The labels of the scale of `axis`, one of the chart's value axes over a plot of categories, of a
+    /// scatter chart or of a bubble chart.
     pub(crate) fn value_scale_texts(
         &self,
         axis: &ChartAxis<'_>,
-        length: f64,
         horizontal: bool,
+    ) -> Result<Option<Vec<String>>, RenderError> {
+        self.scale_texts(axis, horizontal, unit_divisor(Some(axis)))
+    }
+
+    /// [`Chart::value_scale_texts`], the values divided by `divisor`.
+    fn scale_texts(
+        &self,
+        axis: &ChartAxis<'_>,
+        horizontal: bool,
+        divisor: f64,
     ) -> Result<Option<Vec<String>>, RenderError> {
         let is = |held: Option<&ChartAxis<'_>>| held.is_some_and(|held| std::ptr::eq(held, axis));
         let up = is(self.value_axis.as_ref());
@@ -169,27 +178,22 @@ impl Chart<'_, '_> {
             AxisGroup::Primary
         } else if is(self.secondary_value_axis.as_ref()) {
             AxisGroup::Secondary
-        } else if self.chart_type == ChartType::Scatter
-            && !self.is_combo
-            && is(self.category_axis.as_ref())
-        {
+        } else if over_two_value_axes(self) && !self.is_combo && is(self.category_axis.as_ref()) {
             AxisGroup::Primary
         } else {
             return Ok(None);
         };
         let scale = match self.chart_type {
-            ChartType::Bubble => None,
-            ChartType::Scatter if !self.is_combo => {
-                let (across, along_up) = scatter_scales(self, length, length)?;
+            ChartType::Scatter | ChartType::Bubble if !self.is_combo => {
+                let (across, along_up) = scatter_scales(self)?;
                 Some(if up { along_up } else { across }).filter(|scale| !scale.is_degenerate())
             }
-            _ => pair_scale(self, pair, length, horizontal)?,
+            _ => pair_scale(self, pair, horizontal)?,
         };
         let Some(scale) = scale else {
             return Ok(None);
         };
         let format = axis_code(self, Some(axis));
-        let divisor = unit_divisor(Some(axis));
         Ok(Some(
             scale
                 .ticks
@@ -311,11 +315,14 @@ impl Chart<'_, '_> {
         }
     }
 
-    /// A unit label's line box as drawn, `(width, height)`: turned, its line runs up the
-    /// page.
-    pub(crate) fn unit_label_extent(&self, label: &UnitLabel) -> (f64, f64) {
-        let along = self.measure(&label.look, &label.text);
-        let across = label.size() * self.line_ratio(&label.look);
+    /// The box of a unit label as it stands on the page, `(width, height)`: that of a title, its line
+    /// running up the page where the label is turned.
+    ///
+    /// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `scales` and `radars`: labels
+    /// in Malgun Gothic at 10 to 28 pt, beside an axis, under one and beside a web.
+    pub(crate) fn unit_label_box(&self, label: &UnitLabel) -> (f64, f64) {
+        let along = self.measure(&label.look, &label.text) + 2.0 * TITLE_PAD_X;
+        let across = label.size() * self.unit_label_line(label).line + 2.0 * TITLE_PAD_Y;
         if label.turn == 0.0 {
             (along, across)
         } else {
@@ -323,88 +330,50 @@ impl Chart<'_, '_> {
         }
     }
 
-    /// The share of its size one line of `look` takes: the ascent and the descent of its face.
-    fn line_ratio(&self, look: &TextLook) -> f64 {
-        let metrics = self.look_metrics(look);
-        metrics.ascent + metrics.descent
+    /// The line of the face a unit label is drawn in, in shares of its size.
+    fn unit_label_line(&self, label: &UnitLabel) -> FaceLine {
+        let metrics = self.look_metrics(&label.look);
+        let words = [NameLine::from(label.text.clone())];
+        face_lines(self, (&label.look, metrics), &words)
+            .and_then(|faces| faces.first().copied())
+            .unwrap_or_else(|| metrics.face_line())
     }
 
-    /// How far below its top a line of `look` stands its baseline, px.
-    pub(crate) fn look_ascent(&self, look: &TextLook) -> f64 {
-        let m = measured(look);
-        pt_px(look.size_pt)
-            * self
-                .measurer()
-                .get_ascender_ratio(m.face.as_deref(), m.ea_face.as_deref())
-    }
-
-    /// The text of a unit label in its line box: its baseline an ascent in from the edge its
-    /// glyphs' tops face.
+    /// A unit label in its box `place` ([`Chart::unit_label_box`]), its baseline where a title's stands in
+    /// one.
     pub(crate) fn unit_label_items(
         &self,
         label: &UnitLabel,
-        line: Rect,
+        place: Rect,
     ) -> Result<Vec<Item>, RenderError> {
-        let ascent = self.look_ascent(&label.look);
         let (fill, outline) = &label.frame;
-        let mut out: Vec<Item> = self
+        let filled = self
             .env
-            .stated_rect(
-                fill.as_ref(),
-                outline.as_ref(),
-                padded(line, label.turn),
-                0.0,
-            )?
-            .into_iter()
-            .collect();
-        out.extend(self.unit_label_text(label, line, ascent)?);
-        Ok(out)
-    }
-
-    fn unit_label_text(
-        &self,
-        label: &UnitLabel,
-        line: Rect,
-        ascent: f64,
-    ) -> Result<Vec<Item>, RenderError> {
-        if label.turn == 0.0 {
-            return self.label(
-                &label.look,
-                &label.text,
-                (line.x, line.y + ascent),
-                Anchor::Start,
-                None,
-            );
-        }
+            .stated_rect(fill.as_ref(), outline.as_ref(), place, 0.0)?;
+        let line = self.unit_label_line(label);
+        let ascent = TITLE_PAD_Y + whole_points(label.size() * (line.line - line.descent));
         // Turned upward the text ends at the box's top; turned downward it starts there,
         // its tops facing right.
-        let (x, anchor) = if label.turn < 0.0 {
-            (line.x + ascent, Anchor::End)
+        let (at, anchor) = if label.turn == 0.0 {
+            ((place.x + TITLE_PAD_X, place.y + ascent), Anchor::Start)
+        } else if label.turn < 0.0 {
+            ((place.x + ascent, place.y + TITLE_PAD_X), Anchor::End)
         } else {
-            (line.x + line.w - ascent, Anchor::Start)
+            let x = place.x + place.w - ascent;
+            ((x, place.y + TITLE_PAD_X), Anchor::Start)
         };
-        self.label(
-            &label.look,
-            &label.text,
-            (x, line.y),
-            anchor,
-            Some((label.turn, x, line.y)),
-        )
+        let turned = (label.turn != 0.0).then_some((label.turn, at.0, at.1));
+        let text = self.label(&label.look, &label.text, at, anchor, turned)?;
+        Ok(filled.into_iter().chain(text).collect())
     }
 }
 
-/// A text part's box around its line `line`, grown by a title's padding: across the line
-/// by [`TITLE_PAD_X`] and along it by [`TITLE_PAD_Y`], swapped for a turned line.
-pub(crate) fn padded(line: Rect, turn: f64) -> Rect {
-    let (px, py) = if turn == 0.0 {
-        (TITLE_PAD_X, TITLE_PAD_Y)
-    } else {
-        (TITLE_PAD_Y, TITLE_PAD_X)
-    };
+/// The box of a level text around its line `line`: a title's padding on each side.
+pub(crate) fn padded(line: Rect) -> Rect {
     Rect::new(
-        line.x - px,
-        line.y - py,
-        line.w + 2.0 * px,
-        line.h + 2.0 * py,
+        line.x - TITLE_PAD_X,
+        line.y - TITLE_PAD_Y,
+        line.w + 2.0 * TITLE_PAD_X,
+        line.h + 2.0 * TITLE_PAD_Y,
     )
 }

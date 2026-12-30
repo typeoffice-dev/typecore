@@ -67,6 +67,7 @@ pub(super) fn radar_layout(
     };
     Ok(ChartLayout {
         plot: placed.plot,
+        area: placed.plot,
         names: placed.names,
         web_half: Some(placed.half),
         unit_labels: unit.into_iter().collect(),

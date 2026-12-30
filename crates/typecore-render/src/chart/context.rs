@@ -21,6 +21,7 @@ use typecore_text::drawn::{label::Anchor, label::place};
 use super::cartesian::EmptySlots;
 use super::common::axis::Names;
 use super::dates::{DateStep, DateTicks};
+use super::scale::ScaleRoom;
 use super::style::StyleLook;
 use crate::element_style::TextAt;
 use crate::error::RenderError;
@@ -162,6 +163,8 @@ pub(crate) struct Chart<'d, 'e> {
     /// The empty slots of its category axis, for a chart of a combination those of the axis all its charts
     /// share.
     pub empty: EmptySlots,
+    /// The lengths its value axes choose their automatic units by, as the layout found them.
+    pub scales: ScaleRoom,
 }
 
 impl<'d, 'e> Chart<'d, 'e> {
@@ -173,6 +176,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             dates: None,
             names: None,
             empty: EmptySlots::of(data),
+            scales: ScaleRoom::UNBOUNDED,
         }
     }
 
@@ -188,6 +192,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             dates: self.dates,
             names: self.names,
             empty: self.empty,
+            scales: self.scales,
         }
     }
 
@@ -207,6 +212,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             dates: Some(dates),
             names: self.names,
             empty: self.empty,
+            scales: self.scales,
         }
     }
 
@@ -226,7 +232,13 @@ impl<'d, 'e> Chart<'d, 'e> {
             dates: self.dates,
             names,
             empty: self.empty,
+            scales: self.scales,
         }
+    }
+
+    /// The same chart with automatic scales chosen by `scales`.
+    pub(crate) fn with_scales(&self, scales: ScaleRoom) -> Self {
+        Self { scales, ..*self }
     }
 
     /// The measurer the chart's text is laid out by.

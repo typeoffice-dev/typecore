@@ -7,9 +7,10 @@
 //! (`chart-drawing`, `scatters`).
 
 use typecore_draw::Item;
-use typecore_model::chart::ChartSeries;
+use typecore_model::chart::{ChartSeries, ChartType};
 
 use super::axes::ValueAxes;
+use super::bubble::bubble_padding;
 use super::empty_slots::widened;
 use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::blanks::{held, joined, runs};
@@ -34,8 +35,8 @@ pub(crate) fn scatter_x(xs: &[f64], i: usize) -> f64 {
     xs.get(i).copied().unwrap_or((i + 1) as f64)
 }
 
-/// Where the points of a scatter series stand along the axis across, each at its [`scatter_x`].
-fn numbers_across(series: &ChartSeries<'_>) -> Vec<f64> {
+/// Where the points of a scatter or bubble series stand along the axis across, each at its [`scatter_x`].
+pub(super) fn numbers_across(series: &ChartSeries<'_>) -> Vec<f64> {
     let stated = series.x_values.as_deref().unwrap_or(&[]);
     let points = 0..series.values.len();
     points.map(|i| scatter_x(stated, i)).collect()
@@ -50,14 +51,15 @@ pub(crate) fn scatter_chart(
     scatter_parts(chart, plot, frame, Parts::ALL)
 }
 
-/// The scales of a scatter chart's X and Y axes over a plot `w` by `h` px, `(x, y)`. Both
-/// axes are value axes and choose their automatic bounds and unit as PowerPoint does, the X
-/// axis over the plot's width and the Y axis over its height.
-pub(crate) fn scatter_scales(
-    chart: &Chart<'_, '_>,
-    w: f64,
-    h: f64,
-) -> Result<(AxisScale, AxisScale), RenderError> {
+/// The scales of the X and Y axes of a scatter or bubble chart, `(x, y)`. Both are value axes and choose
+/// their automatic bounds and unit as PowerPoint does; those of a bubble chart leave the bubbles at their ends
+/// room ([`bubble_padding`]).
+pub(crate) fn scatter_scales(chart: &Chart<'_, '_>) -> Result<(AxisScale, AxisScale), RenderError> {
+    let padding = if chart.chart_type == ChartType::Bubble {
+        bubble_padding(chart)
+    } else {
+        Padding::Scatter
+    };
     let (y_min, y_max) = trended_extent(chart, value_extent(&chart.series), |s| {
         let xs = s.x_values.as_deref().unwrap_or(&[]);
         s.values
@@ -95,19 +97,13 @@ pub(crate) fn scatter_scales(
         chart.value_axis.as_ref(),
         up.0,
         up.1,
-        fitted_range(chart, chart.value_axis.as_ref(), h, false, Padding::Scatter)?,
+        fitted_range(chart, chart.value_axis.as_ref(), false, padding)?,
     );
     let x_scale = build_scale(
         chart.category_axis.as_ref(),
         across.0,
         across.1,
-        fitted_range(
-            chart,
-            chart.category_axis.as_ref(),
-            w,
-            true,
-            Padding::Scatter,
-        )?,
+        fitted_range(chart, chart.category_axis.as_ref(), true, padding)?,
     );
     Ok((x_scale, scale))
 }
@@ -123,7 +119,7 @@ pub(crate) fn scatter_parts(
     if chart.series.is_empty() {
         return Ok(Vec::new());
     }
-    let (x_scale, scale) = scatter_scales(chart, w, h)?;
+    let (x_scale, scale) = scatter_scales(chart)?;
     let to_x = |value: f64| x + x_scale.ratio(value) * w;
     let to_y = |value: f64| y + h - scale.ratio(value) * h;
     // The axis lines and tick marks lie under the series and the data labels over every

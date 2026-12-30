@@ -3,20 +3,21 @@
 //!
 //! `<c:scaling>` states a fixed minimum, a fixed maximum, a logarithmic
 //! base and a reversed orientation; `<c:majorUnit>` and `<c:minorUnit>`
-//! state the tick intervals. When the source states none of them the
-//! scale is the computed one, and [`AxisScale::ratio`] reduces to the
-//! plain `(v - min) / (max - min)` the renderer used before, so an
-//! existing chart lands on the same pixels.
+//! state the tick intervals. An axis stating none of them is laid out on
+//! the scale computed from its data, on which [`AxisScale::ratio`] is
+//! `(v - min) / (max - min)`.
 
 use typecore_model::chart::{AxisCrosses, ChartAxis, CrossBetween, TickMark};
 
 mod place;
+mod room;
 
 use super::common::UNSTATED_TICK_MARK;
 
 pub(crate) use place::{
     Rect, axis_is_deleted, display_unit, draws_nth, on_axis, resolve_layout, tick_label_position,
 };
+pub(crate) use room::{LABEL_DIGITS, ScaleLabel, ScaleRoom};
 
 /// The interval a value axis is laid out over, with its tick positions.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +88,7 @@ pub(crate) enum AutoRange {
     /// PowerPoint's own rule ([`fitted_bounds`] and [`fitted_unit`]).
     Fitted {
         /// The most intervals the axis may be divided into
-        /// ([`interval_budget`]).
+        /// ([`ScaleLabel::intervals`]).
         budget: u32,
         /// Which margin the data gets on the side toward zero.
         padding: Padding,
@@ -96,7 +97,7 @@ pub(crate) enum AutoRange {
 
 /// The margin an automatic axis leaves between the data and its end
 /// nearer zero, when that end is not zero itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Padding {
     /// A bar, line or area chart: half the data's range. PowerPoint for
     /// Mac 16.113 ran columns over 250..290 from 230, over 280..290 from
@@ -109,33 +110,13 @@ pub(crate) enum Padding {
     /// webs over 18..30 from 0 to 30, over 104..110 from 100 to 110 and over -5..30 from -10 to 30
     /// (`testing/powerpoint-probes/chart-drawing`, `radars`).
     Radar,
+    /// A bubble chart: this share of what the axis covers from zero, at both ends, for the bubbles that stand
+    /// there.
+    Bubble(f64),
 }
 
 /// The most intervals an automatic axis is ever divided into.
 pub(crate) const MAX_INTERVALS: f64 = 10.0;
-
-/// The most intervals an automatic axis of `length` px may be divided
-/// into, when its tick labels are `label_px` high.
-///
-/// Measured in PowerPoint for Mac 16.113 over column and bar charts of
-/// 1.2 to 8 in, with labels at 8, 10, 14 and 18 pt: up a vertical axis
-/// the count is `floor((length - 1.31 f) / (1.21 f))`, about one label
-/// line per interval (a 10 pt axis of 144 px took 7 intervals and one of
-/// 163 px took 9); along a horizontal one it is
-/// `floor((length + 2.9 f) / (4 f))` (a 10 pt axis of 241 px took 5 and
-/// one of 476 px took 9). Neither ever took more than 10.
-pub(crate) fn interval_budget(length: f64, label_px: f64, horizontal: bool) -> u32 {
-    let f = label_px.max(1.0);
-    let count = if horizontal {
-        (length + 2.9 * f) / (4.0 * f)
-    } else {
-        (length - 1.31 * f) / (1.21 * f)
-    };
-    if !count.is_finite() {
-        return 1;
-    }
-    count.floor().clamp(1.0, MAX_INTERVALS) as u32
-}
 
 /// The interval an automatic axis must cover before it is rounded out to
 /// its unit: the data, stretched as PowerPoint stretches it.
@@ -147,33 +128,38 @@ pub(crate) fn interval_budget(length: f64, label_px: f64, horizontal: bool) -> u
 /// fifties, 304.5 rounded up); a near end that is not zero gets the
 /// margin [`Padding`] names. Data on both sides of zero gets 5 % at
 /// each end (-10..30 ran from -15 to 35).
+///
+/// A bubble chart keeps its share clear on the side toward zero as well: bubbles over 0.6 to 4 ran from -0.5,
+/// over 0.7 to 4 from 0 (`testing/powerpoint-probes/chart-drawing`, `scales`).
 pub(crate) fn fitted_bounds(data_min: f64, data_max: f64, padding: Padding) -> (f64, f64) {
     const FAR: f64 = 0.05;
     let (near, far) = match padding {
         Padding::Category => (0.5, FAR),
         Padding::Scatter => (FAR, FAR),
         Padding::Radar => (0.5, 0.0),
+        Padding::Bubble(share) => (share, share),
+    };
+    // What a range that starts at zero leaves there: nothing, but what the bubbles nearest to it reach past.
+    let at_zero = |nearest: f64, reach: f64| match padding {
+        Padding::Bubble(_) => (nearest - reach).min(0.0),
+        Padding::Category | Padding::Scatter | Padding::Radar => 0.0,
     };
     if data_min >= 0.0 && data_max >= 0.0 {
         if data_max <= 0.0 {
             return (0.0, 1.0);
         }
-        if data_min * 6.0 < data_max * 5.0 {
-            return (0.0, data_max * (1.0 + far));
-        }
         let range = data_max - data_min;
-        if range <= 0.0 {
-            return (0.0, data_max * (1.0 + far));
+        if data_min * 6.0 < data_max * 5.0 || range <= 0.0 {
+            let reach = far * data_max;
+            return (at_zero(data_min, reach), data_max + reach);
         }
         return (data_min - near * range, data_max + far * range);
     }
     if data_min <= 0.0 && data_max <= 0.0 {
-        if data_max * 6.0 > data_min * 5.0 {
-            return (data_min * (1.0 + far), 0.0);
-        }
         let range = data_max - data_min;
-        if range <= 0.0 {
-            return (data_min * (1.0 + far), 0.0);
+        if data_max * 6.0 > data_min * 5.0 || range <= 0.0 {
+            let reach = far * -data_min;
+            return (data_min - reach, -at_zero(-data_max, reach));
         }
         return (data_min - far * range, data_max + near * range);
     }
@@ -181,10 +167,12 @@ pub(crate) fn fitted_bounds(data_min: f64, data_max: f64, padding: Padding) -> (
     (data_min - far * range, data_max + far * range)
 }
 
-/// The smallest step of 1, 2 or 5 times a power of ten that divides
-/// `lo..hi`, rounded out to whole steps, into at most `budget`
-/// intervals (PowerPoint never stepped in 2.5: a 12.6 span on a
-/// six-interval axis went to fives, not to 2.5s).
+/// The smallest step of 1, 2 or 5 times a power of ten that goes at most
+/// `budget` times into `lo..hi` (PowerPoint never stepped in 2.5: a 12.6
+/// span on a six-interval axis went to fives, not to 2.5s). Rounded out to
+/// whole steps at both ends an axis can have one more: bubbles over
+/// -0.27..4.67 ran from -0.5 to 5 in halves
+/// (`testing/powerpoint-probes/chart-drawing`, `scales`).
 pub(crate) fn fitted_unit(lo: f64, hi: f64, budget: u32) -> f64 {
     let span = hi - lo;
     if !(span.is_finite() && span > 0.0) {
@@ -195,8 +183,7 @@ pub(crate) fn fitted_unit(lo: f64, hi: f64, budget: u32) -> f64 {
     loop {
         for factor in [1.0, 2.0, 5.0] {
             let unit = magnitude * factor;
-            let count = (hi / unit - 1e-9).ceil() - (lo / unit + 1e-9).floor();
-            if count <= budget {
+            if span / unit <= budget + 1e-9 {
                 return unit;
             }
         }

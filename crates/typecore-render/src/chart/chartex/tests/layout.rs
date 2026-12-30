@@ -3,7 +3,7 @@
 
 use typecore_model::chartex::{BinRange, SeriesPoints};
 
-use crate::chart::chartex::axes::value_ticks;
+use crate::chart::chartex::axes::{most_intervals, value_ticks};
 use crate::chart::chartex::columns::bin_label;
 use crate::chart::chartex::hierarchy::hierarchy;
 use crate::chart::chartex::look::Area;
@@ -79,6 +79,18 @@ fn the_value_axis_rounds_out_as_drawn() {
         (-50.0, 350.0, 25.0),
         "a stated minimum and unit stand"
     );
+}
+
+/// Axes 67, 144 and 163 px long under 10 pt labels took 3, 7 and 9 intervals, one of 233 px under 18 pt
+/// labels 6, and none more than 10.
+#[test]
+fn an_axis_has_an_interval_for_about_each_line_of_its_labels() {
+    let intervals = |length, size| most_intervals(length, size * 96.0 / 72.0);
+    assert_eq!(intervals(67.2, 10.0), 3);
+    assert_eq!(intervals(144.0, 10.0), 7);
+    assert_eq!(intervals(163.2, 10.0), 9);
+    assert_eq!(intervals(480.0, 10.0), 10);
+    assert_eq!(intervals(233.3, 18.0), 6);
 }
 
 #[test]

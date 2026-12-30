@@ -206,7 +206,7 @@ impl Setter<'_, '_, '_> {
         let stated = skip.unwrap_or(1);
         if self.widest_word() <= stated as f64 * room.share() {
             let names = self.level_at(room, stated);
-            let high = self.text.box_gap() + names.extent + self.text.over_line() > room.across;
+            let high = self.text.box_gap() + names.extent > room.across;
             return if high {
                 self.overlaid(room, stated)
             } else {

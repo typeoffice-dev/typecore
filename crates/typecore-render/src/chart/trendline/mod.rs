@@ -314,7 +314,7 @@ fn label(
         chart.title_height(&text),
     );
     let mut out = match tl.label.as_ref() {
-        Some(l) => text_box(chart, &l.look, padded(line_box, 0.0))?,
+        Some(l) => text_box(chart, &l.look, padded(line_box))?,
         None => Vec::new(),
     };
     out.extend(chart.text(&text, (placed.x, placed.y), Anchor::End, None)?);

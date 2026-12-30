@@ -4,13 +4,11 @@
 use typecore_model::chart::{AxisGroup, BarDirection, ChartSeries};
 
 use super::axes::labels_drawn;
-use super::bands::{Bands, SecondBand};
+use super::bands::{Bands, SecondBand, side_band};
 use super::sides::{SecondAxisSides, second_axis_sides};
 use crate::chart::common::axis::axis_text;
 use crate::chart::context::Chart;
-use crate::chart::layout_metrics::{
-    AXIS_TITLE_SHARE, INSET, LABEL_TITLE_GAP, SECOND_AXIS_GAP, SIDE_LABEL_LEFT,
-};
+use crate::chart::layout_metrics::{AXIS_TITLE_SHARE, LABEL_TITLE_GAP, SECOND_AXIS_GAP};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -109,17 +107,13 @@ impl Second {
         let mut second_labels = 0.0;
         if let Some(axis) = axis.filter(|a| labels_drawn(Some(a))) {
             let bars = chart.bar_direction == Some(BarDirection::Bar);
-            let length = if bars { outer.w } else { outer.h };
-            let texts = chart
-                .value_scale_texts(axis, length, bars)?
-                .unwrap_or_else(|| {
-                    let on_it = |s: &ChartSeries<'_>| s.axis_group == Some(AxisGroup::Secondary);
-                    chart.label_texts_of(axis, true, &on_it)
-                });
+            let texts = chart.value_scale_texts(axis, bars)?.unwrap_or_else(|| {
+                let on_it = |s: &ChartSeries<'_>| s.axis_group == Some(AxisGroup::Secondary);
+                chart.label_texts_of(axis, true, &on_it)
+            });
             let (lw, _) = chart.label_extent_of(axis, &texts)?;
             let text = axis_text(chart, Some(axis))?;
-            second_labels =
-                text.value_room_beside(lw).0 + SIDE_LABEL_LEFT - INSET + text.side_offset();
+            second_labels = side_band(&text, text.value_room_beside(lw).0);
         }
         let sides = second_axis_sides(chart);
         let title_right = if sides.inside.is_some() {
@@ -290,7 +284,7 @@ impl Second {
         let first_x = first.map(|(right, band)| stand(right, band));
         let title = self.title.map(|(tw, th)| {
             let x = stand(self.title_right, self.title_band);
-            Rect::new(x, plot.y + (plot.h - tw) / 2.0, th, tw)
+            Rect::new(x, plot.y + ((plot.h - tw) / 2.0).max(0.0), th, tw)
         });
         (first_x, title)
     }

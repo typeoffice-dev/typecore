@@ -9,6 +9,7 @@ use super::parts::{numbers, states, text};
 use super::{Leaf, Letters, Rig, Run, leaves, runs};
 use crate::chart::common::blanks::settle;
 use crate::chart::common::pt_px;
+use crate::chart::context::Chart;
 use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
 use crate::chart::scale::Rect;
@@ -63,6 +64,34 @@ fn pt(px: f64) -> f64 {
 /// states, its letters as wide as `advances` says and what it says itself in the language of the
 /// PowerPoint that drew them, and fails where one is not as PowerPoint drew it.
 pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) -> String) {
+    each_slide(readings, advances, part, whole);
+}
+
+/// [`every_slide`], of the slides `over` accepts only by the numbers their value axis up the side is labelled
+/// with.
+pub(crate) fn every_slide_or_its_numbers(
+    readings: &str,
+    advances: &str,
+    part: impl Fn(&Value) -> String,
+    over: impl Fn(&Value) -> bool,
+) {
+    each_slide(readings, advances, part, |chart, frame, slide, letters| {
+        if over(slide) {
+            numbers_up(chart, frame, slide)
+        } else {
+            whole(chart, frame, slide, letters)
+        }
+    });
+}
+
+/// Draws the chart of every slide of `readings` as [`every_slide`] says and fails with what `compare` misses
+/// of it.
+fn each_slide(
+    readings: &str,
+    advances: &str,
+    part: impl Fn(&Value) -> String,
+    compare: impl Fn(&Chart<'_, '_>, (f64, f64), &Value, &Letters) -> Vec<String>,
+) {
     let letters = Letters::of(advances);
     let slides: Vec<Value> = serde_json::from_str(readings).expect("the readings");
     let mut misses = Vec::new();
@@ -74,19 +103,8 @@ pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) 
         data.theme_line_width = Some(THEME_LINE);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
         let _origin = snap::enter(x, y);
-        let [left, _, right, _] = numbers(&slide["plot"]);
-        let near =
-            right - left < DOT || states(slide).iter().any(|state| state.starts_with(CLOSER));
-        let within = if near { LINE_WITHIN } else { BOX_WITHIN };
         let missed: Vec<String> = rig.with_letters(&data, &letters, |chart| {
-            let layout = chart_layout(chart, w, h).expect("a layout");
-            let items = chart_items(chart, w, h).expect("a chart");
-            let plot = plot(layout.plot, &slide["plot"], within);
-            let shapes = shapes(&items, layout.plot, &slide["shapes"]).filter(|_| !near);
-            plot.into_iter()
-                .chain(words(&items, slide, &letters))
-                .chain(shapes)
-                .collect()
+            compare(chart, (w, h), slide, &letters)
         });
         if !missed.is_empty() {
             let name = format!("slide {} {} {:?}", i + 1, slide["names"], states(slide));
@@ -95,6 +113,55 @@ pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) 
     }
     let count = misses.len();
     assert!(misses.is_empty(), "{count} slides\n{}", misses.join("\n"));
+}
+
+/// The misses of `chart` in a frame `w` by `h` px against everything read of `slide`.
+fn whole(
+    chart: &Chart<'_, '_>,
+    (w, h): (f64, f64),
+    slide: &Value,
+    letters: &Letters,
+) -> Vec<String> {
+    let [left, _, right, _]: [f64; 4] = numbers(&slide["plot"]);
+    let closer = |state: &str| state.starts_with(CLOSER);
+    let near = right - left < DOT || states(slide).into_iter().any(closer);
+    let within = if near { LINE_WITHIN } else { BOX_WITHIN };
+    let layout = chart_layout(chart, w, h).expect("a layout");
+    let items = chart_items(chart, w, h).expect("a chart");
+    let plot = plot(layout.area, &slide["plot"], within);
+    let shapes = shapes(&items, layout.plot, &slide["shapes"]).filter(|_| !near);
+    plot.into_iter()
+        .chain(words(&items, slide, letters))
+        .chain(shapes)
+        .collect()
+}
+
+/// The miss of the numbers `chart` labels its value axis up the side with, against those of `slide`.
+fn numbers_up(chart: &Chart<'_, '_>, (w, h): (f64, f64), slide: &Value) -> Vec<String> {
+    let layout = chart_layout(chart, w, h).expect("a layout");
+    let items = chart_items(chart, w, h).expect("a chart");
+    let size = slide["size"].as_f64().expect("a size");
+    let beside = |words: Vec<(String, [f64; 2])>, [left, _, _, foot]: [f64; 4]| {
+        let mut up: Vec<(String, f64)> = words
+            .into_iter()
+            .filter(|(word, [x, y])| word.parse::<f64>().is_ok() && *x < left && *y < foot + size)
+            .map(|(word, [_, y])| (word, y))
+            .collect();
+        up.sort_by(|a, b| b.1.total_cmp(&a.1));
+        up.into_iter().map(|(word, _)| word).collect::<Vec<_>>()
+    };
+    let plot = layout.plot;
+    let edges = [plot.x, plot.y, plot.x + plot.w, plot.y + plot.h].map(pt);
+    let run = |run: Run| (run.text.trim().to_owned(), [pt(run.x), pt(run.y)]);
+    let drawn = beside(runs(&items).into_iter().map(run).collect(), edges);
+    let word = |word: &Value| {
+        let place = [1, 2].map(|i| word[i].as_f64().expect("a place"));
+        (text(&word[0]).to_owned(), place)
+    };
+    let words = slide["words"].as_array().expect("words");
+    let read = beside(words.iter().map(word).collect(), numbers(&slide["plot"]));
+    let miss = || format!("the numbers: {drawn:?}, PowerPoint {read:?}");
+    (drawn != read).then(miss).into_iter().collect()
 }
 
 /// The miss of the plot area `plot`, which PowerPoint filled as `read` says, where it is farther than
@@ -143,13 +210,7 @@ fn words(items: &[Item], slide: &Value, letters: &Letters) -> Vec<String> {
     let face = slide["face"].as_str().unwrap_or("Calibri");
     let mut misses = Vec::new();
     let mut read: Vec<&Value> = slide["words"].as_array().expect("words").iter().collect();
-    let mut drawn = runs(items);
-    // Bold letters of a face that holds none are drawn twice.
-    drawn.dedup_by(|a, b| {
-        let near = (a.x - b.x).abs() + (a.y - b.y).abs() < PLACE_WITHIN;
-        a.text == b.text && !a.turned && near
-    });
-    for run in drawn {
+    for run in runs(items).into_iter().filter(|run| !run.stroked) {
         let at = [run.x, run.y].map(pt);
         let place = |word: &Value| [1, 2].map(|i| word[i].as_f64().expect("a place"));
         let far = |word: &Value| {

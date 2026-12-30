@@ -55,14 +55,14 @@ use crate::chart::layout::SecondAxisPlace;
 use crate::chart::scale::{AxisScale, axis_is_deleted, baseline_ratio};
 use crate::error::RenderError;
 
-/// The scale of the value axis of `pair` over every series drawn over it, `length` px long over `slots`
-/// categories; `None` where none is or they plot nothing but zero.
+/// The scale of the value axis of `pair` over every series drawn over it and `slots` categories; `None` where
+/// none is or they plot nothing but zero.
 fn scale_over(
     chart: &Chart<'_, '_>,
     groups: &[Group<'_>],
     subs: &[ChartData<'_>],
     pair: AxisGroup,
-    (slots, length, horizontal): (usize, f64, bool),
+    (slots, horizontal): (usize, bool),
 ) -> Result<Option<AxisScale>, RenderError> {
     let mut span: Option<(f64, f64)> = None;
     let mut ends_at_whole = false;
@@ -84,28 +84,26 @@ fn scale_over(
         return Ok(None);
     };
     let axis = value_axis_of(chart, pair);
-    let scale = value_scale(chart, axis, span, ends_at_whole, length, horizontal)?;
+    let scale = value_scale(chart, axis, span, ends_at_whole, horizontal)?;
     Ok((!scale.is_degenerate()).then_some(scale))
 }
 
-/// The scale of the value axis of `pair` in a chart of categories, `length` px long, before the chart is
-/// drawn: the labels of the axis are given their room by it. `None` for an axis nothing is drawn over.
+/// The scale of the value axis of `pair` in a chart of categories, before the chart is drawn: the labels of
+/// the axis are given their room by it. `None` for an axis nothing is drawn over.
 pub(crate) fn pair_scale(
     chart: &Chart<'_, '_>,
     pair: AxisGroup,
-    length: f64,
     horizontal: bool,
 ) -> Result<Option<AxisScale>, RenderError> {
     if chart.is_combo {
         let groups = groups_of(chart);
         let subs = sub_charts(chart, &groups, None);
-        let along = (chart.slots(), length, horizontal);
-        return scale_over(chart, &groups, &subs, pair, along);
+        return scale_over(chart, &groups, &subs, pair, (chart.slots(), horizontal));
     }
     if pair == AxisGroup::Secondary {
         return Ok(None);
     }
-    let plot = plot_scale(chart, chart.slots(), length, horizontal)?;
+    let plot = plot_scale(chart, chart.slots(), horizontal)?;
     Ok(plot.map(|plot| plot.scale))
 }
 
@@ -117,7 +115,6 @@ pub(crate) fn combo_chart(
     frame: (f64, f64),
     second_axis: SecondAxisPlace,
 ) -> Result<Vec<Item>, RenderError> {
-    let (_, _, w, h) = rect;
     if chart.series.is_empty() {
         return Ok(Vec::new());
     }
@@ -141,13 +138,12 @@ pub(crate) fn combo_chart(
     let horizontal = groups.iter().any(|g| {
         g.chart_type == ChartType::Bar && g.style.bar_direction == Some(BarDirection::Bar)
     });
-    let length = if horizontal { w } else { h };
     let mut scales: [Option<AxisScale>; 2] = [None, None];
     for (slot, pair) in [AxisGroup::Primary, AxisGroup::Secondary]
         .into_iter()
         .enumerate()
     {
-        scales[slot] = scale_over(chart, &groups, &subs, pair, (cat_count, length, horizontal))?;
+        scales[slot] = scale_over(chart, &groups, &subs, pair, (cat_count, horizontal))?;
     }
     // The scatter that shares the category axis reads its X over the same slots: slot 1 is
     // centred on X = 1, so the edges are half a slot out.

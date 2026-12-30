@@ -143,21 +143,15 @@ pub(crate) fn category_share(chart: &Chart<'_, '_>, at: f64) -> f64 {
     }
 }
 
-/// Whether the category axis of `chart` stands inside a plot `w` by `h` px
-/// ([`category_axis_inside`]), for the layout that reserves the room of the axis's labels
-/// before the plot is drawn.
-pub(crate) fn category_axis_inside_in(
-    chart: &Chart<'_, '_>,
-    w: f64,
-    h: f64,
-) -> Result<bool, RenderError> {
+/// Whether the category axis of `chart` stands inside its plot ([`category_axis_inside`]), for the layout
+/// that reserves the room of the axis's labels before the plot is drawn.
+pub(crate) fn category_axis_inside_in(chart: &Chart<'_, '_>) -> Result<bool, RenderError> {
     let horizontal = horizontal_bars(chart);
     let held = chart.is_combo || over_categories(chart);
     if !held || chart.slots() == 0 || chart.series.is_empty() {
         return Ok(false);
     }
-    let length = if horizontal { w } else { h };
-    let scale = pair_scale(chart, crossed_pair(chart), length, horizontal)?;
+    let scale = pair_scale(chart, crossed_pair(chart), horizontal)?;
     Ok(scale.is_some_and(|scale| category_axis_inside(chart, &scale).is_some()))
 }
 
@@ -255,19 +249,15 @@ pub(crate) fn value_axes_cross(
     )
 }
 
-/// Which of a scatter chart's two axes stand inside the plot rather than on one of its edges,
-/// `(y axis, x axis)`, over a plot `w` by `h` px.
+/// Which of the two axes of a scatter or bubble chart stand inside the plot rather than on one of its edges,
+/// `(y axis, x axis)`.
 ///
 /// An axis stands at the value of the axis it crosses that it states, or at zero, clamped into it, and
 /// its labels keep to that axis's low side: inside the plot when the value is above the axis's low
 /// end, where no band of the frame is theirs (`chart-look.pptx` slides 5 and 6;
 /// `testing/powerpoint-probes/chart-drawing`, `scatters`, with numbers on both sides of zero).
-pub(crate) fn scatter_axes_inside(
-    chart: &Chart<'_, '_>,
-    w: f64,
-    h: f64,
-) -> Result<(bool, bool), RenderError> {
-    let (x_scale, y_scale) = scatter_scales(chart, w, h)?;
+pub(crate) fn scatter_axes_inside(chart: &Chart<'_, '_>) -> Result<(bool, bool), RenderError> {
+    let (x_scale, y_scale) = scatter_scales(chart)?;
     let inside = |axis: Option<&ChartAxis<'_>>, crossed| inside_ratio(crossed, axis).is_some();
     Ok((
         inside(chart.value_axis.as_ref(), &x_scale),
@@ -276,7 +266,7 @@ pub(crate) fn scatter_axes_inside(
 }
 
 /// The room of `band` px that the labels of a scatter chart's axis across take over the plot where it states
-/// that it stands at the far end of the other, whose labels reach `foot` px down the room of `size`.
+/// that it stands at the far end of the other, whose labels reach `foot` px down the room.
 ///
 /// One stating `c:crossBetween val="between"` is drawn on the plot's top, but its labels are given the
 /// room they would need half a unit under it: PowerPoint 16.114 stood an 18 pt plot that ran from -15 to
@@ -284,11 +274,10 @@ pub(crate) fn scatter_axes_inside(
 /// (`testing/powerpoint-probes/chart-drawing`, `scatters`, at 10, 18 and 28 pt).
 pub(crate) fn band_at_far_end(
     chart: &Chart<'_, '_>,
-    size: (f64, f64),
     (band, foot): (f64, f64),
 ) -> Result<f64, RenderError> {
     let axis = chart.category_axis.as_ref();
-    let (_, up) = scatter_scales(chart, size.0, size.1)?;
+    let (_, up) = scatter_scales(chart)?;
     if !crosses_at_far_end(axis) || !stands_between(&up, axis) {
         return Ok(band);
     }

@@ -134,7 +134,7 @@ fn barred_extent(
         })
 }
 
-/// The scale `axis` takes over `low` to `high`, `length` px long: its own statements, else
+/// The scale `axis` takes over `low` to `high`: its own statements, else
 /// the automatic range and unit, which ends at the `whole` of a chart of shares ([`PlotExtent::whole`]).
 ///
 /// PowerPoint 16.114 for Mac ran a percent-stacked chart with an error bar past the whole to 120 and 140 per
@@ -145,10 +145,9 @@ pub(crate) fn value_scale(
     axis: Option<&ChartAxis<'_>>,
     (low, high): (f64, f64),
     whole: bool,
-    length: f64,
     horizontal: bool,
 ) -> Result<AxisScale, RenderError> {
-    let auto = fitted_range(chart, axis, length, horizontal, Padding::Category)?;
+    let auto = fitted_range(chart, axis, horizontal, Padding::Category)?;
     Ok(if whole {
         // A percent-stacked plot ends at 100 per cent exactly, with no margin past it.
         let mut axis = axis.cloned().unwrap_or_default();
@@ -163,12 +162,10 @@ pub(crate) fn value_scale(
 }
 
 /// The value-axis scale of a bar, line or area chart, folding in the stacking
-/// `c:grouping` asks for. `length` is the value axis's own length, which runs across the
-/// plot for a horizontal bar chart.
+/// `c:grouping` asks for. The value axis of a `horizontal` bar chart runs across the plot.
 pub(crate) fn plot_scale(
     chart: &Chart<'_, '_>,
     cat_count: usize,
-    length: f64,
     horizontal: bool,
 ) -> Result<Option<PlotScale>, RenderError> {
     let Some(extent) = plot_extent(chart, cat_count) else {
@@ -179,7 +176,6 @@ pub(crate) fn plot_scale(
         chart.value_axis.as_ref(),
         (extent.low, extent.high),
         extent.whole,
-        length,
         horizontal,
     )?;
     if scale.is_degenerate() {

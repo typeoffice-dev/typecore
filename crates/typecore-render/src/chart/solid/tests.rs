@@ -12,7 +12,7 @@ use typecore_model::schema::a;
 use super::faces::{Facing, MAX_PIECES, box_faces, faces_viewer};
 use super::shapes::solid;
 use super::space::tests::turned;
-use super::space::{P3, Space, View};
+use super::space::{DRAWN_ROOM_PT, P3, Space, View};
 use crate::chart::common::pt_px;
 use crate::chart::rig::{
     Rig, chart_data, fills, line, near, paths, runs_of, segments, series, sized,
@@ -43,6 +43,7 @@ fn a_box_shows_the_faces_turned_to_the_viewer() {
             PLOT,
             (100.0, 100.0, 100.0),
             ([0.0; 3], [100.0, 100.0, 100.0]),
+            0.0,
         );
         box_faces([10.0, 10.0, 10.0], [50.0, 60.0, 40.0])
             .into_iter()
@@ -72,8 +73,8 @@ fn a_box_shows_the_faces_turned_to_the_viewer() {
 /// runs up and right by its sines, and with the room around it the box fills the plot's height.
 #[test]
 fn a_right_angle_box_fills_the_plot() {
-    // The slide's plot, pt.
-    let (left, top, w, h) = (61.68, 47.04, 611.52, 297.12);
+    // The room the slide's labels leave the plot, pt.
+    let (left, top, w, h) = (61.916, 47.102, 611.084, 296.846);
     // Four categories of two columns 150 percent of a column apart, and as much in depth.
     let d = w / 4.0 / 3.5 * 2.5;
     let space = Space::fit(
@@ -81,6 +82,7 @@ fn a_right_angle_box_fills_the_plot() {
         (left, top, w, h),
         (w, h, d),
         ([0.0; 3], [w, h, d]),
+        DRAWN_ROOM_PT,
     );
     let foot = space.page([0.0, 0.0, 0.0]);
     let head = space.page([0.0, h, 0.0]);
@@ -92,7 +94,7 @@ fn a_right_angle_box_fills_the_plot() {
         (right, (624.31, 342.15)),
     ] {
         let off = libm::hypot(at.x - mark.0, at.y - mark.1);
-        assert!(off < 0.3, "{mark:?}: {off:.2} pt off");
+        assert!(off < 0.15, "{mark:?}: {off:.2} pt off");
     }
     assert!(((right.x - foot.x) / (foot.y - head.y) - w / h).abs() < 1e-9);
     let (dx, dy) = (back.x - head.x, head.y - back.y);

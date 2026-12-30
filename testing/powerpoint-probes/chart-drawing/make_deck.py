@@ -1,5 +1,4 @@
-"""Writes chart-drawing.pptx and chart-drawing.json into <out-dir>: radar charts, and the order the parts of a line
-and a stock chart stand in.
+"""Writes chart-drawing.pptx and chart-drawing.json into <out-dir>: one deck of the charts of all modules.
 
 One chart a slide, its plot area filled magenta, in the order of the modules below. chart-drawing.json holds
 what each slide states.
@@ -15,16 +14,18 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "side-legend")]
 
+import bubbles  # noqa: E402
 import errors  # noqa: E402
 import layers  # noqa: E402
 import probe_deck  # noqa: E402
 import radars  # noqa: E402
+import scales  # noqa: E402
 import scatters  # noqa: E402
 import ties  # noqa: E402
 from chart_parts import filled  # noqa: E402
 from probe_deck import LAYOUT_REL, Slide, relationships, slide_xml, write_deck, xfrm  # noqa: E402
 
-MODULES = (radars, layers, scatters, errors, ties)
+MODULES = (radars, layers, scatters, errors, ties, bubbles, scales)
 # The deck whose masters the slides stand on, in the repository that holds probe_deck.py.
 BASE = os.path.join(os.path.dirname(probe_deck.__file__), "..", "consistency", "decks", "05_charts.pptx")
 CHART_TYPE = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
@@ -37,6 +38,14 @@ NS = (
 PLOT = "FF00FF"
 # The plot area a layout of its own states, in shares of the frame.
 BOX = (0.3, 0.2, 0.5, 0.6)
+
+
+def turned_box(states):
+    """How the box of a 3D chart is turned."""
+    if "solid" not in states:
+        return ""
+    angles = '<c:rAngAx val="0"/><c:perspective val="30"/>' if "perspective" in states else '<c:rAngAx val="1"/>'
+    return f'<c:view3D><c:rotX val="15"/><c:rotY val="20"/>{angles}</c:view3D>'
 
 
 def part(module, stated):
@@ -56,7 +65,7 @@ def part(module, stated):
         place = f'<c:layout><c:manualLayout><c:layoutTarget val="{target}"/><c:xMode val="edge"/><c:yMode val="edge"/>{sides}</c:manualLayout></c:layout>'
     return (
         "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
-        f'<c:chartSpace {NS}><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>{title}<c:plotArea>{place}{module.chart(stated)}{filled(PLOT)}</c:plotArea>'
+        f'<c:chartSpace {NS}><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>{title}{turned_box(states)}<c:plotArea>{place}{module.chart(stated)}{filled(PLOT)}</c:plotArea>'
         f'{legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="{'zero' if 'zeros' in states else 'gap'}"/></c:chart><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>{text}</c:chartSpace>'
     ).encode()
 

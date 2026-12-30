@@ -1,4 +1,4 @@
-//! The cartesian plots drawn on their own: their value axes' budgets, where an area's points
+//! The cartesian plots drawn on their own: how their value axes are divided, where an area's points
 //! stand, and the style and series effects of bars, lines, pies and areas.
 
 use typecore_color::Rgb;
@@ -16,6 +16,7 @@ use crate::chart::radial::pie::pie_chart;
 use crate::chart::rig::{
     Rig, chart_data, colour, effects, fills, groups, hex, near, numbers, paths, series, stroked,
 };
+use crate::chart::scale::ScaleRoom;
 
 /// A line chart of one black series over `values`.
 fn line_of<'a>(values: &[f64]) -> ChartData<'a> {
@@ -24,14 +25,15 @@ fn line_of<'a>(values: &[f64]) -> ChartData<'a> {
     c
 }
 
-/// PowerPoint scaled a 323 px line plot over data reaching 30 to 35 in fives, and a 260 px
-/// plot over data reaching 50 to 60 in tens.
+/// PowerPoint scaled a line plot 323 px high over data reaching 30 to 35 in fives, and one 260 px high
+/// over data reaching 50 to 60 in tens.
 #[test]
 fn the_value_axis_leaves_headroom_and_divides_as_powerpoint_does() {
-    let scale = |values: &[f64], count: usize, length: f64| {
+    let scale = |values: &[f64], count: usize, up: f64| {
         let c = line_of(values);
+        let room = ScaleRoom { across: 0.0, up };
         Rig::default().with(&c, |chart| {
-            plot_scale(chart, count, length, false)
+            plot_scale(&chart.with_scales(room), count, false)
                 .expect("a scale")
                 .expect("a plot")
                 .scale
@@ -48,12 +50,12 @@ fn the_value_axis_leaves_headroom_and_divides_as_powerpoint_does() {
     assert_eq!(tall.ticks[1], 10.0);
 }
 
-/// A horizontal bar chart's value axis runs along the plot's width, and its budget is the
-/// horizontal one over that width: PowerPoint for Mac 16.113 divided data reaching 47 in
-/// tens along a 237 px axis, and in fives up a 288 px one.
+/// The value axis of a horizontal bar chart is divided by the length it has across and by the width of
+/// its labels, that of columns by the length up and by their height: data reaching 47 in tens along 400 px
+/// and in fives up as many.
 #[test]
-fn a_horizontal_bar_chart_divides_its_value_axis_by_the_plot_width() {
-    let labels = |direction: BarDirection, h: f64| {
+fn a_horizontal_bar_chart_divides_its_value_axis_by_the_length_across() {
+    let labels = |direction: BarDirection| {
         let mut c = line_of(&[14.1, 30.0, 47.0, 20.0]);
         c.chart_type = ChartType::Bar;
         c.bar_direction = Some(direction);
@@ -62,16 +64,20 @@ fn a_horizontal_bar_chart_divides_its_value_axis_by_the_plot_width() {
             ..ChartAxis::default()
         });
         let items = Rig::default().with_fonts(&c, |chart| {
-            bar_chart(chart, (0.0, 0.0, 237.0, h), (300.0, 560.0)).expect("bars")
+            let chart = &chart.with_scales(ScaleRoom {
+                across: 400.0,
+                up: 400.0,
+            });
+            bar_chart(chart, (0.0, 0.0, 400.0, 400.0), (420.0, 420.0)).expect("bars")
         });
         numbers(&items).iter().map(|n| n.0).collect::<Vec<_>>()
     };
-    let across = labels(BarDirection::Bar, 500.0);
+    let across = labels(BarDirection::Bar);
     assert!(
         across.contains(&10.0) && !across.contains(&5.0),
         "{across:?}"
     );
-    assert!(labels(BarDirection::Col, 288.0).contains(&5.0));
+    assert!(labels(BarDirection::Col).contains(&5.0));
 }
 
 /// The `x` of the area's four points along its top.

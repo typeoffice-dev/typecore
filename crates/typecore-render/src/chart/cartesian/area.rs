@@ -120,7 +120,7 @@ pub(crate) fn area_parts(
         return Ok(Vec::new());
     }
     let (x, y, w, h) = plot_rect;
-    let Some(plot) = plot_scale(chart, cat_count, h, false)? else {
+    let Some(plot) = plot_scale(chart, cat_count, false)? else {
         return Ok(Vec::new());
     };
     let scale = &plot.scale;

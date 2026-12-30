@@ -184,7 +184,8 @@ fn a_negative_bar_takes_the_inverted_fill_when_asked() {
         .iter()
         .find(|d| d.fill.is_none() && d.bounds == inverted)
         .expect("its line");
-    assert_eq!(line.stroke.map(|s| s.0.rgb), Some(Rgb::new(0xFF, 0, 0)));
+    let (color, width) = line.stroke.expect("a stroke");
+    assert_eq!((color.rgb, width), (Rgb::new(0, 0, 0), 1.0));
 }
 
 #[test]
@@ -439,15 +440,17 @@ fn radii(c: &ChartData<'_>) -> Vec<f64> {
         .collect()
 }
 
+/// The largest bubble is 0.3 of the plot's shorter side for every 100 of `c:bubbleScale` over the whole of
+/// that side and what the bubbles stand past it: at 200, 0.6 over 1.6 against 0.3 over 1.3 at 100.
 #[test]
-fn the_bubble_scale_multiplies_every_radius() {
+fn the_bubble_scale_widens_every_bubble() {
     let small = radii(&bubbles());
     let mut c = bubbles();
     c.bubble_scale = Some(200.0);
     let large = radii(&c);
     assert_eq!((small.len(), large.len()), (2, 2));
     for (s, l) in small.iter().zip(&large) {
-        assert!(near(*l, s * 2.0, 0.05), "{s} -> {l}");
+        assert!(near(*l, s * 1.625, 0.2), "{s} -> {l}");
     }
 }
 

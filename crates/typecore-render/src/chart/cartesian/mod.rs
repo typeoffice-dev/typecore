@@ -28,7 +28,7 @@ use super::common::drawn_label::point_label;
 use super::common::labels::PointFacts;
 use super::context::Chart;
 use super::label_place::Host;
-use super::scale::{AutoRange, Padding, interval_budget};
+use super::scale::{AutoRange, LABEL_DIGITS, Padding, ScaleLabel};
 use super::trendline::trendline_extent;
 use crate::error::RenderError;
 
@@ -100,19 +100,37 @@ impl Parts {
     };
 }
 
-/// How a value axis of `length` px whose labels `axis` draws chooses its automatic bounds
-/// and unit ([`interval_budget`], [`Padding`]).
+/// How `axis`, a value axis across the plot where it is `horizontal` and up it otherwise, chooses its
+/// automatic bounds and unit: by the room the layout found for the scales ([`Chart::scales`]) and by its own
+/// labels.
 pub(crate) fn fitted_range(
     chart: &Chart<'_, '_>,
     axis: Option<&ChartAxis<'_>>,
-    length: f64,
     horizontal: bool,
     padding: Padding,
 ) -> Result<AutoRange, RenderError> {
-    let label_px = axis_text(chart, axis)?.size;
+    let length = if horizontal {
+        chart.scales.across
+    } else {
+        chart.scales.up
+    };
     Ok(AutoRange::Fitted {
-        budget: interval_budget(length, label_px, horizontal),
+        budget: scale_label(chart, axis)?.intervals(length, horizontal),
         padding,
+    })
+}
+
+/// The label of a number beside `axis`, as its automatic scale reckons with it.
+fn scale_label(
+    chart: &Chart<'_, '_>,
+    axis: Option<&ChartAxis<'_>>,
+) -> Result<ScaleLabel, RenderError> {
+    let text = axis_text(chart, axis)?;
+    let body = axis.and_then(|axis| axis.text_properties);
+    Ok(ScaleLabel {
+        width: LABEL_DIGITS * chart.body_width(body, "0")?,
+        line: text.size * text.metrics.hhea_line,
+        turn: text.turn.unwrap_or(0.0),
     })
 }
 

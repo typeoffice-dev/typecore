@@ -151,6 +151,11 @@ CASES = (
     + [case("columns", (*AXES_DRAWN, "ticked", turned, side)) for turned, side in (("names turned", "values low"), ("names turned", "values high"), ("values turned", "names low"), ("values turned", "names high"))]
     # A second value axis in a stated box.
     + [{**case("columns and lines", (*AXES_DRAWN, "second axes", "second drawn", target)), "box": list(box)} for target, box in (("outer box", (0.3, 0.3, 0.5, 0.5)), ("inner box", (0, 0, 1, 1)))]
+    # Turned labels up a plot, and boxes at one edge of the frame round columns, under titles and beside a second value axis.
+    + [case("lines", ("values drawn", "turned -45"))]
+    + [{**case("columns", (*AXES_DRAWN, "inner box")), "box": list(box)} for box in ((0, 0.3, 0.6, 0.4), (0.5, 0.3, 0.5, 0.4), (0.3, 0, 0.5, 0.5), (0.3, 0.5, 0.5, 0.5))]
+    + [{**case("columns", (*AXES_DRAWN, "inner box", titled)), "box": list(box)} for titled, box in (("names titled", (0.3, 0.5, 0.5, 0.5)), ("values titled", (0, 0.3, 0.6, 0.4)))]
+    + [{**case("columns and lines", (*AXES_DRAWN, "second axes", "second drawn", "inner box")), "box": [0.5, 0.3, 0.5, 0.4]}]
 )
 
 

@@ -255,10 +255,11 @@ impl AxisText {
     }
 
     /// How far the room of a label of a value axis along the foot, `width` px wide, reaches left and
-    /// right of its tick: half its width where it is level, the ends of the box it turns in where it is
-    /// turned, whichever way the axis runs, and nothing upright. PowerPoint 16.114 kept 6.45 pt of "0"
-    /// and 15.53 pt of "40" at 18 pt turned by -45 degrees, 15.53 and 12.9 turned by 45
-    /// (`testing/powerpoint-probes/chart-drawing`, `layers`).
+    /// right of its tick: half its width where it is level, what its words and its line measure across at
+    /// its turn where it is turned, whichever way the axis runs, and nothing upright. PowerPoint 16.114
+    /// kept 6.45 pt of "0" and 15.53 pt of "40" at 18 pt turned by -45 degrees, 15.53 and 12.9 turned by
+    /// 45 (`testing/powerpoint-probes/chart-drawing`, `layers`), and 19.02 pt turned by -30, the line times
+    /// the cosine as the words are (`scales`).
     pub(crate) fn value_reach_along(&self, width: f64) -> (f64, f64) {
         let turn = self.turn.unwrap_or(0.0);
         if is_upright(turn) {
@@ -267,11 +268,8 @@ impl AxisText {
         if turn.abs() < f64::EPSILON {
             return (width / 2.0, width / 2.0);
         }
-        let turned = turn.to_radians();
-        let (words, line) = (
-            width * libm::cos(turned).abs(),
-            self.line() * libm::sin(turned).abs(),
-        );
+        let across = libm::cos(turn.to_radians()).abs();
+        let (words, line) = (width * across, self.line() * across);
         if turn < 0.0 {
             (words, line)
         } else {

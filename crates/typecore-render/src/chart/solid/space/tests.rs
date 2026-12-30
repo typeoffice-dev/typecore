@@ -117,6 +117,7 @@ fn a_turned_box_stands_where_the_marks_of_its_axes_do() {
             (left * px, top * px, w * px, h * px),
             (w, h, d),
             ([-t, -t, 0.0], [w, h, d + t]),
+            0.0,
         );
         let deep = |back: bool| if back { d } else { 0.0 };
         for (point, mark) in [
@@ -142,7 +143,7 @@ fn a_perspective_past_the_format_is_seen_as_its_largest() {
         };
         let size = (400.0, 300.0, 100.0);
         let solid = ([0.0; 3], [size.0, size.1, size.2]);
-        Space::fit(&view, (0.0, 0.0, 600.0, 400.0), size, solid).page([size.0, size.1, 0.0])
+        Space::fit(&view, (0.0, 0.0, 600.0, 400.0), size, solid, 0.0).page([size.0, size.1, 0.0])
     };
     for past in [241.0, 360.0, 400.0, f64::from(u32::MAX)] {
         assert_eq!(corner(past), corner(MAX_PERSPECTIVE), "perspective {past}");

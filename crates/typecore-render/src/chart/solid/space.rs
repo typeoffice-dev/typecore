@@ -79,13 +79,24 @@ impl View {
     }
 }
 
-/// How much larger than a box under right-angle axes the solid is that fills the plot, as a share
-/// of the box's width: as much across, up and into the depth, there all of it behind the box.
+/// How much larger than a box under right-angle axes the solid is that fills the plot, pt of the box
+/// before the fit: as much across, up and into the depth, there all of it behind the box and
+/// [`OBLIQUE_DEPTH`] more.
 ///
-/// Measured in PowerPoint 16.114: with this one share each end of the value and the category axis
-/// lies within 0.5 pt on the 24 slides of `view`, `light`, `bars`, `walls`, `rows` and `sides`
-/// under right-angle axes, boxes of rows, thick walls and turns past 90 degrees among them.
-const OBLIQUE_ROOM: f64 = 0.0077;
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `scales`: each end of the axes
+/// of 128 columns and bars, in frames 200 to 700 pt wide and 100 to 400 high, lies within 0.02 pt of it.
+pub(super) const DRAWN_ROOM_PT: f64 = 4.0;
+
+/// The same of the box PowerPoint measures the value axis in before it chooses the axis's unit, the plot
+/// of that box reaching [`MEASURED_PAST_PT`] past the room of the plot at each side: every value from 15.25
+/// to 16.25 gives each of those slides its unit.
+pub(super) const MEASURED_ROOM_PT: f64 = 16.0;
+
+/// See [`MEASURED_ROOM_PT`]. A box whose axes turn with it is measured in the room itself.
+pub(super) const MEASURED_PAST_PT: f64 = 5.5;
+
+/// How much further into the depth that solid reaches, as a share of the box's width.
+const OBLIQUE_DEPTH: f64 = 0.00265;
 
 /// How far the eye stands from the middle of a turned solid, in the least distance at which its
 /// field of view, as high as the plot, holds the whole solid. The eye moves beside the middle
@@ -184,43 +195,34 @@ pub(super) struct Space {
 
 impl Space {
     /// The box `w` by `h` by `d` seen from `view`, the solid from `lo` to `hi` around it
-    /// (the box and its walls' and floor's thickness) fitted into `plot`.
+    /// (the box and its walls' and floor's thickness) fitted into `plot`, `room` px of it kept free
+    /// under right-angle axes ([`DRAWN_ROOM_PT`]).
     pub(super) fn fit(
         view: &View,
         plot: (f64, f64, f64, f64),
         size: (f64, f64, f64),
         (lo, hi): (P3, P3),
+        room: f64,
     ) -> Self {
         let corners: Vec<P3> = [lo[0], hi[0]]
             .iter()
             .flat_map(|&x| [lo[1], hi[1]].map(move |y| (x, y)))
             .flat_map(|(x, y)| [lo[2], hi[2]].map(move |z| [x, y, z]))
             .collect();
-        let middle = std::array::from_fn(|k| f64::midpoint(lo[k], hi[k]));
-        Self::around(view, plot, size, (middle, &corners))
-    }
-
-    /// The box `w` by `h` by `d` seen from `view`, the solid of `points` about `middle` fitted
-    /// into `plot`.
-    pub(super) fn around(
-        view: &View,
-        plot: (f64, f64, f64, f64),
-        (w, h, d): (f64, f64, f64),
-        (middle, points): (P3, &[P3]),
-    ) -> Self {
         if view.right_angle {
-            Self::oblique(view, plot, (w, h, d), points)
-        } else {
-            Self::turned(view, plot, (w, h, d), (middle, points))
+            return Self::oblique(view, plot, size, &corners, room);
         }
+        let middle = std::array::from_fn(|k| f64::midpoint(lo[k], hi[k]));
+        Self::turned(view, plot, size, (middle, &corners))
     }
 
-    /// [`Space::around`] under right-angle axes.
+    /// [`Space::fit`] under right-angle axes, the solid of `points` in the box.
     fn oblique(
         view: &View,
         (px, py, pw, ph): (f64, f64, f64, f64),
         (w, h, d): (f64, f64, f64),
         points: &[P3],
+        room: f64,
     ) -> Self {
         let kx = libm::sin(view.rot_y.to_radians());
         let ky = libm::sin(view.rot_x.to_radians());
@@ -234,12 +236,12 @@ impl Space {
             scale: 1.0,
             origin: (0.0, 0.0),
         };
-        let room = OBLIQUE_ROOM * w;
+        let behind = room + OBLIQUE_DEPTH * w;
         let filled = |way: fn((f64, f64)) -> f64, slant: f64| {
             let (lo, hi) = extent(points.iter().map(|p| way(space.raw(*p))));
             (
-                lo - room / 2.0 + (room * slant).min(0.0),
-                hi + room / 2.0 + (room * slant).max(0.0),
+                lo - room / 2.0 + (behind * slant).min(0.0),
+                hi + room / 2.0 + (behind * slant).max(0.0),
             )
         };
         let (lo_x, hi_x) = filled(|at| at.0, kx);
@@ -253,9 +255,10 @@ impl Space {
         space
     }
 
-    /// [`Space::around`] under axes turned with the box, seen through the field of view
-    /// `c:perspective` gives ([`EYE_BACK`]).
-    fn turned(
+    /// The box `w` by `h` by `d` seen from `view` through the field of view `c:perspective` gives
+    /// ([`EYE_BACK`]), its axes turned with it, the solid of `points` about `centre` fitted into
+    /// `plot`.
+    pub(super) fn turned(
         view: &View,
         (px, py, pw, ph): (f64, f64, f64, f64),
         (w, h, d): (f64, f64, f64),

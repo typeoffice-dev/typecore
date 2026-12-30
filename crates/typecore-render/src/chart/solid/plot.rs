@@ -10,14 +10,15 @@ use super::crossing::Crossings;
 use super::lean::Lean;
 use super::lines::{self, axes_of};
 use super::sides::{Edge, Walls};
-use super::space::{Space, View};
+use super::space::{DRAWN_ROOM_PT, MEASURED_PAST_PT, MEASURED_ROOM_PT, Space, View};
 use super::walls;
 use crate::chart::cartesian::axes::category_reversed;
 use crate::chart::cartesian::category_count;
 use crate::chart::cartesian::grid::{CategorySlots, PlotScale, plot_scale};
 use crate::chart::cartesian::points::points_between_categories;
+use crate::chart::common::pt_px;
 use crate::chart::context::Chart;
-use crate::chart::scale::{Rect, tick_label_position};
+use crate::chart::scale::{Rect, ScaleRoom, tick_label_position};
 use crate::error::RenderError;
 
 #[cfg(test)]
@@ -70,6 +71,16 @@ impl Plot3d {
         chart: &Chart<'_, '_>,
         plot: (f64, f64, f64, f64),
     ) -> Result<Option<Self>, RenderError> {
+        Self::leaving(chart, plot, DRAWN_ROOM_PT)
+    }
+
+    /// The box of `chart` in `plot`, which under right-angle axes leaves `room` pt of it free
+    /// ([`DRAWN_ROOM_PT`]).
+    fn leaving(
+        chart: &Chart<'_, '_>,
+        plot: (f64, f64, f64, f64),
+        room: f64,
+    ) -> Result<Option<Self>, RenderError> {
         let cat_count = category_count(chart);
         let rows = in_rows(chart);
         if chart.series.is_empty() || cat_count == 0 || plot.2 <= 0.0 || plot.3 <= 0.0 {
@@ -80,13 +91,13 @@ impl Plot3d {
         let counts = rows.then_some((chart.series.len(), cat_count));
         let (w, h) = box_size(&view, plot, horizontal, counts);
         let (along_values, along_categories) = if horizontal { (w, h) } else { (h, w) };
-        let Some(scale) = plot_scale(chart, cat_count, along_values, horizontal)? else {
+        let Some(scale) = plot_scale(chart, cat_count, horizontal)? else {
             return Ok(None);
         };
         let layout = Layout::of(chart, &view, along_categories, cat_count, rows);
         let walls = Walls::of(chart, &view, h);
         let size = (w, h, layout.depth);
-        let space = Space::fit(&view, plot, size, walls.bounds(size));
+        let space = Space::fit(&view, plot, size, walls.bounds(size), pt_px(room));
         Ok(Some(Self {
             crossings: Crossings::of(chart, &scale.scale, horizontal),
             horizontal,
@@ -246,6 +257,45 @@ pub(crate) fn leans(chart: &Chart<'_, '_>, plot: Rect) -> Result<Option<Leans>, 
         level_inside: inside(crossings.level.names),
         receding_inside: inside(crossings.receding.names),
         flat_front: space.front_is_flat(),
+    }))
+}
+
+/// The lengths the value axis of a 3D `chart` chooses its automatic unit by: what it measures on the page in a
+/// box fitted into `room` as if no labels stood beside it ([`MEASURED_ROOM_PT`]). `None` for a flat chart and
+/// for one that draws nothing.
+pub(crate) fn scale_room(
+    chart: &Chart<'_, '_>,
+    room: Rect,
+) -> Result<Option<ScaleRoom>, RenderError> {
+    if !chart.three_d || chart.is_combo {
+        return Ok(None);
+    }
+    let past = if View::of(chart).right_angle {
+        pt_px(MEASURED_PAST_PT)
+    } else {
+        0.0
+    };
+    let plot = (
+        room.x - past,
+        room.y - past,
+        room.w + 2.0 * past,
+        room.h + 2.0 * past,
+    );
+    let Some(box3d) = Plot3d::leaving(chart, plot, MEASURED_ROOM_PT)? else {
+        return Ok(None);
+    };
+    let along = |edge: Edge| {
+        let (from, to) = (box3d.space.page(edge.from), box3d.space.page(edge.to));
+        libm::hypot(to.x - from.x, to.y - from.y)
+    };
+    let crossings = &box3d.crossings;
+    Ok(Some(ScaleRoom {
+        across: along(box3d.walls.level(&box3d.space, crossings.level.names)),
+        up: along(box3d.walls.upright(
+            &box3d.space,
+            crossings.upright.names,
+            crossings.upright.low,
+        )),
     }))
 }
 

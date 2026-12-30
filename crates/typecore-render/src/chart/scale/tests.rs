@@ -117,24 +117,26 @@ fn fitted_scatter_axes_pad_both_ends_alike() {
     );
 }
 
+/// Bubbles over each of these ranges as PowerPoint 16.114 for Mac scaled their axes
+/// (`testing/powerpoint-probes/chart-drawing`, `scales`): a sixth of what the axis covers is left clear at both
+/// ends, and none under zero where the first bubble stands past that. An axis whose ends are rounded out to
+/// whole steps can have one interval more than its budget.
 #[test]
-fn interval_budget_follows_axis_length_and_label_size() {
-    // Vertical 10 pt axes of 67, 144 and 163 px took 3, 7 and 9
-    // intervals, and never more than 10.
-    let ten = pt(10.0);
-    assert_eq!(interval_budget(67.2, ten, false), 3);
-    assert_eq!(interval_budget(144.0, ten, false), 7);
-    assert_eq!(interval_budget(163.2, ten, false), 9);
-    assert_eq!(interval_budget(480.0, ten, false), 10);
-    // 18 pt labels on a 233 px axis took 6.
-    assert_eq!(interval_budget(233.3, pt(18.0), false), 6);
-    // Horizontal 10 pt axes of 145 and 241 px took 3 and 5.
-    assert_eq!(interval_budget(144.7, ten, true), 3);
-    assert_eq!(interval_budget(240.7, ten, true), 5);
-}
-
-fn pt(size: f64) -> f64 {
-    size * 96.0 / 72.0
+fn fitted_bubble_axes_leave_a_share_of_their_range_at_both_ends() {
+    let cases: &[Case] = &[
+        (1.0, 4.2, 10, (0.0, 5.0, 0.5)),
+        (1.0, 4.3, 10, (0.0, 6.0, 1.0)),
+        (0.7, 4.0, 10, (0.0, 5.0, 0.5)),
+        (0.6, 4.0, 10, (-0.5, 5.0, 0.5)),
+        (0.4, 4.0, 10, (-0.5, 5.0, 0.5)),
+        (0.3, 4.0, 10, (-1.0, 5.0, 1.0)),
+        (-0.2, 4.0, 10, (-1.0, 5.0, 1.0)),
+        (100.0, 104.0, 10, (99.0, 105.0, 1.0)),
+    ];
+    for &(lo, hi, budget, expected) in cases {
+        let got = fitted(lo, hi, budget, Padding::Bubble(1.0 / 6.0));
+        assert_eq!(got, expected, "{lo}..{hi} into {budget}");
+    }
 }
 
 #[test]

@@ -202,12 +202,11 @@ impl Check {
             return;
         };
         let kind = text(&slide["kind"]);
-        // How large a bubble is no slide of the deck states, and a slice pulled out of a ring is drawn
-        // in its place.
+        // A slice pulled out of a ring is drawn in its place.
         let pulled = slide["states"]
             .as_array()
             .is_some_and(|states| states.iter().any(|state| text(state) == "exploded point"));
-        if kind == "one bubble" || pulled {
+        if pulled {
             return;
         }
         let lined = kind.ends_with("radar")

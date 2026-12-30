@@ -8,10 +8,12 @@ and writes their chart parts:
 | Module | Slides | Settles |
 | --- | --- | --- |
 | `radars` | 636 | the web of a radar chart, the names and labels round it, its scale and what stands over what |
-| `layers` | 288 | what stands over what in charts of categories, alone and combined, what the plot area cuts, and where axes, labels and titles stand |
-| `scatters` | 50 | the same of scatter charts |
-| `errors` | 127 | how far error bars reach, and what they add to the axes |
+| `layers` | 296 | what stands over what in charts of categories, alone and combined, what the plot area cuts, and where axes, labels and titles stand |
+| `scatters` | 54 | the same of scatter charts |
+| `errors` | 133 | how far error bars reach, and what they add to the axes |
 | `ties` | 10 | where a position half way between two lines of the grid goes |
+| `bubbles` | 73 | how large the bubbles of a chart are, and where their borders and labels stand |
+| `scales` | 1700 | into how many intervals an axis that finds its own unit is divided, and what the axes of bubbles leave free |
 
 ```bash
 PYTHONPATH=<folder of probe_deck.py> python3 make_deck.py <work-dir> [<module>[:<first case>] ...]
@@ -32,8 +34,9 @@ point of a line to 0.12 and the origin of a run of text on a grid of 0.24 pt. Th
 face a little over the middle of their room, by a share of the size in one run and by the same few hundredths of
 a point at every size in another; the rules follow the first, and the comparison allows for the second. It
 measures text in parts of 1/200 pt: a letter advances the nearest of them, and the ascent and the descent of a
-line are the ones under them. The comparison measures the letters so, and every plot area then stands within
-0.001 pt of where PowerPoint put it; measured by the numbers of the faces themselves it is 0.02 at most.
+line are the ones under them. The comparison measures the letters so: of 2853 plot areas 2779 then stand where
+PowerPoint put them to the hundredth of a point that the PDF states, 69 up to 0.017 from there, and five webs of
+radar charts up to 0.12.
 
 ## Radar charts
 
@@ -128,6 +131,8 @@ area.
 | 246 to 249 | an axis whose first or last label stands off its end |
 | 250 to 257, 287, 288 | stated boxes that leave the labels no room in the frame, or hold a second value axis |
 | 258 to 286 | labels along the low and the high side of the plot, marks and titles beside them, a value axis that runs `maxMin` |
+| 289 | turned labels of an axis up the plot |
+| 290 to 296 | boxes stated at an edge of the frame, under titles and beside a second value axis |
 
 - **What stands over what**, from below: the gridlines, the value axis' before the category axis'; the bars of
   each series, all their fills before all their outlines, and its series lines, or the areas of all series; the
@@ -205,6 +210,7 @@ area.
 | 28 to 39 | axes along the top and on the right by the size of their text and the frame |
 | 40, 41 | stated boxes that leave the labels no room in the frame |
 | 42 to 50 | marks and titles beside labels low and high and axes running `maxMin` |
+| 51 to 54 | boxes stated at an edge of the frame |
 
 - **What stands over what**: the gridlines of the axis up and the axis across, all drawn; the lines of both axes;
   the error bars of every series, those up and those across in the order of the file; each series' line with its
@@ -226,6 +232,7 @@ area.
 | 66 to 98 | bars reaching past the ends of the axis, along the categories, on a logarithmic axis, in scatter charts |
 | 99 to 110 | negative amounts, stated amounts by point and by reference, one amount for all, one point alone |
 | 111 to 127 | scales that find their own ends round error bars |
+| 128 to 133 | error bars of bubbles |
 
 - **What is drawn**: at every point the half towards less and the half towards more, then the end of each, 4.5
   long whatever the line. A line stating nothing is 0.5 wide in 000000. `errBarType` leaves one half out, an
@@ -244,6 +251,90 @@ area.
 - **Scales that find their own ends** treat the ends of error bars as values, also those of shares, which then
   pass 0 and 100 %.
 
+## Bubble charts
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 13 | nine frames, and four of them with the axes drawn |
+| 14 to 18 | a title, a legend on the right and along the foot, stated boxes |
+| 19 to 36 | `c:bubbleScale` from 0 to 300 and none, sizes that are widths |
+| 37 to 45 | one bubble, equal, very different and very small sizes, 0, two series, negative sizes, none stated |
+| 46 to 53 | titles of the axes, axes drawn round bubbles half and twice as large |
+| 54 to 57 | labels, a trendline and error bars, the border of a negative bubble |
+| 58 to 66 | labels over, under and beside bubbles by the size of their text |
+| 67 to 73 | borders 0.25 to 12 wide, error bars across |
+
+*D* is the shorter side of the frame less 5 pt at every edge, what the title takes and what the legend takes, and
+*s* is `c:bubbleScale` / 100, 1 where none is stated.
+
+- **How large**: the largest bubble is 0.3 *s D* / (1 + 0.3 *s*) across, whatever the axes with their labels and
+  titles take and however large a plot is stated. The others are as much smaller as the roots of their sizes, or as
+  the sizes themselves where `c:sizeRepresents` is `w`.
+- **What is drawn**: nothing for a size of 0 and for a series without sizes. A negative size counts by its amount;
+  its bubble is FFFFFF in the border its series states, or in one 0.75 wide in 000000. Where `c:showNegBubbles` is 0
+  it is not drawn and does not count.
+- **Borders** end 0.24 past the edge of the bubble, however wide they are.
+- **Labels** over, under and beside a bubble begin 2.5 past its edge.
+- **What stands over what**: the gridlines, the axes with their marks, the error bars of every series, the bubbles
+  of each series over those of the one before it, the data labels and the trendlines, the labels of the axes.
+
+## Scales that find their own unit
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 325 | scatter charts, columns and bars at 10, 18 and 28 pt, their frames growing about the length that takes each count |
+| 326 to 377 | a title, a legend on the right and along the foot, titles of the axes |
+| 378 to 455 | an axis without labels, labels in Arial and Malgun Gothic, axes in two sizes |
+| 456 to 481 | names in two lines and turned ones |
+| 482 to 507 | a title beside a legend at 10 pt, display units |
+| 508 to 586 | a data table, a second value axis |
+| 587 to 950 | stated boxes |
+| 951 to 1376 | labels turned by 15 to 90 degrees either way |
+| 1377 to 1535 | 3D columns and bars, under right-angle axes and in perspective |
+| 1536 to 1700 | bubbles, over axes that find their own ends |
+
+Every chart but those of bubbles asks one count: its greatest number is such that the unit 1 divides the axis into
+just so many intervals, 2 into half and 0.5 into twice as many. All lengths are in pt.
+
+- **Unit**: the least of 1, 2 and 5 times a power of ten that goes at most ⌊*L* / *p*⌋ − *f* times into what the axis
+  covers before its ends are moved to whole units, that count at least 1 and at most 10. *L* is the length of the
+  axis, *p* what one label takes of it and *f* how many of them are left free. A label is *w* wide, 7.5 digits of its
+  face whatever it says, and *h* high, the line of the face with the gap it states under a line. Of labels turned by *t*:
+
+| *t* | up the plot | across it |
+| --- | --- | --- |
+| under 45° | *p* = *w* sin *t* + *h* cos *t*, *f* = 2 | *p* = *w* cos *t* + *h* sin *t*, *f* = 0 |
+| 45° | *p* = *w* cos *t* + *h* sin *t*, *f* = 0 | *p* = *w* cos *t* + *h* sin *t*, *f* = 0 |
+| 45° to 90° | *p* = *w* cos *t* + *h* sin *t*, *f* = 0 | not measured |
+| 90° | *p* = *w*, *f* = 0 | *p* = *h*, *f* = 2 |
+
+- **Length**: the frame less 11 at every edge, what the title and the legend take, and the boxes of the titles of the
+  axes and of the labels of display units along that side, without the gaps beside them. The labels of the axes take
+  nothing of it, however many lines they have and however they are turned, nor does a data table or a second pair of
+  axes. An axis without labels is divided as one with them, and each of two value axes by the size of its own.
+- **Stated boxes**: `outer` gives both of its sides, `inner` its width alone, and the length up stays that of the
+  automatic layout. Where the labels beside an `inner` box leave the frame it gives the width it has with them once
+  it is moved in.
+- **3D charts**: the edge of the box along the values as the box would stand in the frame less 11 at every edge, in
+  perspective as it is drawn. Under right-angle axes it is the box fitted as below into the frame less 5.5 at every
+  edge, with 16 in place of 4; all 128 charts take their unit so with every number from 15.25 to 16.25.
+- **Labels across** are left out where the widest of them, lying level, would reach the next: every second, third or
+  further one is drawn from the first on, turned labels too.
+- **Axes of bubbles**: at both ends they cover *s* / 6 more of what they cover without it, from zero on where the least
+  number is under 5/6 of the greatest; there they begin under zero only where the least number is less than that much
+  over it.
+- **The box of a 3D chart** under right-angle axes: with *W* and *H* the sides of the plot inside its labels and *D* the
+  depth of a box of that front, the front is drawn as large as *W* × *H* times the lesser of
+  *W* / (*W* + 4 + *d* sin `rotY`) and *H* / (*H* + 4 + *d* sin `rotX`), *d* = *D* + 0.00265 *W* + 4. The plot area is
+  filled as large as the room of the plot with its labels, in perspective too.
+- **Labels of display units**: the box is that of a title, its words with 3 beside them and 1.5 over and under, up the
+  plot on end. It stands 11 from the edge of the frame, at the plot's top or at its right end, and leaves 6 more
+  between it and the room of the labels.
+- **Titles up the plot** stand in its middle, one longer than the plot from its top on.
+- **Turned labels across** keep as much free at the ends of the plot as the first and the last reach past their ticks:
+  on the side they run to their length times cos *t*, on the other their line times cos *t*. Read at 30 and 45 degrees
+  either way on the right, at 45 on the left (`layers`).
+
 ## Positions half way between two lines of the grid
 
 A position goes to the nearest of the lines 0.24 pt apart that the page holds, one half way between two to the
@@ -255,4 +346,7 @@ it at the edge.
 Not measured: a value axis crossing at a category in a combined chart whose labels stand high, labels low and high
 beside those of groups, stated boxes beside a legend, minor marks and gridlines under a `c:tickMarkSkip`, an axis
 of shares with a linked format of its own, a bar of no length inside the plot with a line round it, stacks over a
-category axis that states where it crosses, and picture fills with a line round them.
+category axis that states where it crosses, picture fills with a line round them, the unit of an axis across whose
+labels are turned by more than 45 and less than 90 degrees, 3D charts with a title, a legend or titles of their axes,
+the plot area of 3D lines, areas and surfaces and of a 3D chart whose layout is stated, labels of display units beside
+turned labels, and titles longer than their plot along its foot and beside a second axis.

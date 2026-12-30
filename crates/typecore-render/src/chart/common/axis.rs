@@ -376,6 +376,27 @@ pub(crate) fn value_axis_marks(
     Ok(out)
 }
 
+/// Which of `labels`, each with its number and its place along an axis across the plot, are drawn: every so
+/// many from the first, the fewest of them left out that keep the widest clear of one another.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `scales`: labels turned by 30, 45 and
+/// 90 degrees were left out by the widths they have lying level, those of one digit at 18 pt, 9.13 pt wide,
+/// where they stood 5.99 pt apart and not at 9.48, those of four, 36.5 pt wide, at 35.6 and not at 37.5.
+fn clear_nth(
+    chart: &Chart<'_, '_>,
+    text: &AxisText,
+    labels: &[(usize, String, f64)],
+) -> Option<u32> {
+    let [(_, _, first), (_, _, second), ..] = labels else {
+        return None;
+    };
+    let widths = labels
+        .iter()
+        .map(|(_, label, _)| chart.measure(&text.look, label));
+    let widest = widths.fold(0.0, f64::max);
+    Some((widest / (second - first).abs() - 1e-9).ceil() as u32)
+}
+
 /// The labels of the same axis. PowerPoint 16.114 drew the labels of the axes of every chart over its
 /// series, their data labels and their trendlines (`testing/powerpoint-probes/chart-drawing`, `layers` and
 /// `scatters`). A deleted axis draws none.
@@ -394,7 +415,14 @@ pub(crate) fn value_axis_labels(
     let turn = text.turn.unwrap_or(0.0);
     let code = axis_code(chart, axis);
     let divisor = unit_divisor(axis);
-    let skip = axis.and_then(|a| a.tick_label_skip);
+    let labels: Vec<(usize, String, f64)> = on_the_axis(scale, &scale.ticks)
+        .map(|(index, tick, ratio)| {
+            let at = standing.along(ratio).0;
+            (index, value_text(tick / divisor, code), at)
+        })
+        .collect();
+    let stated = axis.and_then(|a| a.tick_label_skip);
+    let skip = stated.or_else(|| opts.across.and_then(|_| clear_nth(chart, &text, &labels)));
     // An axis up the plot has its labels beside it, or beside the plot.
     let (beside, anchor) = match (opts.labels, opts.plot_w) {
         (LabelsUp::AlongRight, Some(plot_w)) => (x + plot_w + text.side_offset(), Anchor::Start),
@@ -402,12 +430,10 @@ pub(crate) fn value_axis_labels(
         _ if opts.right => (standing.line + text.side_offset(), Anchor::Start),
         _ => (standing.line - text.side_offset(), Anchor::End),
     };
-    for (index, tick, ratio) in on_the_axis(scale, &scale.ticks) {
+    for (index, value, at) in labels {
         if !draws_nth(index, skip) {
             continue;
         }
-        let at = standing.along(ratio).0;
-        let value = value_text(tick / divisor, code);
         out.extend(if let Some(own) = opts.across {
             text.set_along(chart, (turn, &[value.into()]), (at, 0.0), own.labels)?
         } else if opts.on_box {

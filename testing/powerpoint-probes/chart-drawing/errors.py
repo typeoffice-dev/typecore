@@ -53,6 +53,8 @@ CASES = (
     + [case("lines", amount, "logarithmic", "automatic") for amount in ("fixedVal 5", "fixedVal 25")]
     + [case(kind, amount, "automatic") for kind, amount in (("percent columns", "fixedVal 5"), ("percent columns", "fixedVal 25"), ("percent lines", "percentage 50"))]
     + [case(kind, "fixedVal 0.6", "along", "on ticks") for kind in ("lines", "areas")]
+    # Round bubbles.
+    + [case("bubble", *states) for states in (("fixedVal 25",), *((amount, "crossed") for amount in ("percentage 25", "stdDev 1", "stdErr", "cust")), ("fixedVal 5", "no way"))]
 )
 
 

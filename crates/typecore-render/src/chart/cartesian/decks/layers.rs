@@ -3,8 +3,8 @@
 use serde_json::Value;
 
 use super::parts::{
-    Axes, Crossing, Drawn, ErrorBars, NO_LINE, NO_MARKER, amount, categories, chart_space, filled,
-    labels, lined, marker, numbers, series, trendline,
+    Axes, Crossing, Drawn, ErrorBars, NO_LINE, NO_MARKER, TITLE, amount, categories, chart_space,
+    filled, labels, lined, marker, numbers, series, trendline,
 };
 use crate::chart::rig::parts::{solid, stated, states, stroke, text};
 
@@ -400,7 +400,9 @@ fn axes(chart: &Chart<'_>) -> Axes {
         if has("far") {
             axes.crosses[place] = Crossing::Far;
         }
-        axes.titled[place] = has("titled");
+        if has("titled") {
+            axes.titles[place] = TITLE;
+        }
         if chart.has("axes") {
             axes.drawn[place] = if has("deleted") {
                 Drawn::Grid

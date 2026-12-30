@@ -3,8 +3,8 @@
 use serde_json::Value;
 
 use super::parts::{
-    Axes, Crossing, Drawn, ErrorBars, NO_LINE, amount, chart_space, labels, lined, marker, numbers,
-    series, trendline,
+    Axes, Crossing, Drawn, ErrorBars, NO_LINE, TITLE, amount, chart_space, labels, lined, marker,
+    numbers, series, trendline,
 };
 use crate::chart::rig::parts::{states, text};
 
@@ -61,7 +61,9 @@ fn axes(states: &[&str]) -> Axes {
         axes.drawn = [Drawn::Labels; 2];
     }
     axes.ticked = has("ticked");
-    axes.titled = [has("titled"); 2];
+    if has("titled") {
+        axes.titles = [TITLE; 2];
+    }
     if has("untold") {
         axes.between = [None; 2];
     }

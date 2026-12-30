@@ -7,7 +7,8 @@ use super::axes::is_factor;
 use super::sides::AxisSides;
 use crate::chart::common::axis::{AxisText, END_MARGIN};
 use crate::chart::layout_metrics::{
-    BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, INSET, LABEL_TITLE_GAP, SIDE_LABEL_TOP,
+    BOTTOM_LABEL_ASCENT_SHARE, BOTTOM_LABEL_FOOT, INSET, LABEL_TITLE_GAP, SIDE_LABEL_LEFT,
+    SIDE_LABEL_TOP,
 };
 use crate::chart::scale::{Rect, resolve_layout};
 
@@ -44,6 +45,13 @@ fn factor_auto(layout: &ManualLayout, w: f64, h: f64, region: Rect, auto: Rect) 
 pub(super) fn foot_band(text: &AxisText, extent: f64) -> f64 {
     extent + BOTTOM_LABEL_ASCENT_SHARE * text.metrics.ascent * text.size + BOTTOM_LABEL_FOOT - INSET
         + text.offset
+}
+
+/// The band labels in `text` reaching `extent` px take beside the plot, from the inset, with no title beyond
+/// them: they start [`SIDE_LABEL_LEFT`] in from the frame where the plot would start at the inset, and the
+/// plot stands their offset past the widest.
+pub(super) fn side_band(text: &AxisText, extent: f64) -> f64 {
+    extent + SIDE_LABEL_LEFT - INSET + text.side_offset()
 }
 
 /// The room the second pair's value axis takes on each side of the plot: its labels, its
@@ -98,7 +106,8 @@ impl Bands {
     /// [`SIDE_LABEL_TOP`] between those labels and the frame. In PowerPoint 16.114
     /// (`testing/powerpoint-probes/chart-drawing`, `layers` and `scatters`) an 18 pt value axis up a
     /// plot with nothing under it stood the plot's foot 15.98 pt over the frame's as its top 15.98 pt
-    /// under it, and one along the foot its sides half of its first and its last label in.
+    /// under it, and one along the foot its sides half of its first and its last label in. Labels of 1 and 2 pt
+    /// (`scales`) leave the plot at the edges of `outer`.
     pub(super) fn inner(&self, outer: Rect, auto: bool) -> Rect {
         let mut room = self.labels();
         *(if self.sides.vertical_right {
@@ -113,7 +122,7 @@ impl Bands {
         }) += self.bottom_title;
         let clear = |reach: f64| {
             if auto && reach > 0.0 {
-                SIDE_LABEL_TOP + reach - INSET
+                (SIDE_LABEL_TOP + reach - INSET).max(0.0)
             } else {
                 0.0
             }
@@ -264,8 +273,19 @@ fn kept(at: f64, size: f64, (before, after): (f64, f64), whole: f64) -> (f64, f6
     (moved, size.min(whole - after - moved).max(0.0))
 }
 
+/// What `room` leaves of `rect`.
+pub(super) fn within(rect: Rect, room: SideRoom) -> Rect {
+    Rect::new(
+        rect.x + room.left,
+        rect.y + room.top,
+        (rect.w - room.left - room.right).max(0.0),
+        (rect.h - room.top - room.foot).max(0.0),
+    )
+}
+
 /// The plot a manual plot area layout places in a `frame` whose title and legend leave
-/// `outer`, the parts of the chart taking `bands`.
+/// `outer`, the parts of the chart taking `bands`, and the rectangle it stands in with its labels where they
+/// did not fit in the frame beside it.
 ///
 /// The labels of a plot stated by itself stay in the frame, with the room they have in an outer
 /// rectangle: the plot moves for them, and where it is too large for that it is cut. The axis titles
@@ -277,18 +297,22 @@ pub(super) fn manual_plot(
     (w, h): (f64, f64),
     outer: Rect,
     bands: &Bands,
-) -> Rect {
+) -> (Rect, Option<Rect>) {
     let placed = manual_box(layout, (w, h), outer, bands);
     let room = outer_rooms(bands);
     if layout.target == Some(LayoutTarget::Inner) {
         let (x, width) = kept(placed.x, placed.w, (room.left, room.right), w);
         let (y, height) = kept(placed.y, placed.h, (room.top, room.foot), h);
-        return Rect::new(x, y, width, height);
+        let plot = Rect::new(x, y, width, height);
+        let moved = (plot != placed).then(|| {
+            Rect::new(
+                x - room.left,
+                y - room.top,
+                width + room.left + room.right,
+                height + room.top + room.foot,
+            )
+        });
+        return (plot, moved);
     }
-    Rect::new(
-        placed.x + room.left,
-        placed.y + room.top,
-        (placed.w - room.left - room.right).max(0.0),
-        (placed.h - room.top - room.foot).max(0.0),
-    )
+    (within(placed, room), None)
 }

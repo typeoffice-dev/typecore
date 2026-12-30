@@ -37,6 +37,8 @@ CASES = (
     # One axis that runs the other way, the labels of the other beside it or along either side, and titles.
     + [case(("signed", "ticked", f"{turned} turned", *more)) for turned, other in (("across", "up"), ("up", "across")) for more in ((), (f"{other} low",), (f"{other} high",))]
     + [case(("signed", "ticked", "titled", *more)) for more in ((), ("across high", "up high"), ("across far", "up far"))]
+    # Plots whose boxes stand at one edge of the frame.
+    + [{**case(("drawn", "inner box")), "box": list(box)} for box in ((0, 0.3, 0.6, 0.4), (0.5, 0.3, 0.5, 0.4), (0.3, 0, 0.5, 0.5), (0.3, 0.5, 0.5, 0.5))]
 )
 
 

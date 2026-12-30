@@ -15,7 +15,7 @@ use super::look::{
     Area, BoxedText, LEGEND_PT, Look, PX_PER_PT, ascent, centred_baseline, line_height,
 };
 use crate::chart::common::value_text;
-use crate::chart::scale::{Padding, fitted_bounds, fitted_unit, interval_budget};
+use crate::chart::scale::{MAX_INTERVALS, Padding, fitted_bounds, fitted_unit};
 use crate::error::RenderError;
 use crate::ui_language::unit_name;
 
@@ -185,6 +185,20 @@ impl Plot {
     }
 }
 
+/// The most intervals an automatic axis of `length` px up a plot is divided into, when its labels are
+/// `label_px` high: about one label line for each.
+///
+/// PowerPoint 16.113 for Mac divided a 10 pt axis of 144 px into 7 intervals, one of 163 px into 9 and none
+/// into more than 10.
+pub(super) fn most_intervals(length: f64, label_px: f64) -> u32 {
+    let size = label_px.max(1.0);
+    let count = (length - 1.31 * size) / (1.21 * size);
+    if !count.is_finite() {
+        return 1;
+    }
+    count.floor().clamp(1.0, MAX_INTERVALS) as u32
+}
+
 /// An automatic value axis over `data_min..data_max` drawn `length` px long with labels
 /// `label_px` high: its bounds and step, by the rule PowerPoint's classic charts follow
 /// (a waterfall reaching 333 ran to 350 in fifties, a histogram reaching 14 to 16 in twos,
@@ -200,7 +214,7 @@ pub(super) fn value_ticks(
     let hi0 = stated_max.unwrap_or(auto_hi).max(lo0);
     let unit = stated_unit
         .filter(|u| *u > 0.0)
-        .unwrap_or_else(|| fitted_unit(lo0, hi0, interval_budget(length, label_px, false)));
+        .unwrap_or_else(|| fitted_unit(lo0, hi0, most_intervals(length, label_px)));
     let lo = stated_min.unwrap_or_else(|| (lo0 / unit + 1e-9).floor() * unit);
     let mut hi = stated_max.unwrap_or_else(|| (hi0 / unit - 1e-9).ceil() * unit);
     if hi <= lo {

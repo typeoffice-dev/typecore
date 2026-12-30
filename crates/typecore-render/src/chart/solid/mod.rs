@@ -30,7 +30,7 @@ mod walls;
 pub(crate) use bars::bar_chart;
 pub(crate) use lean::{Lean, Way};
 pub(crate) use pie::pie_chart;
-pub(crate) use plot::{Leans, leans};
+pub(crate) use plot::{Leans, leans, scale_room};
 pub(crate) use series::{Kind, line_or_area_chart};
 pub(crate) use space::unseen;
 pub(crate) use surface::surface_chart;

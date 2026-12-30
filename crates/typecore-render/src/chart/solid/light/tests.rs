@@ -16,7 +16,13 @@ use crate::spec::FillSpec;
 /// A box of 100 by 100 by 100 seen under `view`.
 fn cube(view: &View) -> Space {
     let solid = ([0.0; 3], [100.0; 3]);
-    Space::fit(view, (0.0, 0.0, 815.0, 396.0), (100.0, 100.0, 100.0), solid)
+    Space::fit(
+        view,
+        (0.0, 0.0, 815.0, 396.0),
+        (100.0, 100.0, 100.0),
+        solid,
+        0.0,
+    )
 }
 
 /// A view of a box of one colour and what the faces it shows are drawn in, RRGGBB.

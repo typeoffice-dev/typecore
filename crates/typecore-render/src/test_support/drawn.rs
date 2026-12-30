@@ -148,6 +148,7 @@ fn walk(items: &[Item], at: Affine, above: (bool, Option<Rect>), out: &mut Vec<L
                         Paint::Solid(c) => Some(*c),
                         _ => None,
                     }),
+                    stroked: run.stroke.is_some(),
                     turned: along.y != from.y,
                     turn,
                 }));
@@ -199,6 +200,8 @@ pub struct Run {
     pub y: f64,
     pub size: f64,
     pub fill: Option<ResolvedColor>,
+    /// Whether its letters are stroked, as those a bold run draws under its own where its face holds no bold.
+    pub stroked: bool,
     /// Whether a group above it turns it.
     pub turned: bool,
     /// How far the groups above it turn it, degrees clockwise.

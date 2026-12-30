@@ -91,7 +91,8 @@ pub(super) fn chart_part(slide: &Value) -> String {
     let kind = kind.strip_prefix("errors ").expect("a chart of error bars");
     let has = |state: &str| states.contains(&state);
     let both = kind == "columns and lines";
-    let crossed = kind == "scatter";
+    let bubbles = kind == "bubble";
+    let crossed = bubbles || kind == "scatter";
     let areas = kind.ends_with("areas");
     let bars = kind.ends_with("columns") || kind == "bars";
     let ways: &[Option<&'static str>] = if has("along") {
@@ -109,14 +110,14 @@ pub(super) fn chart_part(slide: &Value) -> String {
     for (i, (rgb, _)) in COLOURS.into_iter().enumerate() {
         let bars = bars || (both && i == 0);
         let lines = kind.ends_with("lines") && !bars;
-        let look = if lines || crossed {
+        let look = if lines || kind == "scatter" {
             lined(rgb, 2.25)
         } else {
             filled(rgb)
         };
         let marker = if bars {
             r#"<c:invertIfNegative val="0"/>"#
-        } else if lines || crossed {
+        } else if lines || kind == "scatter" {
             NO_MARKER
         } else {
             ""
@@ -128,7 +129,12 @@ pub(super) fn chart_part(slide: &Value) -> String {
         });
         let data = if crossed {
             let across = ACROSS.map(|x| Some(x + 0.3 * i as f64));
-            numbers("xVal", &across) + &numbers("yVal", &up) + r#"<c:smooth val="0"/>"#
+            let last = if bubbles {
+                numbers("bubbleSize", &[Some(1.0); 4]) + r#"<c:bubble3D val="0"/>"#
+            } else {
+                r#"<c:smooth val="0"/>"#.to_owned()
+            };
+            numbers("xVal", &across) + &numbers("yVal", &up) + &last
         } else {
             let smooth = if lines { r#"<c:smooth val="0"/>"# } else { "" };
             categories() + &numbers("val", &up) + smooth
@@ -193,6 +199,10 @@ pub(super) fn chart_part(slide: &Value) -> String {
             r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{own}<c:gapWidth val="50"/>{IDS}</c:barChart>"#
         );
         columns + &line_chart(&rest)
+    } else if bubbles {
+        format!(
+            r#"<c:bubbleChart><c:varyColors val="0"/>{drawn}<c:bubbleScale val="20"/>{IDS}</c:bubbleChart>"#
+        )
     } else if crossed {
         format!(
             r#"<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{drawn}{IDS}</c:scatterChart>"#

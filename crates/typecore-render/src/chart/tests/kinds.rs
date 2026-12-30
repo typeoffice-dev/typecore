@@ -140,9 +140,10 @@ fn bubble_chart<'a>(xs: Vec<f64>, ys: &[f64], sizes: Vec<f64>) -> ChartData<'a> 
 }
 
 /// PowerPoint 16.113 for Mac ran x of 10..40 with equal bubbles from 0 to 50, where the
-/// centres alone reach 45.
+/// centres alone reach 45, and 16.114 runs it so whatever the sizes of its bubbles are
+/// (`testing/powerpoint-probes/chart-drawing`, `scales`).
 #[test]
-fn a_bubble_charts_x_axis_reaches_past_its_bubbles_edges() {
+fn a_bubble_charts_axis_reaches_past_its_bubbles_whatever_their_sizes() {
     let x_end = |sizes: Vec<f64>| {
         let c = bubble_chart(
             vec![10.0, 20.0, 30.0, 40.0],
@@ -157,9 +158,8 @@ fn a_bubble_charts_x_axis_reaches_past_its_bubbles_edges() {
             .map(|l| l.0)
             .fold(f64::MIN, f64::max)
     };
-    let bubbles = x_end(vec![3.0; 4]);
-    let dots = x_end(vec![3.0, 0.000_001, 0.000_001, 0.000_001]);
-    assert!(bubbles > dots, "{bubbles} {dots}");
+    assert!((x_end(vec![3.0; 4]) - 50.0).abs() < 1e-9);
+    assert!((x_end(vec![3.0, 0.000_001, 0.000_001, 0.000_001]) - 50.0).abs() < 1e-9);
 }
 
 /// PowerPoint 16.113 for Mac stood a bubble chart's axes at zero when its data ran either

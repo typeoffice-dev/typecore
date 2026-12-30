@@ -148,7 +148,7 @@ pub(crate) fn pie_chart(
 /// most, and its thickness.
 fn stand(view: &View, plot: (f64, f64, f64, f64), reach: f64) -> (Space, f64) {
     let thickness = 2.0 * RADIUS * THICKNESS * view.height_percent.unwrap_or(100.0) / 100.0;
-    let space = Space::around(
+    let space = Space::turned(
         view,
         plot,
         (2.0 * RADIUS, thickness, 2.0 * RADIUS),

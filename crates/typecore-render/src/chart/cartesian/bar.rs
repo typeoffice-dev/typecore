@@ -66,8 +66,7 @@ pub(crate) fn bar_parts(
         return Ok(Vec::new());
     }
     let horizontal = horizontal_bars(chart);
-    let length = if horizontal { plot_rect.2 } else { plot_rect.3 };
-    let Some(plot) = plot_scale(chart, cat_count, length, horizontal)? else {
+    let Some(plot) = plot_scale(chart, cat_count, horizontal)? else {
         return Ok(Vec::new());
     };
     let bars = Bars {
@@ -174,8 +173,7 @@ impl Bars<'_, '_, '_> {
         }
         let border = chart.point_border(bar.series, bar.index)?;
         let (fill, line) = if bar.inverted {
-            let (fill, line) = inverted_look(&bar.color, None);
-            (fill, border.or(line))
+            inverted_look(chart, border)
         } else {
             (chart.point_fill(bar.series, bar.index, bar.color)?, border)
         };
