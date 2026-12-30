@@ -14,6 +14,7 @@ pub const DRAWING: ProductComponents = ProductComponents {
     library: None,
     aliases: &[],
     bindings: a::bindings,
+    tokens: a::token_bindings,
     extensions: &EXTENSIONS,
     facets: &FACETS,
     child_wraps: &[],

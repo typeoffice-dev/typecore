@@ -28,7 +28,7 @@ use crate::node::{Child, ElementPath, Node, Prop, Source};
 use crate::profile::{Profile, Profiles};
 use crate::queries::ProductQueries;
 use crate::units::lexical;
-use crate::{alternate, compatibility, read, rels};
+use crate::{alternate, compatibility, namespace, read, rels};
 
 mod content;
 mod element;

@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_model::relationship::RelKind;
-use typecore_ooxml::TypeBinding;
+use typecore_ooxml::{TokenBinding, TypeBinding};
 
 pub mod alternate;
 pub mod authored;
@@ -102,6 +102,13 @@ pub struct Registry {
     cts: BTreeMap<String, &'static str>,
     /// The elements whose type each complex type is, by complex type.
     elements: BTreeMap<&'static str, BTreeSet<&'static str>>,
+    /// The enumerations attributes take their values from, by the Rust name of each.
+    tokens: BTreeMap<&'static str, Vec<TokenBinding>>,
+}
+
+/// The namespace prefix of a qualified schema name (`a` of `a:CT_Shape3D`).
+pub(crate) fn namespace(qualified: &str) -> &str {
+    qualified.split(':').next().unwrap_or_default()
 }
 
 /// `dgm` → `Dgm`.
@@ -159,7 +166,7 @@ impl Registry {
             product.reserved_names.contains(&name)
                 || product.type_aliases.iter().any(|(a, _)| *a == name)
         };
-        let prefix = |t: &TypeBinding| pascal(t.ct.split(':').next().unwrap_or_default());
+        let prefix = |t: &TypeBinding| pascal(namespace(t.ct));
         let mut names: BTreeMap<&'static str, String> = types
             .values()
             .map(|t| {
@@ -200,13 +207,31 @@ impl Registry {
             }
         }
         let cts = names.iter().map(|(ct, n)| (n.clone(), *ct)).collect();
+        let mut tokens: BTreeMap<&'static str, Vec<TokenBinding>> = BTreeMap::new();
+        for enumeration in (product.tokens)() {
+            tokens
+                .entry(enumeration.rust)
+                .or_default()
+                .push(enumeration);
+        }
         Registry {
             product,
             types,
             names,
             cts,
             elements,
+            tokens,
         }
+    }
+
+    /// The enumeration the value type `value` of a field (`module::Name`, or `Name` in the
+    /// namespace `module`) is: that of the namespace where several bind the name, else the first.
+    /// `None` for a value type that is no enumeration.
+    pub fn enumeration(&self, module: &str, value: &str) -> Option<&TokenBinding> {
+        let (module, name) = value.rsplit_once("::").unwrap_or((module, value));
+        let named = self.tokens.get(name)?;
+        let own = named.iter().find(|t| namespace(t.st) == module);
+        own.or(named.first())
     }
 
     /// The elements whose type is `ct`, sorted.

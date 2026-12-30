@@ -12,7 +12,7 @@ use std::fmt;
 
 use typecore_model::facets::FacetTables;
 use typecore_model::relationship::{RelKind, RelTarget};
-use typecore_ooxml::{ExtensionSet, TypeBinding};
+use typecore_ooxml::{ExtensionSet, TokenBinding, TypeBinding};
 
 use crate::diagnostic::{CORE_CODES, Code, CodeSpec, Problem};
 use crate::node::{Node, Prop};
@@ -210,6 +210,8 @@ pub struct ProductComponents {
     pub aliases: &'static [(&'static str, &'static str)],
     /// The product's schema rows with the shared DrawingML rows.
     pub bindings: fn() -> Vec<TypeBinding>,
+    /// The enumerations the values of those rows are taken from.
+    pub tokens: fn() -> Vec<TokenBinding>,
     /// The element types the product adds at the shared extension points.
     pub extensions: &'static ExtensionSet,
     /// The facet tables a value the registry writes is checked against.

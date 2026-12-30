@@ -3,6 +3,7 @@
 mod common;
 
 mod authored_defaults;
+mod enumerations;
 mod named_file;
 mod path_hash;
 mod pieces;

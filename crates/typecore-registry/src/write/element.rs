@@ -428,12 +428,12 @@ impl<'r> Writer<'r> {
                                 Some(shape_token(&s))
                             }
                             Ok(s) if ty.ct == "a:CT_NonVisualDrawingProps" && f.xml == "id" => {
-                                self.check_facets(ty, f, &s, source);
+                                self.check_value(ty, f, &s, source);
                                 self.register_id(&s);
                                 Some(s)
                             }
                             Ok(s) => {
-                                self.check_facets(ty, f, &s, source);
+                                self.check_value(ty, f, &s, source);
                                 Some(s)
                             }
                             Err(e) => {

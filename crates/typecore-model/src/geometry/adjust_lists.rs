@@ -32,15 +32,10 @@ pub struct StatedPreset {
 }
 
 impl StatedPreset {
-    /// Whether the standard defines the preset: PowerPoint asks to repair a deck holding a name
-    /// it does not define.
-    pub fn is_known(&self) -> bool {
-        preset_adjusts(&self.preset).is_some()
-    }
-
     /// The preset where its `a:avLst` states adjust values PowerPoint asks to repair: some of
     /// the ones the preset takes, another name, or all of them in another order. A preset the
-    /// standard does not define is left to [`is_known`](Self::is_known).
+    /// standard does not define, which PowerPoint asks to repair too, is refused as a value
+    /// outside its enumeration.
     pub fn refused(self) -> Option<RefusedAdjusts> {
         let takes = preset_adjusts(&self.preset)?;
         let names: Vec<&str> = self.stated.iter().map(String::as_str).collect();
@@ -140,15 +135,13 @@ mod tests {
     }
 
     #[test]
-    fn a_preset_the_standard_lacks_is_unknown() {
+    fn a_preset_the_standard_lacks_is_left_to_the_check_of_its_name() {
         let xml = format!(
             r#"<r {A}><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:prstGeom prst="zzUnknown"/><a:prstGeom prst="Rect"><a:avLst/></a:prstGeom><a:prstGeom><a:avLst/></a:prstGeom></r>"#
         );
         let presets = stated_presets(&xml);
-        let unknown = presets.iter().filter(|p| !p.is_known());
-        let names: Vec<&str> = unknown.map(|p| p.preset.as_str()).collect();
-        assert_eq!(names, ["zzUnknown", "Rect", ""]);
-        // What an unknown preset states is left to the name's own check.
+        let names: Vec<&str> = presets.iter().map(|p| p.preset.as_str()).collect();
+        assert_eq!(names, ["rect", "zzUnknown", "Rect", ""]);
         assert_eq!(refused_adjust_lists(&xml), []);
     }
 }

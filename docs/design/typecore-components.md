@@ -66,6 +66,8 @@ pub struct ProductComponents {
     pub aliases: &'static [(&'static str, &'static str)],
     /// The product's schema rows, beside the shared DrawingML rows.
     pub bindings: fn() -> Vec<TypeBinding>,
+    /// The enumerations the values of those rows are taken from.
+    pub tokens: fn() -> Vec<TokenBinding>,
     /// The element types the product adds at the shared extension points.
     pub extensions: &'static ExtensionSet,
     /// The facet tables a value the registry writes is checked against.
@@ -221,7 +223,7 @@ impl Deref for Registry {
 | 태그 목록(`p:CT_TagsData@r:id`가 가리키는 파트) | 제품 코드: 쓰기 단계는 `part_attributes`에 든 속성의 값을 `write_part` 훅에 전달하고, 훅은 쓰기 단계가 보관하는 제품 파트(`new_parts`)에 목록을 더하고 관계를 돌려준다 | 태그가 있는 요소마다 |
 | 빌드 단위(`ProductComponents.units`) | 뿌리 형식(`p:CT_Slide`), 참조 접두사(`slide`), 관계 종류(`SLIDE_RELATIONSHIP`) | 뿌리 노드마다 한 번, 단위를 가리키는 참조마다 |
 | 패키지 작성기가 정하는 속성(`package_writer_sets`) | 등록의 표 | 해당 속성마다 |
-| 확장 요소와 패싯(`extensions`, `facets`) | 등록의 표 | 값과 선택 변형마다 표 조회 |
+| 확장 요소, 패싯, 열거(`extensions`, `facets`, `tokens`) | 등록의 표 | 값과 선택 변형마다 표 조회 |
 | `Box` 컨테이너(`p:CT_GroupShape`로 쓰는 배치 상자) | 제품 코드 | 상자마다 |
 
 - 훅마다 부르는 때: `expand`는 쓰는 요소마다 한 번, `without_conveniences`는 `expand`가 문제를 돌려줄 때, `sketch_requested`와

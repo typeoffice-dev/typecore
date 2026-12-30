@@ -1,15 +1,17 @@
 //! Alternate content, references, fills and preset adjusts.
 
-use typecore_model::geometry::{StatedPreset, preset_names, stated_presets};
+use typecore_model::geometry::{StatedPreset, stated_presets};
 use typecore_model::relationship::ProductTarget;
 
 use super::*;
 
+/// The most values of an enumeration a refused value is told all of.
+const TOKENS_TOLD_WHOLE: usize = 12;
+
 impl<'r> Writer<'r> {
-    /// Refuses a preset geometry the standard lacks in an authored module, and one whose
-    /// `a:avLst` PowerPoint asks to repair: one stating some of the adjust values the preset
-    /// takes, another name, or all of them in another order than the standard's
-    /// ([`StatedPreset::refused`]).
+    /// Refuses a preset geometry whose `a:avLst` PowerPoint asks to repair: one stating some of
+    /// the adjust values the preset takes, another name, or all of them in another order than
+    /// the standard's ([`StatedPreset::refused`]).
     /// Assembling the deck refuses the same lists again on every path into a package; this
     /// one names the source position.
     pub(super) fn check_adjusts(&mut self, xml: &str, source: Option<&Source>) {
@@ -17,22 +19,10 @@ impl<'r> Writer<'r> {
         let declared = format!(
             r#"<r xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{xml}</r>"#
         );
-        let presets = stated_presets(&declared);
-        // A module marked imported keeps a name other producers write, so a deck that carries
-        // one still opens and draws; only what is authored is refused.
-        if self.profile(source) == Some(Profile::Authored) {
-            for StatedPreset { preset, .. } in presets.iter().filter(|p| !p.is_known()) {
-                let message = format!("{preset} is not a preset geometry");
-                self.report(
-                    Diagnostic::new(Code::EnumInvalid, message)
-                        .prop("prst")
-                        .actual(preset.as_str())
-                        .expected(nearest(preset, preset_names(), 5))
-                        .at(source),
-                );
-            }
-        }
-        for refused in presets.into_iter().filter_map(StatedPreset::refused) {
+        for refused in stated_presets(&declared)
+            .into_iter()
+            .filter_map(StatedPreset::refused)
+        {
             let takes = if refused.takes.is_empty() {
                 "none".to_owned()
             } else {
@@ -53,8 +43,8 @@ impl<'r> Writer<'r> {
     }
 
     /// Refuses an attribute value outside the range, length or pattern its simple type allows
-    /// ([`typecore_model::facets`]), naming the source position.
-    pub(super) fn check_facets(
+    /// ([`typecore_model::facets`]) or outside its enumeration, naming the source position.
+    pub(super) fn check_value(
         &mut self,
         ty: &TypeBinding,
         f: &FieldBinding,
@@ -64,6 +54,42 @@ impl<'r> Writer<'r> {
         if let Err(e) = self.registry.product().facets.check(ty.ct, f.xml, value) {
             self.report(value_range(&e).at(source));
         }
+        self.check_token(ty.ct, f.value, f.xml, value, source);
+    }
+
+    /// Refuses `value` in an authored module where `value_ty`, the value type the binding of
+    /// `name` in `ct` names, is an enumeration that does not list it.
+    fn check_token(
+        &mut self,
+        ct: &str,
+        value_ty: &str,
+        name: &str,
+        value: &str,
+        source: Option<&Source>,
+    ) {
+        let registry = self.registry;
+        let Some(listed) = registry.enumeration(namespace(ct), value_ty) else {
+            return;
+        };
+        // A module marked imported keeps a value other producers write, so a deck that carries
+        // one still opens and draws; only what is authored is refused.
+        if listed.tokens.contains(&value) || self.profile(source) != Some(Profile::Authored) {
+            return;
+        }
+        // Every value of a short list helps, of a long one those like the value written.
+        let tokens = listed.tokens.iter().copied();
+        let expected = match listed.tokens.len() <= TOKENS_TOLD_WHOLE {
+            true => tokens.map(str::to_owned).collect(),
+            false => nearest(value, tokens, 5),
+        };
+        let message = format!("{value:?} is not a value of {name}");
+        self.report(
+            Diagnostic::new(Code::EnumInvalid, message)
+                .prop(name)
+                .actual(value)
+                .expected(expected)
+                .at(source),
+        );
     }
 
     /// An `AlternateContent` node of an element of type `ty`: its `Choice` and `Fallback`
@@ -313,7 +339,7 @@ impl<'r> Writer<'r> {
                     let ty = element();
                     self.element(&ty, xml, &BTreeMap::new(), &[Child::Text(t)], source, path)
                 }
-                None => self.simple_element(owner, xml, value_attr, &t, source),
+                None => self.simple_element(owner, xml, value_ty, value_attr, &t, source),
             },
             Fill::Prop(_, value) => self.prop_element(
                 owner, xml, element, value_ty, value_attr, value, source, path,
@@ -322,11 +348,13 @@ impl<'r> Writer<'r> {
     }
 
     /// A simple element of `owner` holding `lexical`, in its value attribute when it has one;
-    /// a value outside the element's simple type is refused at `source`.
+    /// a value outside the element's simple type, whose value type is `value_ty`, is refused at
+    /// `source`.
     fn simple_element(
         &mut self,
         owner: &TypeBinding,
         xml: &str,
+        value_ty: &str,
         value_attr: Option<&str>,
         lexical: &str,
         source: Option<&Source>,
@@ -339,6 +367,7 @@ impl<'r> Writer<'r> {
         {
             self.report(value_range(&e).at(source));
         }
+        self.check_token(owner.ct, value_ty, xml, lexical, source);
         self.note(xml);
         match value_attr {
             Some(attr) => format!("<{xml} {attr}=\"{}\"/>", escape(lexical)),
@@ -383,7 +412,7 @@ impl<'r> Writer<'r> {
             (v, None) => match lexical(value_ty, v) {
                 Ok(s) => {
                     self.check_unit(owner.ct, value_ty, xml, v, source);
-                    self.simple_element(owner, xml, value_attr, &s, source)
+                    self.simple_element(owner, xml, value_ty, value_attr, &s, source)
                 }
                 Err(e) => {
                     self.finding(Code::ValueInvalid, source, format!("{xml}: {e}"));
