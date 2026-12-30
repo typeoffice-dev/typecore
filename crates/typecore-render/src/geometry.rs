@@ -19,7 +19,7 @@ use typecore_model::schema::a;
 
 use crate::page_work::PageWork;
 use crate::polygons::even_odd;
-use crate::three_d::Solids;
+use crate::three_d::{Solids, has_ends};
 use crate::units::EMU_PER_PX;
 
 /// The overlay a shaded path fill mode paints over the shape's own fill.
@@ -159,6 +159,14 @@ impl Geometry {
             .is_some_and(|(def, _)| def.draws_nothing())
     }
 
+    /// Whether a 3D scene raises any path of the geometry ([`Definition::extrudes`]); the fallback
+    /// rectangle it does.
+    pub(crate) fn extrudes(&self) -> bool {
+        self.definition
+            .as_ref()
+            .is_none_or(|(def, _)| def.extrudes())
+    }
+
     /// The definition and the adjust values the geometry states; `None` for the fallback
     /// rectangle.
     pub fn definition(&self) -> Option<(&Definition, &BTreeMap<String, f64>)> {
@@ -241,11 +249,14 @@ impl Geometry {
     /// scene extrudes: one solid of every path `@extrusionOk` leaves on, its
     /// paths combined even-odd and filled with the shape's fill whatever
     /// their shaded modes, and the other paths drawn flat on its face as
-    /// [`Geometry::drawn`] draws them. `None` when the geometry extrudes
-    /// what it draws, one filled path and its lines. PowerPoint 16.114 drew
+    /// [`Geometry::drawn`] draws them. Where some of those are filled, the
+    /// ones that are not are lines on the solid and no part of it. `None`
+    /// when the geometry extrudes the one path it draws. PowerPoint 16.114 drew
     /// a triangle inside a rectangle, both extruded, as a hole with sides,
     /// its `darken` mode unused, and with `@extrusionOk` 0 as a darkened
-    /// triangle on the face (`three-d-placement`, `extok`). `None` too where `solids` has less
+    /// triangle on the face (`three-d-placement`, `extok`). A preset may leave `@extrusionOk` on for
+    /// none of the paths it fills and name its solid with an unfilled one, as `smileyFace` does its
+    /// disc: all it fills lies flat on that. `None` too where `solids` has less
     /// left than combining the paths is worth: the shape is then its lit face alone.
     pub fn drawn_extruded(
         &self,
@@ -259,26 +270,45 @@ impl Geometry {
             .iter()
             .filter(|p| p.stroke || (has_fill && p.fill != PathFill::None))
             .collect();
-        let extruded: Vec<&Path> = drawn
+        let mut extruded: Vec<&Path> = drawn
             .iter()
             .filter(|p| p.extruded && p.fill != PathFill::None)
             .map(|p| &p.path)
             .collect();
-        let decals = drawn.iter().any(|p| !p.extruded);
-        if extruded.is_empty() || (extruded.len() == 1 && !decals) {
-            return Ok(None);
+        let fills_solid = !extruded.is_empty();
+        if !fills_solid {
+            let of_drawn = drawn.iter().copied().filter(|p| p.extruded);
+            extruded = of_drawn.map(|p| &p.path).collect();
+            if extruded.is_empty() {
+                let undrawn = parts.iter().filter(|p| p.extruded);
+                extruded = undrawn.map(|p| &p.path).collect();
+            }
+            if extruded.iter().any(|path| has_ends(path)) {
+                return Ok(None);
+            }
         }
-        let Some(mut cutting) = solids.cutting() else {
-            return Ok(None);
+        let alone = drawn.len() == 1 && drawn[0].extruded;
+        let solid = match extruded.as_slice() {
+            [] => return Ok(None),
+            [_] if alone => return Ok(None),
+            [path] => (*path).clone(),
+            paths => {
+                let Some(mut cutting) = solids.cutting() else {
+                    return Ok(None);
+                };
+                let Some(solid) = even_odd(paths, &mut cutting)? else {
+                    solids.refuse();
+                    return Ok(None);
+                };
+                solids.cut(&cutting);
+                solid
+            }
         };
-        let Some(solid) = even_odd(&extruded, &mut cutting)? else {
-            solids.refuse();
-            return Ok(None);
-        };
-        solids.cut(&cutting);
         let mut fills = Vec::new();
         if has_fill {
-            fills.push((solid.clone(), None));
+            if fills_solid {
+                fills.push((solid.clone(), None));
+            }
             fills.extend(
                 drawn
                     .iter()
@@ -295,14 +325,18 @@ impl Geometry {
     }
 
     /// The paths a 3D scene raises (`@extrusionOk`) of those the shape draws at `w` by `h`: the
-    /// ones it strokes, and where it paints a fill (`has_fill`) the ones it fills.
+    /// ones it fills where it paints a fill (`has_fill`), and where those are none the ones it
+    /// strokes.
     pub(crate) fn raised(&self, w: f64, h: f64, has_fill: bool) -> Result<Vec<Path>, DrawError> {
-        let parts = self.parts(w, h)?.into_iter();
-        Ok(parts
-            .filter(|part| part.stroke || (has_fill && part.fill != PathFill::None))
-            .filter(|part| part.extruded)
-            .map(|part| part.path)
-            .collect())
+        let mut parts = self.parts(w, h)?;
+        parts.retain(|part| part.extruded);
+        let filled = |part: &GeometryPart| has_fill && part.fill != PathFill::None;
+        if parts.iter().any(filled) {
+            parts.retain(filled);
+        } else {
+            parts.retain(|part| part.stroke);
+        }
+        Ok(parts.into_iter().map(|part| part.path).collect())
     }
 
     /// How far the geometry's own text rectangle lies inside the box `w` by

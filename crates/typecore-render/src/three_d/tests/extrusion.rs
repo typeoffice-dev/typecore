@@ -1,6 +1,7 @@
 //! A custom geometry's paths extruded into one solid, and a path stating `extrusionOk="0"`
 //! left on the face.
 
+use typecore_draw::{Path, PathEl};
 use typecore_model::schema::a;
 
 use super::{planes_over, rgb, sides};
@@ -62,4 +63,59 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
     };
     let (extruded, flat) = (walls(""), walls(r#" extrusionOk="0""#));
     assert_eq!(extruded, flat + 2, "{extruded} {flat}");
+}
+
+fn preset(name: &str) -> Geometry {
+    let sp_pr: a::ShapeProperties = xml(&format!(
+        r#"<a:spPr><a:prstGeom prst="{name}"><a:avLst/></a:prstGeom></a:spPr>"#
+    ));
+    Geometry::of(sp_pr.choice.as_ref())
+}
+
+/// A preset that fills none of the paths a scene may raise is raised from the unfilled ones, once,
+/// and all it fills lies flat on that: the eyes of a face are no holes.
+#[test]
+fn a_preset_is_raised_from_the_paths_that_state_its_solid() {
+    let (w, h) = (288.0, 192.0);
+    for name in ["smileyFace", "flowChartMagneticDisk", "flowChartOr"] {
+        let geometry = preset(name);
+        let (mut work, mut notes) = (PageWork::new(PAGE_PLANES), Notes::new());
+        let mut solids = Solids {
+            work: &mut work,
+            notes: &mut notes,
+        };
+        let extruded = geometry.drawn_extruded(w, h, true, &mut solids);
+        let (drawn, solid) = extruded.expect("drawn").expect("a solid of its own");
+        let starts = |path: &Path| {
+            let elements = path.elements().iter();
+            elements
+                .filter(|el| matches!(el, PathEl::MoveTo(_)))
+                .count()
+        };
+        assert_eq!(starts(&solid), 1, "{name}");
+        let Drawn::Layers { fills, .. } = &drawn else {
+            panic!("{name}: {drawn:?}");
+        };
+        let flat = geometry.drawn(w, h, true).expect("drawn");
+        assert_eq!(drawn, flat, "{name}");
+        assert!(!fills.is_empty());
+    }
+}
+
+/// A geometry none of whose paths a scene may raise lies flat in it.
+#[test]
+fn a_geometry_may_state_that_nothing_of_it_is_raised() {
+    for name in [
+        "cube",
+        "can",
+        "bevel",
+        "foldedCorner",
+        "horizontalScroll",
+        "ribbon",
+    ] {
+        assert!(!preset(name).extrudes(), "{name}");
+    }
+    for name in ["rect", "smileyFace", "leftBrace", "straightConnector1"] {
+        assert!(preset(name).extrudes(), "{name}");
+    }
 }

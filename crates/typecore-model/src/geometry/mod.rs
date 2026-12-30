@@ -209,6 +209,12 @@ impl Definition {
         !any_command
     }
 
+    /// Whether a 3-D scene may raise any path of the geometry (`a:path@extrusionOk`).
+    #[must_use]
+    pub fn extrudes(&self) -> bool {
+        self.paths.iter().any(|path| path.extrusion_ok)
+    }
+
     /// The adjust values the geometry takes (`a:avLst`), each with its default formula, in
     /// the order the standard lists them.
     pub fn adjusts(&self) -> impl Iterator<Item = (&str, &str)> {

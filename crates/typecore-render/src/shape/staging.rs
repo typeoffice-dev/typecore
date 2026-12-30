@@ -96,14 +96,17 @@ impl Staged {
         (tones.fill(fill), tones.outline(outline, line))
     }
 
-    /// Leaves an element of `geometry` without the extrusion and the bevel of its format where
-    /// PowerPoint does ([`FLAT_IN_THREE_D`]), and where there is nothing to raise: it `fills`
-    /// nothing and its `line` has no width.
+    /// Leaves an element of `geometry` without the extrusion and the bevel of its format where a
+    /// scene may raise none of its paths, and where there is nothing to raise: it `fills` nothing
+    /// and its `line` has no width. PowerPoint 16.113.4 for Mac drew the presets of which no path
+    /// has `@extrusionOk` on, `cube`, `can`, `bevel` and `foldedCorner`, flat under the scene's
+    /// camera, and extruded and bevelled `rect`, `roundRect`, `smileyFace`, `donut`,
+    /// `flowChartMagneticDisk`, `star5`, `frame` and `plaque`, each of which has one
+    /// (`testing/powerpoint-probes/vrt-variants`, `three-d-presets`).
     pub fn keep_flat(&mut self, geometry: &Geometry, fills: bool, line: Option<&OutlineSpec>) {
-        let flat = |preset| FLAT_IN_THREE_D.contains(&preset);
         let thinnest = !fills && line.is_some_and(|line| line.width <= 0.0);
         if let Some(three_d) = self.three_d.as_mut()
-            && (thinnest || geometry.preset().is_some_and(flat))
+            && (thinnest || !geometry.extrudes())
         {
             three_d.shape = ShapeSpec::default();
         }
@@ -153,13 +156,6 @@ impl Staged {
         })
     }
 }
-
-/// The presets PowerPoint draws under a 3D scene without their extrusion and bevel, their
-/// own paths shading their sides: PowerPoint 16.113.4 for Mac drew `cube`, `can`, `bevel` and
-/// `foldedCorner` flat under the scene's camera, and extruded and bevelled `rect`,
-/// `roundRect`, `smileyFace`, `donut`, `flowChartMagneticDisk`, `star5`, `frame` and `plaque`
-/// alike (`testing/powerpoint-probes/vrt-variants`, `three-d-presets`).
-const FLAT_IN_THREE_D: &[&str] = &["cube", "can", "bevel", "foldedCorner"];
 
 /// Where a shape whose box `to_page` maps onto the page stands in its
 /// group's scene: the map's linear part, and the shape's centre relative

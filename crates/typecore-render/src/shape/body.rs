@@ -1,5 +1,6 @@
 //! What a shape draws in its own box: its face, filled and outlined, flat or in a 3D scene.
 
+use typecore_draw::kurbo::Shape as _;
 use typecore_draw::{
     Affine, DrawError, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, PathEl,
 };
@@ -21,6 +22,24 @@ use crate::transform::Frame;
 /// How far outward of a true inset PowerPoint's PDF strokes a rectangle's
 /// inset line: 3048 EMU, 1/300 inch, in pixels.
 const INSET_OUTWARD_PX: f64 = 3048.0 / 9525.0;
+
+/// How far apart, in px, the boxes of a line and of the solid it runs along may stand.
+const SAME_BOX: f64 = 1e-3;
+
+/// Whether the line along `strokes` runs along the edge of `solid`, so that it is raised with it,
+/// and does not lie on its face alone.
+fn runs_along(strokes: &[Path], solid: &Path) -> bool {
+    let boxes = strokes.iter().map(|path| path.to_kurbo().bounding_box());
+    let Some(lines) = boxes.reduce(|a, b| a.union(b)) else {
+        return true;
+    };
+    let edge = solid.to_kurbo().bounding_box();
+    let near = |a: f64, b: f64| (a - b).abs() <= SAME_BOX;
+    near(lines.x0, edge.x0)
+        && near(lines.y0, edge.y0)
+        && near(lines.x1, edge.x1)
+        && near(lines.y1, edge.y1)
+}
 
 /// What a shape's body is drawn from.
 #[derive(Clone, Copy)]
@@ -235,8 +254,12 @@ pub(crate) fn body(
     } else {
         Align::of(outline)
     };
+    let along = match (&drawn, &solid) {
+        (Drawn::Layers { strokes, .. }, Some(solid)) => runs_along(strokes, solid),
+        _ => true,
+    };
     let raised_line = outline
-        .filter(|_| solid_body)
+        .filter(|_| solid_body && along)
         .and_then(|o| three_d::Line::of(o, input.stroke_scale, paints_fill));
     let face = Face {
         // A shape showing a picture background paints nothing of its own.
