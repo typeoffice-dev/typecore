@@ -11,6 +11,7 @@
 
 mod adjust_lists;
 mod amount;
+mod area;
 mod connector;
 mod eval;
 mod formula;
@@ -35,6 +36,7 @@ use crate::schema::a;
 
 pub use adjust_lists::{RefusedAdjusts, StatedPreset, refused_adjust_lists, stated_presets};
 pub use amount::{of_text, stated_parts};
+pub use area::{combined, covered};
 pub use connector::{
     ConnectorArea, ConnectorFrame, ConnectorRoute, GluedEnd, connector_leaving, connector_route,
     connector_span, nearest_sites, routed_family,

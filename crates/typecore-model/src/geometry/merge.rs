@@ -59,7 +59,7 @@ pub enum MergeError {
 /// The shapes covering a point: shape `i`'s winding number at entry `i`, with no zero at the
 /// end, so that every point no shape covers has the same, empty, value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Cover(Vec<i32>);
+pub(super) struct Cover(Vec<i32>);
 
 impl Cover {
     fn trimmed(mut v: Vec<i32>) -> Self {
@@ -69,8 +69,13 @@ impl Cover {
         Cover(v)
     }
 
+    /// How many times shape `shape` runs around the point.
+    pub(super) fn times(&self, shape: usize) -> i32 {
+        self.0.get(shape).copied().unwrap_or(0)
+    }
+
     fn covers(&self, shape: usize) -> bool {
-        self.0.get(shape).is_some_and(|w| *w != 0)
+        self.times(shape) != 0
     }
 
     /// The covering shapes, by index.
@@ -182,7 +187,7 @@ pub fn merge(shapes: &[Vec<Contour>], op: MergeOp) -> Result<Vec<Merged>, MergeE
 
 /// The accuracy the arrangement is cut to: the bound `linesweeper` takes for its own default,
 /// a few dozen ulps of the largest coordinate and never under a millionth.
-fn accuracy(paths: &[BezPath]) -> f64 {
+pub(super) fn accuracy(paths: &[BezPath]) -> f64 {
     let mut m: f64 = 0.0;
     for p in paths {
         let b = p.bounding_box();
