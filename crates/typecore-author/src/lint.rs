@@ -561,6 +561,20 @@ impl Lint<'_> {
         );
     }
 
+    /// Whether `expr` is a number as a module writes one: a literal, or the name of a number
+    /// JavaScript has no literal for.
+    fn is_number(&self, expr: &Expression<'_>) -> bool {
+        matches!(expr, Expression::NumericLiteral(_)) || self.is_number_name(expr)
+    }
+
+    /// Whether `expr` is `NaN` or `Infinity`, not a binding of the module by that name. A number
+    /// without a literal is written so (`typecore_units::js::number`): an imported SmartArt layout
+    /// states `NaN` as the factor of a rule, as ECMA-376 Part 1, 21.4 has it.
+    fn is_number_name(&self, expr: &Expression<'_>) -> bool {
+        matches!(expr, Expression::Identifier(id)
+            if matches!(id.name.as_str(), "NaN" | "Infinity") && !self.bound.contains(id.name.as_str()))
+    }
+
     /// Checks a value: reports the outermost part outside the subset, and walks into the
     /// parts the subset allows.
     fn value(&mut self, expr: &Expression<'_>) {
@@ -571,7 +585,10 @@ impl Lint<'_> {
             | Expression::NumericLiteral(_)
             | Expression::StringLiteral(_) => {}
             Expression::Identifier(id) => {
-                if !self.bound.contains(id.name.as_str()) && id.name != "undefined" {
+                if !self.bound.contains(id.name.as_str())
+                    && id.name != "undefined"
+                    && !self.is_number_name(expr)
+                {
                     self.expression_outside(id.span);
                 }
             }
@@ -584,10 +601,7 @@ impl Lint<'_> {
                 if matches!(
                     u.operator,
                     UnaryOperator::UnaryNegation | UnaryOperator::UnaryPlus
-                ) && matches!(
-                    u.argument.get_inner_expression(),
-                    Expression::NumericLiteral(_)
-                ) => {}
+                ) && self.is_number(u.argument.get_inner_expression()) => {}
             Expression::ArrayExpression(a) => {
                 for el in &a.elements {
                     match el {
