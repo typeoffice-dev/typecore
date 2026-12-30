@@ -28,6 +28,8 @@
 //! reference. They print the form MS-OI29500 Part 1 §21.1.2.2.4 gives,
 //! in every language, after the short date of the run's language.
 
+use typecore_data::number_format::Names;
+
 use super::Timestamp;
 
 /// The tables there are; any other language prints [`Locale::English`].
@@ -68,6 +70,18 @@ impl Locale {
             }
             _ => Self::English,
         }
+    }
+
+    /// The names of its months and days.
+    fn names(self) -> Option<Names> {
+        Names::of_tag(match self {
+            Self::English => "en-US",
+            Self::German => "de-DE",
+            Self::Korean => "ko-KR",
+            Self::Japanese => "ja-JP",
+            Self::SimplifiedChinese => "zh-CN",
+            Self::TraditionalChinese => "zh-TW",
+        })
     }
 }
 
@@ -119,22 +133,22 @@ fn long_with_weekday(locale: Locale, ts: &Timestamp) -> Option<String> {
     Some(match locale {
         Locale::German => format!(
             "{}, {}. {} {}",
-            weekday_de(ts.weekday)?,
+            weekday(ts.weekday, locale.names()?)?,
             ts.day,
-            month_de(ts.month)?,
+            month(ts.month, locale.names()?, false)?,
             ts.year
         ),
         Locale::Korean => format!(
             "{}년 {} {}일 {}",
             ts.year,
-            month_en(ts.month)?,
+            month(ts.month, Names::ENGLISH, false)?,
             ts.day,
-            weekday_ko(ts.weekday)?
+            weekday(ts.weekday, locale.names()?)?
         ),
         _ => format!(
             "{}, {} {}, {}",
-            weekday_en(ts.weekday)?,
-            month_en(ts.month)?,
+            weekday(ts.weekday, Names::ENGLISH)?,
+            month(ts.month, Names::ENGLISH, false)?,
             ts.day,
             ts.year
         ),
@@ -154,16 +168,26 @@ fn datetime3(locale: Locale, ts: &Timestamp) -> Option<String> {
             ts.year,
             ts.month,
             ts.day,
-            weekday_zh(ts.weekday)?
+            weekday(ts.weekday, locale.names()?)?
         ),
         Locale::TraditionalChinese => format!("{}年{}月{}日", ts.year, ts.month, ts.day),
-        Locale::English => format!("{} {} {}", ts.day, month_en(ts.month)?, ts.year),
+        Locale::English => format!(
+            "{} {} {}",
+            ts.day,
+            month(ts.month, Names::ENGLISH, false)?,
+            ts.year
+        ),
     })
 }
 
 fn datetime4(locale: Locale, ts: &Timestamp) -> Option<String> {
     Some(match locale {
-        Locale::German => format!("{}. {} {}", ts.day, month_de(ts.month)?, ts.year),
+        Locale::German => format!(
+            "{}. {} {}",
+            ts.day,
+            month(ts.month, locale.names()?, false)?,
+            ts.year
+        ),
         Locale::Korean => format!("{}년 {}월 {}일", ts.year, ts.month, ts.day),
         Locale::Japanese => format!("{}年{}月{}日", ts.year, ts.month, ts.day),
         Locale::SimplifiedChinese | Locale::TraditionalChinese => format!(
@@ -171,9 +195,14 @@ fn datetime4(locale: Locale, ts: &Timestamp) -> Option<String> {
             ts.year,
             ts.month,
             ts.day,
-            weekday_zh(ts.weekday)?
+            weekday(ts.weekday, locale.names()?)?
         ),
-        Locale::English => format!("{} {}, {}", month_en(ts.month)?, ts.day, ts.year),
+        Locale::English => format!(
+            "{} {}, {}",
+            month(ts.month, Names::ENGLISH, false)?,
+            ts.day,
+            ts.year
+        ),
     })
 }
 
@@ -183,7 +212,7 @@ fn datetime5(locale: Locale, ts: &Timestamp) -> Option<String> {
         _ => format!(
             "{}-{}-{:02}",
             ts.day,
-            month_en_short(ts.month)?,
+            month(ts.month, Names::ENGLISH, true)?,
             two_digit_year(ts)
         ),
     })
@@ -191,7 +220,11 @@ fn datetime5(locale: Locale, ts: &Timestamp) -> Option<String> {
 
 fn datetime6(locale: Locale, ts: &Timestamp) -> Option<String> {
     Some(match locale {
-        Locale::German => format!("{} {:02}", month_de(ts.month)?, two_digit_year(ts)),
+        Locale::German => format!(
+            "{} {:02}",
+            month(ts.month, locale.names()?, false)?,
+            two_digit_year(ts)
+        ),
         Locale::Korean => format!("{}년 {}월", ts.year, ts.month),
         Locale::Japanese => {
             let (era, year) = japanese_era(ts)?;
@@ -199,13 +232,21 @@ fn datetime6(locale: Locale, ts: &Timestamp) -> Option<String> {
         }
         Locale::SimplifiedChinese => format!("{}年{}月", ts.year, ts.month),
         Locale::TraditionalChinese => chinese_numeral_date(ts)?,
-        Locale::English => format!("{} {:02}", month_en(ts.month)?, two_digit_year(ts)),
+        Locale::English => format!(
+            "{} {:02}",
+            month(ts.month, Names::ENGLISH, false)?,
+            two_digit_year(ts)
+        ),
     })
 }
 
 fn datetime7(locale: Locale, ts: &Timestamp) -> Option<String> {
     Some(match locale {
-        Locale::German => format!("{}-{:02}", month_de_short(ts.month)?, two_digit_year(ts)),
+        Locale::German => format!(
+            "{}-{:02}",
+            month(ts.month, locale.names()?, true)?,
+            two_digit_year(ts)
+        ),
         Locale::Korean => format!("단기 {}년 {}월", dangi_year(ts), ts.month),
         Locale::Japanese => {
             let (era, year) = japanese_era(ts)?;
@@ -218,7 +259,11 @@ fn datetime7(locale: Locale, ts: &Timestamp) -> Option<String> {
         }
         Locale::TraditionalChinese => chinese_numeral_date(ts)?,
         Locale::SimplifiedChinese | Locale::English => {
-            format!("{}-{:02}", month_en_short(ts.month)?, two_digit_year(ts))
+            format!(
+                "{}-{:02}",
+                month(ts.month, Names::ENGLISH, true)?,
+                two_digit_year(ts)
+            )
         }
     })
 }
@@ -286,130 +331,19 @@ fn chinese_numeral_date(ts: &Timestamp) -> Option<String> {
         "{year}年{}月{}日{}",
         kanji_number(ts.month)?,
         kanji_number(ts.day)?,
-        weekday_zh(ts.weekday)?
+        weekday(ts.weekday, Locale::TraditionalChinese.names()?)?
     ))
 }
 
-fn pick<T: Copy>(table: &[T], index: u32) -> Option<T> {
-    table.get(usize::try_from(index).ok()?).copied()
+/// The name of month `m`, from one; none where a year has no such month.
+fn month(m: u32, language: Names, short: bool) -> Option<&'static str> {
+    let at = usize::try_from(m.checked_sub(1)?).ok()?;
+    Some(language.month(at, short)).filter(|name| !name.is_empty())
 }
 
-fn month_en(m: u32) -> Option<&'static str> {
-    pick(
-        &[
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ],
-        m.checked_sub(1)?,
-    )
-}
-
-fn month_en_short(m: u32) -> Option<&'static str> {
-    pick(
-        &[
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ],
-        m.checked_sub(1)?,
-    )
-}
-
-fn month_de(m: u32) -> Option<&'static str> {
-    pick(
-        &[
-            "Januar",
-            "Februar",
-            "März",
-            "April",
-            "Mai",
-            "Juni",
-            "Juli",
-            "August",
-            "September",
-            "Oktober",
-            "November",
-            "Dezember",
-        ],
-        m.checked_sub(1)?,
-    )
-}
-
-fn month_de_short(m: u32) -> Option<&'static str> {
-    pick(
-        &[
-            "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
-        ],
-        m.checked_sub(1)?,
-    )
-}
-
-fn weekday_en(w: u8) -> Option<&'static str> {
-    pick(
-        &[
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-            "Sunday",
-        ],
-        u32::from(w),
-    )
-}
-
-fn weekday_de(w: u8) -> Option<&'static str> {
-    pick(
-        &[
-            "Montag",
-            "Dienstag",
-            "Mittwoch",
-            "Donnerstag",
-            "Freitag",
-            "Samstag",
-            "Sonntag",
-        ],
-        u32::from(w),
-    )
-}
-
-fn weekday_ko(w: u8) -> Option<&'static str> {
-    pick(
-        &[
-            "월요일",
-            "화요일",
-            "수요일",
-            "목요일",
-            "금요일",
-            "토요일",
-            "일요일",
-        ],
-        u32::from(w),
-    )
-}
-
-fn weekday_zh(w: u8) -> Option<&'static str> {
-    pick(
-        &[
-            "星期一",
-            "星期二",
-            "星期三",
-            "星期四",
-            "星期五",
-            "星期六",
-            "星期日",
-        ],
-        u32::from(w),
-    )
+/// The name of day `w` of the week, from Monday as zero.
+fn weekday(w: u8, language: Names) -> Option<&'static str> {
+    Some(language.weekday(usize::from(w), false)).filter(|name| !name.is_empty())
 }
 
 fn to_12_hour(h: u32) -> (u32, &'static str) {
