@@ -23,16 +23,60 @@ use super::*;
 /// advance strays 0.3 pt (kerning probe, slide 1).
 pub const ADVANCE_GRID_PX: f64 = 96.0 / 72.0 / 8.0;
 
-/// A glyph's advance as PowerPoint lays it out: `glyph`'s own advance at
-/// `scale` px per font unit on the nearest step of [`ADVANCE_GRID_PX`],
-/// and its kerning ([`ShapedGlyph::kerning`]) added exactly. Every path
-/// that measures or places glyphs along a line (wrapping, per-character
-/// boxes, path-mode outlines, the PDF text layer) steps the pen by this,
-/// so none can disagree.
+/// The steps between the advances a text lays its glyphs out at, which
+/// its measurer is told
+/// ([`PairedTextMeasurer::with_advance_grid`](crate::PairedTextMeasurer::with_advance_grid)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AdvanceGrid {
+    /// Eighths of a point ([`ADVANCE_GRID_PX`]): the text of shapes.
+    #[default]
+    Eighths,
+    /// 200ths of a point: the text of charts.
+    ///
+    /// Measured in PowerPoint 16.114 for Mac from the glyph origins of its
+    /// PDF export: the data labels `North · Q1 · 18` and `Product A, Q1, 12`
+    /// in 10 pt Calibri step every letter by its own advance to the nearest
+    /// 200th of a point (`N` 6.455, `o` 5.275, `1` 5.07) and end within
+    /// 0.001 pt of their sum, 0.06 to 0.2 from that of the eighths, and the
+    /// plot areas beside such labels stand by the same sums.
+    TwoHundredths,
+}
+
+impl AdvanceGrid {
+    /// The step, in px.
+    #[must_use]
+    pub fn step_px(self) -> f64 {
+        match self {
+            Self::Eighths => ADVANCE_GRID_PX,
+            Self::TwoHundredths => 96.0 / 72.0 / 200.0,
+        }
+    }
+
+    /// `px` on the nearest step: where PowerPoint puts an advance of that
+    /// width.
+    #[must_use]
+    pub fn snap_px(self, px: f64) -> f64 {
+        let step = self.step_px();
+        (px / step).round() * step
+    }
+
+    /// A glyph's advance as PowerPoint lays it out: `glyph`'s own advance
+    /// at `scale` px per font unit on the nearest step, and its kerning
+    /// ([`ShapedGlyph::kerning`]) added exactly. Every path that measures
+    /// or places glyphs along a line (wrapping, per-character boxes,
+    /// path-mode outlines, the PDF text layer) steps the pen by this, so
+    /// none can disagree.
+    #[must_use]
+    pub fn glyph_advance_px(self, glyph: &ShapedGlyph, scale: f64) -> f64 {
+        let kerning = f64::from(glyph.kerning) * scale;
+        self.snap_px(f64::from(glyph.x_advance) * scale - kerning) + kerning
+    }
+}
+
+/// [`AdvanceGrid::glyph_advance_px`] in the text of a shape.
 #[must_use]
 pub fn glyph_advance_px(glyph: &ShapedGlyph, scale: f64) -> f64 {
-    let kerning = f64::from(glyph.kerning) * scale;
-    snap_advance_px(f64::from(glyph.x_advance) * scale - kerning) + kerning
+    AdvanceGrid::Eighths.glyph_advance_px(glyph, scale)
 }
 
 /// How far `<a:rPr @spc>` moves the pen past a character whose own
@@ -57,10 +101,10 @@ pub fn tracked_advance_px(advance_px: f64, tracking_px: f64) -> f64 {
 }
 
 /// `px` on the nearest step of [`ADVANCE_GRID_PX`]: where PowerPoint puts
-/// an advance of that width.
+/// an advance of that width in the text of a shape.
 #[must_use]
 pub fn snap_advance_px(px: f64) -> f64 {
-    (px / ADVANCE_GRID_PX).round() * ADVANCE_GRID_PX
+    AdvanceGrid::Eighths.snap_px(px)
 }
 
 /// The width of `text` shaped in `face` at `font_size_pt`, in px: its

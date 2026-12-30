@@ -34,11 +34,11 @@ pub struct PieceView<'a> {
 }
 
 impl PieceView<'_> {
-    /// The piece's advance in px at `font_size_pt`: its glyphs' advances
-    /// in its own face's units.
+    /// The piece's advance in px at `font_size_pt` in the text of a
+    /// shape: its glyphs' advances in its own face's units.
     #[must_use]
     pub fn advance_px(&self, font_size_pt: f64) -> f64 {
-        advance_px(self.face, self.glyphs, font_size_pt)
+        advance_px(self.face, self.glyphs, font_size_pt, AdvanceGrid::Eighths)
     }
 }
 
@@ -98,13 +98,19 @@ impl FacedSegment {
         })
     }
 
-    /// The segment's advance in px at `font_size_pt`: every piece's
-    /// glyphs in its own face.
+    /// The segment's advance in px at `font_size_pt` in the text of a
+    /// shape: every piece's glyphs in its own face.
     #[must_use]
     pub fn advance_px(&self, font_size_pt: f64) -> f64 {
+        self.advance_on(AdvanceGrid::Eighths, font_size_pt)
+    }
+
+    /// [`Self::advance_px`] with every glyph's advance on `grid`.
+    #[must_use]
+    pub fn advance_on(&self, grid: AdvanceGrid, font_size_pt: f64) -> f64 {
         self.pieces
             .iter()
-            .map(|piece| advance_px(&piece.face, &piece.glyphs, font_size_pt))
+            .map(|piece| advance_px(&piece.face, &piece.glyphs, font_size_pt, grid))
             .sum()
     }
 

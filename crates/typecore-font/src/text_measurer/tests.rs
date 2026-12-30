@@ -425,6 +425,72 @@ fn a_paired_measurer_sums_the_drawn_faces_advances() {
     );
 }
 
+/// The width of a run, its characters' advances and the glyphs it is drawn
+/// with are laid on the grid the measurer states, whether the family's
+/// drawing face gives the widths or its extracted row: Carlito, as wide as
+/// Calibri, ends the last letter of `Product A, Q1, 12` at 10 pt where
+/// PowerPoint 16.114 for Mac did in a chart (66.44 pt), and on the eighths of
+/// a shape at 66.5.
+#[test]
+fn a_run_is_as_wide_as_its_letters_on_the_grid_the_measurer_states() {
+    let bytes = crate::test_fonts::read("Carlito-Regular.ttf").expect("the app font set");
+    let mut buffer = BufferFontResolver::new();
+    buffer.insert("Calibri", FontFace::from_bytes(bytes, 0).unwrap());
+    let script_fonts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let named = BTreeMap::from([("Calibri".to_string(), "Malgun Gothic".to_string())]);
+    let paired = || PairedTextMeasurer::new(&buffer, &script_fonts, &mapping, CjkPlatform::Other);
+    let props = RunProperties {
+        font_family: Some("Calibri".to_string()),
+        ..RunProperties::default()
+    };
+    let (text, style) = ("Product A, Q1, 12", FontStyle::default());
+    let whole_steps = |px: f64, grid: AdvanceGrid| {
+        let steps = px / grid.step_px();
+        (steps - steps.round()).abs() < 1e-6
+    };
+    for (grid, last) in [
+        (AdvanceGrid::TwoHundredths, 66.44),
+        (AdvanceGrid::Eighths, 66.5),
+    ] {
+        let of_face = paired().with_advance_grid(grid);
+        let of_row = paired().with_named_metrics(&named).with_advance_grid(grid);
+        for measurer in [&of_face, &of_row] {
+            let width = measurer.measure_run_width(text, 10.0, style, &props, None);
+            let advances = measurer.measure_run_advances(text, 10.0, style, &props, None);
+            let run = measurer.measure_run_glyphs(text, 10.0, style, &props, None);
+            assert_eq!(run.advances, advances);
+            assert!(
+                (advances.iter().sum::<f64>() - width).abs() < 1e-9,
+                "{grid:?}: {width}"
+            );
+            assert!(
+                advances.iter().all(|&px| whole_steps(px, grid)),
+                "{advances:?}"
+            );
+        }
+        let drawn = of_face.measure_run_glyphs(text, 10.0, style, &props, None);
+        for (advance, glyphs) in drawn.advances.iter().zip(&drawn.glyphs) {
+            let glyph = glyphs.as_ref().expect("a drawn letter").glyphs[0];
+            assert!(
+                (glyph.advance - advance).abs() < 1e-9,
+                "{grid:?}: {glyph:?}"
+            );
+        }
+        let before: f64 = drawn.advances[..text.len() - 1].iter().sum();
+        assert!(
+            (before / PX_PER_PT - last).abs() < 1e-6,
+            "{grid:?}: {before} px"
+        );
+    }
+    let by_default = paired().measure_run_advances(text, 10.0, style, &props, None);
+    assert!(
+        by_default
+            .iter()
+            .all(|&px| whole_steps(px, AdvanceGrid::Eighths))
+    );
+}
+
 /// A family measured by its extracted row takes the row's advances where
 /// another face draws it, and the drawing face's advances otherwise.
 #[test]

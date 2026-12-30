@@ -50,7 +50,7 @@ use crate::lazy::Probe;
 use crate::opentype::FontFace;
 use crate::script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 use crate::shaping::{
-    ShapeOptions, ShapedGlyph, direction_of, glyph_advance_px, shape, shape_with_context,
+    AdvanceGrid, ShapeOptions, ShapedGlyph, direction_of, shape, shape_with_context,
 };
 use crate::text_measure::{Script, classify_script, classify_script_in, is_east_asian_language};
 use crate::text_measurer::FontStyle;

@@ -179,7 +179,7 @@ pub use opentype::{
 };
 pub use script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 pub use shaping::{
-    ADVANCE_GRID_PX, KernThreshold, MissingGlyphAdvance, ShapeOptions, ShapedGlyph,
+    ADVANCE_GRID_PX, AdvanceGrid, KernThreshold, MissingGlyphAdvance, ShapeOptions, ShapedGlyph,
     glyph_advance_px, shape, shape_with_context, shaped_advance, shaped_advance_px,
     shapes_right_to_left, snap_advance_px, tracked_advance_px, tracking_step_px, upright_advance,
 };

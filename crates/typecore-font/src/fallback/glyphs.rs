@@ -3,14 +3,18 @@
 use super::*;
 
 /// Each character's advance across `segments`, in text order, in px at
-/// `font_size_pt`: a shaped cluster's width shared evenly among the
+/// `font_size_pt` on `grid`: a shaped cluster's width shared evenly among the
 /// graphemes it covers, on each grapheme's first character, and zero on
 /// a grapheme's other characters. A kerned pair moves the second
 /// character, a ligature of two letters puts half its width on each,
 /// and a combining mark advances nothing. The advances sum to the
 /// segments' width.
 #[must_use]
-pub fn character_advances(segments: &[FacedSegment], font_size_pt: f64) -> Vec<f64> {
+pub fn character_advances(
+    segments: &[FacedSegment],
+    font_size_pt: f64,
+    grid: AdvanceGrid,
+) -> Vec<f64> {
     let mut out = Vec::new();
     for segment in segments {
         for piece in segment.pieces_in_text_order() {
@@ -24,7 +28,7 @@ pub fn character_advances(segments: &[FacedSegment], font_size_pt: f64) -> Vec<f
             let mut starts: Vec<(usize, f64)> = Vec::new();
             for glyph in piece.glyphs {
                 let at = glyph.cluster as usize;
-                let advance = glyph_advance_px(glyph, scale);
+                let advance = grid.glyph_advance_px(glyph, scale);
                 match starts.iter_mut().find(|(start, _)| *start == at) {
                     Some((_, px)) => *px += advance,
                     None => starts.push((at, advance)),
@@ -104,13 +108,14 @@ pub struct RunGlyphs {
     pub glyphs: Vec<Option<CharacterGlyphs>>,
 }
 
-/// Each character's glyphs across `segments`, in text order, at `font_size_pt`: a
-/// cluster's glyphs on its first character, the face that shaped them on every
-/// character of it. A character no piece holds draws nothing and answers `None`.
+/// Each character's glyphs across `segments`, in text order, at `font_size_pt`, their
+/// advances on `grid`: a cluster's glyphs on its first character, the face that shaped them
+/// on every character of it. A character no piece holds draws nothing and answers `None`.
 #[must_use]
 pub fn character_glyphs(
     segments: &[FacedSegment],
     font_size_pt: f64,
+    grid: AdvanceGrid,
 ) -> Vec<Option<CharacterGlyphs>> {
     let mut out = Vec::new();
     for segment in segments {
@@ -150,7 +155,7 @@ pub fn character_glyphs(
                 let Some(&index) = char_at.get(byte).filter(|&&i| i != usize::MAX) else {
                     continue;
                 };
-                let advance = glyph_advance_px(glyph, scale);
+                let advance = grid.glyph_advance_px(glyph, scale);
                 let at = match pen.iter_mut().find(|(i, _)| *i == index) {
                     Some((_, x)) => {
                         let at = *x;
@@ -177,8 +182,13 @@ pub fn character_glyphs(
     out
 }
 
-/// `glyphs` of `face` as px at `font_size_pt`.
-pub(super) fn advance_px(face: &FontFace, glyphs: &[ShapedGlyph], font_size_pt: f64) -> f64 {
+/// `glyphs` of `face` as px at `font_size_pt`, each on `grid`.
+pub(super) fn advance_px(
+    face: &FontFace,
+    glyphs: &[ShapedGlyph],
+    font_size_pt: f64,
+    grid: AdvanceGrid,
+) -> f64 {
     let upem = f64::from(face.units_per_em());
     if upem == 0.0 {
         return 0.0;
@@ -186,7 +196,7 @@ pub(super) fn advance_px(face: &FontFace, glyphs: &[ShapedGlyph], font_size_pt: 
     let scale = font_size_pt * (96.0 / 72.0) / upem;
     glyphs
         .iter()
-        .map(|glyph| glyph_advance_px(glyph, scale))
+        .map(|glyph| grid.glyph_advance_px(glyph, scale))
         .sum()
 }
 

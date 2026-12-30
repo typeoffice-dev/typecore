@@ -39,7 +39,7 @@ use crate::mapping::FontMapping;
 use crate::opentype::FontFace;
 use crate::script_context::ScriptFontContext;
 use crate::shaping::{
-    KernThreshold, MissingGlyphAdvance, ShapeOptions, VerticalForms, turned_glyph,
+    AdvanceGrid, KernThreshold, MissingGlyphAdvance, ShapeOptions, VerticalForms, turned_glyph,
 };
 use crate::text_measure;
 use crate::text_model::RunProperties;

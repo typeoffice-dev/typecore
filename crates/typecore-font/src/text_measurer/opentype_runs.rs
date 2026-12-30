@@ -289,7 +289,9 @@ impl TextMeasurer for OpentypeTextMeasurer {
             props.lang.as_deref(),
             self.options_for(props, font_size_pt),
         ) {
-            Some(segments) => crate::fallback::character_advances(&segments, font_size_pt),
+            Some(segments) => {
+                crate::fallback::character_advances(&segments, font_size_pt, AdvanceGrid::Eighths)
+            }
             None => per_character_advances(self, text, font_size_pt, style, props, chain),
         }
     }
@@ -310,10 +312,13 @@ impl TextMeasurer for OpentypeTextMeasurer {
             props.lang.as_deref(),
             self.options_for(props, font_size_pt),
         ) {
-            Some(segments) => RunGlyphs {
-                advances: crate::fallback::character_advances(&segments, font_size_pt),
-                glyphs: crate::fallback::character_glyphs(&segments, font_size_pt),
-            },
+            Some(segments) => {
+                let grid = AdvanceGrid::Eighths;
+                RunGlyphs {
+                    advances: crate::fallback::character_advances(&segments, font_size_pt, grid),
+                    glyphs: crate::fallback::character_glyphs(&segments, font_size_pt, grid),
+                }
+            }
             None => RunGlyphs {
                 advances: per_character_advances(self, text, font_size_pt, style, props, chain),
                 glyphs: vec![None; text.chars().count()],

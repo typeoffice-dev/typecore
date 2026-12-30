@@ -35,6 +35,43 @@ fn a_glyph_advances_on_powerpoints_eighth_of_a_point_grid() {
     }
 }
 
+/// The text of a chart steps by 200ths of a point: 10 pt Calibri as
+/// PowerPoint 16.114 for Mac set the data labels `North · Q1 · 18` and
+/// `Product A, Q1, 12`, each letter's origin in the PDF export at the sum of
+/// these. A kerned pair adds its kerning exactly on this grid too.
+#[test]
+fn a_glyph_of_a_chart_advances_on_200ths_of_a_point() {
+    let grid = AdvanceGrid::TwoHundredths;
+    let pt = |units: i32, kerning: i32| {
+        let glyph = ShapedGlyph {
+            glyph: GlyphId(1),
+            cluster: 0,
+            x_advance: units + kerning,
+            x_offset: 0,
+            y_offset: 0,
+            y_advance: 0,
+            kerning,
+        };
+        grid.glyph_advance_px(&glyph, 10.0 * (96.0 / 72.0) / 2048.0) * 72.0 / 96.0
+    };
+    for (what, units, expected) in [
+        ("N", 1322, 6.455),
+        ("o", 1080, 5.275),
+        ("P", 1058, 5.165),
+        ("1", 1038, 5.07),
+        ("Q", 1378, 6.73),
+    ] {
+        let px = pt(units, 0);
+        assert!(
+            (px - expected).abs() < 1e-9,
+            "{what}: {px} pt, PowerPoint {expected}"
+        );
+    }
+    let kerned = pt(1322, -42);
+    assert!((kerned - (6.455 - 420.0 / 2048.0)).abs() < 1e-9, "{kerned}");
+    assert_eq!(AdvanceGrid::default(), AdvanceGrid::Eighths);
+}
+
 use super::*;
 
 /// Latin, Greek and Cyrillic text shapes one glyph per character, as

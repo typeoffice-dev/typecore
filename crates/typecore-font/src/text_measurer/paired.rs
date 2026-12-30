@@ -44,6 +44,9 @@ pub struct PairedTextMeasurer<'a> {
     /// family whose row it reads ([`Self::with_named_metrics`]); none
     /// unless asked.
     named_metrics: Option<&'a BTreeMap<String, String>>,
+    /// The steps the glyphs' advances are laid on; the shapes' unless
+    /// [`Self::with_advance_grid`] said otherwise.
+    advance_grid: AdvanceGrid,
     /// The chain's answer for each set of slots this measurer was asked,
     /// kept for its life ([`ChoiceKey`]).
     choices: Mutex<HashMap<ChoiceKey, Chosen>>,
@@ -110,13 +113,15 @@ struct MeasuredPart {
 
 impl MeasuredPart {
     /// Each character's advance in px at `font_size_pt`: the extracted
-    /// face's advance for a character it maps, placed on PowerPoint's
-    /// advance grid as a drawn advance is, else the drawn one.
-    fn advances(&self, font_size_pt: f64) -> Vec<f64> {
+    /// face's advance for a character it maps, placed on `grid` as a
+    /// drawn advance is, else the drawn one.
+    fn advances(&self, font_size_pt: f64, grid: AdvanceGrid) -> Vec<f64> {
         let drawn = match &self.segment {
-            Some(segment) => {
-                crate::fallback::character_advances(std::slice::from_ref(segment), font_size_pt)
-            }
+            Some(segment) => crate::fallback::character_advances(
+                std::slice::from_ref(segment),
+                font_size_pt,
+                grid,
+            ),
             // A part nothing draws advances nothing.
             None => vec![0.0; self.text.chars().count()],
         };
@@ -128,17 +133,17 @@ impl MeasuredPart {
             .chars()
             .zip(drawn)
             .map(|(c, px)| {
-                named.advance(c).map_or(px, |a| {
-                    crate::shaping::snap_advance_px(f64::from(a) * scale)
-                })
+                named
+                    .advance(c)
+                    .map_or(px, |a| grid.snap_px(f64::from(a) * scale))
             })
             .collect()
     }
 
-    fn width(&self, font_size_pt: f64) -> f64 {
+    fn width(&self, font_size_pt: f64, grid: AdvanceGrid) -> f64 {
         match (&self.segment, self.named) {
-            (Some(segment), None) => segment.advance_px(font_size_pt),
-            _ => self.advances(font_size_pt).iter().sum(),
+            (Some(segment), None) => segment.advance_on(grid, font_size_pt),
+            _ => self.advances(font_size_pt, grid).iter().sum(),
         }
     }
 }
@@ -159,6 +164,7 @@ impl<'a> PairedTextMeasurer<'a> {
             chain: FontChain::new(mapping, cjk_platform),
             line_height_source: LineHeightSource::default(),
             named_metrics: None,
+            advance_grid: AdvanceGrid::default(),
             choices: Mutex::new(HashMap::new()),
             fallbacks: Mutex::new(HashMap::new()),
         }
@@ -173,6 +179,14 @@ impl<'a> PairedTextMeasurer<'a> {
     #[must_use]
     pub fn with_named_metrics(mut self, rows: &'a BTreeMap<String, String>) -> Self {
         self.named_metrics = Some(rows);
+        self
+    }
+
+    /// The same measurer laying the glyphs of a line out at advances on
+    /// `grid`, in every width, advance and glyph it answers.
+    #[must_use]
+    pub fn with_advance_grid(mut self, grid: AdvanceGrid) -> Self {
+        self.advance_grid = grid;
         self
     }
 
@@ -571,7 +585,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     ) -> f64 {
         self.faced_parts(text, font_size_pt, style, props)
             .iter()
-            .map(|part| part.width(font_size_pt))
+            .map(|part| part.width(font_size_pt, self.advance_grid))
             .sum()
     }
 
@@ -585,7 +599,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     ) -> Vec<f64> {
         self.faced_parts(text, font_size_pt, style, props)
             .iter()
-            .flat_map(|part| part.advances(font_size_pt))
+            .flat_map(|part| part.advances(font_size_pt, self.advance_grid))
             .collect()
     }
 
@@ -599,11 +613,13 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     ) -> RunGlyphs {
         let mut out = RunGlyphs::default();
         for part in self.faced_parts(text, font_size_pt, style, props) {
-            out.advances.extend(part.advances(font_size_pt));
+            out.advances
+                .extend(part.advances(font_size_pt, self.advance_grid));
             match &part.segment {
                 Some(segment) => out.glyphs.extend(crate::fallback::character_glyphs(
                     std::slice::from_ref(segment),
                     font_size_pt,
+                    self.advance_grid,
                 )),
                 // A part nothing draws has no glyph.
                 None => out
@@ -703,10 +719,14 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                 );
                 out.advances.push(segment.upright_advance_px(font_size_pt));
                 out.glyphs.push(
-                    crate::fallback::character_glyphs(std::slice::from_ref(&segment), font_size_pt)
-                        .into_iter()
-                        .next()
-                        .flatten(),
+                    crate::fallback::character_glyphs(
+                        std::slice::from_ref(&segment),
+                        font_size_pt,
+                        self.advance_grid,
+                    )
+                    .into_iter()
+                    .next()
+                    .flatten(),
                 );
             }
         }
