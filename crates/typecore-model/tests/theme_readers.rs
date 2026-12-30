@@ -8,8 +8,16 @@ use std::path::{Path, PathBuf};
 fn reader_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![root.join("chartex/read.rs")];
-    for entry in fs::read_dir(root.join("chart/read")).expect("the chart reader folder") {
-        files.push(entry.expect("an entry").path());
+    let mut folders = vec![root.join("chart/read")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).expect("a folder of the chart readers") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
     }
     files
 }
