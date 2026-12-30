@@ -308,3 +308,32 @@ fn an_extrusions_sides_take_the_light_powerpoint_gave_them() {
         }
     }
 }
+
+/// A level line and an upright one have boxes of no height or no width, and the camera turns what
+/// they paint as it does the plane they lie in.
+#[test]
+fn a_box_without_area_turns_with_its_plane() {
+    let turned = flat(a::PresetCameraType::IsometricOffAxis1Right);
+    let looking = Placing {
+        xy: [1.0, 0.0, 0.0, 1.0, -4.0, -3.0],
+        ..Placing::default()
+    };
+    let of = |w: f64, h: f64| Projection::of(&turned, looking, w, h).face_matrix(w, h);
+    let whole = of(200.0, 140.0).expect("a turned plane");
+    for (w, h) in [(200.0, 0.0), (0.0, 140.0)] {
+        let thin = of(w, h).expect("a turned plane");
+        for k in 0..4 {
+            assert!((thin[k] - whole[k]).abs() < 1e-9, "{w} by {h}: {thin:?}");
+        }
+        // The point the camera looks at stays where it is.
+        let (x, y) = (w / 2.0 + 4.0, h / 2.0 + 3.0);
+        let seen = (
+            thin[0] * x + thin[2] * y + thin[4],
+            thin[1] * x + thin[3] * y + thin[5],
+        );
+        assert!(
+            (seen.0 - x).abs() < 1e-9 && (seen.1 - y).abs() < 1e-9,
+            "{seen:?}"
+        );
+    }
+}

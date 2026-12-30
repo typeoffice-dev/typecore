@@ -1,7 +1,10 @@
 //! Lit colours against what PowerPoint drew.
 
-use super::*;
 use std::f64::consts::FRAC_1_SQRT_2;
+
+use typecore_color::{ResolvedColor, Rgb};
+
+use super::*;
 
 fn lit(lighting: &Lighting, hex: u32, normal: Vec3) -> Rgb {
     #[allow(clippy::cast_possible_truncation)]

@@ -11,6 +11,8 @@
 //! | `a:bevelT` | a band inside the outline whose colour follows the preset's profile; under any camera but one looking straight at the face, the profile in depth, from the outline as far behind the face as the bevel is high up to the face, the extrusion's sides starting behind it |
 //! | a camera behind the shape | its back face, with `a:bevelB` as its band, in place of the front, lit by the rig's back lights |
 //! | `a:ln` | paint on the solid, which ends at the line's outer side: bevel, sides and contour start there, and the line is lit by the bevel's slope |
+//! | a picture, a gradient or a pattern | the shape as it is drawn flat, laid over the planes of its solid straight through their depth, each lit by where it faces and seen as the lens shows it ([`laid`]) |
+//! | a line with ends | a solid raised from what the line covers, its caps and its heads with it, and one filled from what each stretch of it bounds with its chord ([`open`]) |
 //! | `@contourW` | a stroke around the solid's front |
 //! | `@prstMaterial="legacyWireframe"` | the solid's edges alone, in black hairlines, with the contour |
 //!
@@ -20,10 +22,10 @@
 //!
 //! # What it does not do
 //!
-//! Under a perspective camera the face's text, picture fill and bevel
-//! keep the nearest affine matrix, since a display list has no projective
-//! one. Straight on a bevel lies flat on its face, the sides run the whole
-//! depth, and `a:bevelB` is drawn only when the camera shows the back.
+//! Under a perspective camera the face's text, and the bevel of a shape in
+//! one colour, keep the nearest affine matrix. Straight on a bevel lies
+//! flat on its face, the sides run the whole depth, and `a:bevelB` is drawn
+//! only when the camera shows the back.
 
 mod backdrop;
 mod bevel;
@@ -32,8 +34,13 @@ mod budget;
 pub(crate) mod camera;
 mod compose;
 mod contour;
+mod laid;
 mod light;
+mod look;
+mod open;
 mod outline;
+mod planes;
+mod relief;
 mod scene;
 mod sheen;
 mod sides;
@@ -43,25 +50,31 @@ mod surface;
 /// The preset rows; a chart style bar's bevel reads its profile through
 /// [`table::bevel_slopes`] and [`table::BEVEL_SAMPLES`].
 pub(crate) mod table;
+mod wave;
 mod wire;
 pub(crate) mod words;
 
 #[cfg(test)]
 mod tests;
 
-use typecore_draw::{Affine, Clip, DrawError, EdgeMode, FillRule, Group, Item, Path};
+use typecore_draw::{Affine, DrawError, Group, Item, Path};
 
 use crate::spec::FillSpec;
 use camera::Projection;
+use laid::sheet;
 use outline::Outline;
-use scene::scene;
-use surface::{clipped, lit};
+use scene::{Stage, scene};
+use surface::{clipped, lit, smooth_clip};
 
+pub(crate) use backdrop::Backdrop;
 pub use body::Line;
 pub(crate) use body::whole;
 pub(crate) use budget::PAGE_PLANES;
 pub use budget::Solids;
+pub(crate) use compose::{Shown, composed, unraised};
 pub use compose::{Solid, compose};
+pub(crate) use look::PictureLook;
+pub(crate) use open::{Open, bounded, has_ends};
 pub use spec::{ThreeD, of_cell, read};
 
 impl ThreeD {
@@ -80,6 +93,18 @@ impl ThreeD {
         } else {
             projection.face_matrix(w, h).map(Affine::new)
         }
+    }
+
+    /// Whether what the camera shows of a shape `w` by `h` depends on where it looks.
+    pub(crate) fn has_pivot(&self, w: f64, h: f64) -> bool {
+        Projection::of(&self.scene, self.placing, w, h).has_pivot()
+    }
+
+    /// Has the camera look at the point `x` and `y` px from the middle of the shape's box.
+    pub(crate) fn look_at(&mut self, (x, y): (f64, f64)) {
+        // The middle of the scene is where the camera looks.
+        self.placing.xy[4] -= x;
+        self.placing.xy[5] -= y;
     }
 
     /// Whether the shape is a solid: it has a depth, a bevel or a contour,
@@ -107,6 +132,16 @@ impl ThreeD {
     }
 }
 
+/// `drawing`, all an element shows flat in its box of `size`, in the scene `three_d`, which raises
+/// nothing.
+pub(crate) fn on_sheet(
+    three_d: &ThreeD,
+    drawing: Vec<Item>,
+    size: (f64, f64),
+) -> Result<Vec<Item>, DrawError> {
+    sheet(three_d, &Stage::of(three_d, size.0, size.1), drawing, size)
+}
+
 /// `face`, the items painting the flat `path` (its fill in `fill`) in a box `w` by `h` px,
 /// drawn inside `three_d`'s scene: the sides behind it, the face lit, its bevel over it. For
 /// a drawing that is no shape, such as a chart's 3D bubble.
@@ -118,11 +153,7 @@ pub(crate) fn lit_face(
     face: Vec<Item>,
     solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, DrawError> {
-    let clip = Clip {
-        path: path.clone(),
-        rule: FillRule::NonZero,
-        edges: EdgeMode::Smooth,
-    };
+    let clip = smooth_clip(path.clone());
     let paths = [path];
     let outline = Outline {
         paths: &paths,
@@ -130,6 +161,7 @@ pub(crate) fn lit_face(
         clip: &clip,
         fill,
         line: None,
+        widest: None,
         width,
         height,
     };

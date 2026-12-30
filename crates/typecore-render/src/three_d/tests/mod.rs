@@ -125,6 +125,7 @@ fn scene_within(
             clip: &clip,
             fill,
             line,
+            widest: None,
             width: w,
             height: h,
         },

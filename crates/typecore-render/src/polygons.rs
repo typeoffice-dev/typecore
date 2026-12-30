@@ -8,8 +8,12 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use typecore_draw::kurbo::{CubicBez, ParamCurve, ParamCurveDeriv, Point as CurvePoint, QuadBez};
+use typecore_draw::kurbo::{
+    BezPath, CubicBez, ParamCurve, ParamCurveDeriv, Point as CurvePoint, QuadBez, Rect as CurveBox,
+    Shape as _,
+};
 use typecore_draw::{DrawError, Path, PathBuilder, PathEl, Point, Polyline};
+use typecore_model::geometry::combined;
 
 use crate::page_work::PageWork;
 
@@ -38,8 +42,13 @@ const OUTLINE_LINES: usize = 1 << 19;
 /// The steps a line takes to be cut and kept, a step the time a corner takes to be looked at.
 const STEPS_A_LINE: u64 = 16;
 
-/// What cutting the paths of one outline into lines, and looking which of them lies in which,
-/// may still take.
+/// The steps a line or a curve takes to be fitted among the others where outlines are cut at their
+/// crossings, and those a pair of them that may cross takes besides.
+const STEPS_A_SIDE: u64 = 1 << 11;
+const STEPS_A_CROSSING: u64 = 1 << 12;
+
+/// What cutting the paths of one outline into lines, looking which of them lies in which and
+/// cutting them at their crossings may still take.
 #[derive(Clone, Copy, Debug)]
 pub struct Cutting {
     steps: PageWork,
@@ -75,6 +84,40 @@ impl Cutting {
     /// Takes `times` times looking which of `polygons` lies in which: whether that was left.
     pub(crate) fn look(&mut self, polygons: &[Polygon], times: u64) -> bool {
         self.steps.take(looks(polygons).saturating_mul(times))
+    }
+
+    /// The outline of a part of what `paths` cover ([`combined`]); `None` for a coordinate that is
+    /// not finite, or where cutting the paths at their crossings takes more than is left.
+    pub(crate) fn combined(
+        &mut self,
+        paths: &[BezPath],
+        covers: impl Fn(&dyn Fn(usize) -> i32) -> bool,
+    ) -> Option<BezPath> {
+        self.cross(paths).then(|| combined(paths, covers)).flatten()
+    }
+
+    /// Takes what cutting `paths` at their crossings takes: whether it was left. No more pairs of
+    /// their lines and curves cross than have boxes that meet.
+    fn cross(&mut self, paths: &[BezPath]) -> bool {
+        let mut boxes: Vec<CurveBox> = Vec::new();
+        for path in paths {
+            let sides = path.segments().count() as u64;
+            if !path.is_finite() || !self.steps.take(sides.saturating_mul(STEPS_A_SIDE)) {
+                return false;
+            }
+            boxes.extend(path.segments().map(|side| side.bounding_box()));
+        }
+        boxes.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        for (index, at) in boxes.iter().enumerate() {
+            let beside = boxes[index + 1..].iter().take_while(|b| b.x0 <= at.x1);
+            for other in beside {
+                let meets = other.y0 <= at.y1 && at.y0 <= other.y1;
+                if !self.steps.take(if meets { STEPS_A_CROSSING } else { 1 }) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 
@@ -453,7 +496,7 @@ fn reversed(els: &[PathEl]) -> Vec<PathEl> {
 
 #[cfg(test)]
 mod tests {
-    use typecore_draw::kurbo::{Ellipse, Shape as _};
+    use typecore_draw::kurbo::Ellipse;
 
     use super::*;
 

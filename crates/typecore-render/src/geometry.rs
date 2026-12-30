@@ -294,6 +294,17 @@ impl Geometry {
         Ok(Some((Drawn::Layers { fills, strokes }, solid)))
     }
 
+    /// The paths a 3D scene raises (`@extrusionOk`) of those the shape draws at `w` by `h`: the
+    /// ones it strokes, and where it paints a fill (`has_fill`) the ones it fills.
+    pub(crate) fn raised(&self, w: f64, h: f64, has_fill: bool) -> Result<Vec<Path>, DrawError> {
+        let parts = self.parts(w, h)?.into_iter();
+        Ok(parts
+            .filter(|part| part.stroke || (has_fill && part.fill != PathFill::None))
+            .filter(|part| part.extruded)
+            .map(|part| part.path)
+            .collect())
+    }
+
     /// How far the geometry's own text rectangle lies inside the box `w` by
     /// `h` pixels, left, top, right and bottom, in pixels: what a rounded
     /// corner or an ellipse adds to the `a:bodyPr` insets, as the layout
@@ -382,4 +393,4 @@ fn part(path: &GeometryPath, scale: f64) -> Option<GeometryPart> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

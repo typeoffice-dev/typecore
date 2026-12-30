@@ -3,7 +3,8 @@ use typecore_draw::PathEl;
 use super::*;
 use crate::test_support::xml;
 
-fn preset(name: &str) -> Geometry {
+/// The preset `name` with no adjust value of its own.
+pub(crate) fn preset(name: &str) -> Geometry {
     let g: a::PresetGeometry2D = xml(&format!(
         r#"<a:prstGeom prst="{name}"><a:avLst/></a:prstGeom>"#
     ));

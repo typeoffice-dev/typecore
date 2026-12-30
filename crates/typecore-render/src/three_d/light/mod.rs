@@ -2,7 +2,7 @@
 //! through the material's row, and the back of a shape by the
 //! [`LightRow`] measured for it.
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Shade;
 use typecore_model::schema::{a::LightRigDirection, a::LightRigType, a::PresetMaterialType};
 
 use super::camera::rotation;
@@ -87,65 +87,17 @@ fn mirrored_turn(m: &[Vec3; 3]) -> [Vec3; 3] {
     out
 }
 
-/// The numbers a lit colour is made of for one surface direction:
-/// `channel * gain + added` for red, green and blue, in 8-bit channel
-/// units, at an opacity of `alpha`. The three are equal unless the rig's
-/// lights are coloured.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Shade {
-    /// What the surface multiplies each channel by.
-    pub gain: [f64; 3],
-    /// What it adds to each channel.
-    pub added: [f64; 3],
-    /// How much of what lies behind it the surface covers: below 1 for
-    /// a translucent material.
-    pub alpha: f64,
-}
-
-impl Shade {
-    /// Whether the surface shows what lies behind it.
-    #[must_use]
-    pub(crate) fn translucent(&self) -> bool {
-        self.alpha < 1.0
-    }
-
-    /// This shade, which gives a colour as it shows over white, as the
-    /// colour under an opacity of `alpha` that shows the same over white:
-    /// `fill * gain + added = alpha * shown + 255 (1 - alpha)`. A row
-    /// fitted on what a translucent surface showed over a white page is
-    /// a fit of what it shows premultiplied, so this is that row under
-    /// the opacity law, and over anything but white the page shows
-    /// through it.
-    #[must_use]
-    pub(crate) fn under(self, alpha: f64) -> Self {
-        let clear = 255.0 * (1.0 - alpha);
-        Self {
-            gain: self.gain.map(|g| g / alpha),
-            added: self.added.map(|a| (a - clear) / alpha),
-            alpha: self.alpha * alpha,
-        }
-    }
-
-    /// `colour` lit by this shade, its alpha times the shade's.
-    #[must_use]
-    pub(crate) fn apply(self, colour: ResolvedColor) -> ResolvedColor {
-        let channel = |c: u8, k: usize| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            {
-                f64::from(c)
-                    .mul_add(self.gain[k], self.added[k])
-                    .round()
-                    .clamp(0.0, 255.0) as u8
-            }
-        };
-        ResolvedColor::new(
-            Rgb::new(
-                channel(colour.rgb.r, 0),
-                channel(colour.rgb.g, 1),
-                channel(colour.rgb.b, 2),
-            ),
-            colour.alpha * self.alpha,
-        )
+/// `shade`, which gives a colour as it shows over white, as the colour under an opacity of
+/// `alpha` that shows the same over white: `fill * gain + added = alpha * shown + 255 (1 -
+/// alpha)`. A row fitted on what a translucent surface showed over a white page is a fit of what
+/// it shows premultiplied, so this is that row under the opacity law, and over anything but white
+/// the page shows through it.
+fn under(shade: Shade, alpha: f64) -> Shade {
+    let clear = 255.0 * (1.0 - alpha);
+    Shade {
+        gain: shade.gain.map(|g| g / alpha),
+        added: shade.added.map(|a| (a - clear) / alpha),
+        alpha: shade.alpha * alpha,
     }
 }
 
@@ -198,6 +150,16 @@ impl Lighting {
     #[must_use]
     pub(crate) fn without_depth(mut self) -> Self {
         if let Some(row) = table::sheet_of(&self.material.material) {
+            self.material = row;
+        }
+        self
+    }
+
+    /// This lighting for a solid painted with more than one colour, a picture above all, on which
+    /// PowerPoint lights some materials by a row of its own.
+    #[must_use]
+    pub(crate) fn painted(mut self) -> Self {
+        if let Some(row) = table::painted_of(&self.material.material) {
             self.material = row;
         }
         self
@@ -315,7 +277,10 @@ impl Lighting {
             let alpha = c.at(facing);
             (alpha, 1.0 / alpha)
         });
-        let lit = diffuse.map(|d| kept * m.diffuse.mul_add(d, m.ambient));
+        let lit = [0, 1, 2].map(|c| {
+            let tinted = m.tint * lobes[c] / 255.0;
+            kept * (m.diffuse.mul_add(diffuse[c], m.ambient) + tinted)
+        });
         let mut added = lobes.map(|s| lobe_scale.mul_add(s, mix * m.edge.toward));
         for (sum, lit) in added.iter_mut().zip(lit) {
             *sum = (255.0 * m.white).mul_add(lit, *sum);
@@ -403,7 +368,7 @@ impl Lighting {
             view,
         );
         match self.material.coverage {
-            Some(coverage) => shade.under(coverage.at(dot(mirrored, view))),
+            Some(coverage) => under(shade, coverage.at(dot(mirrored, view))),
             None => shade,
         }
     }

@@ -1,6 +1,9 @@
-//! How opaque an element is painted, by which soft edges tell its silhouette from its fill.
+//! How opaque an element is painted: by it soft edges tell its silhouette from its fill, and the
+//! light on it the colour it falls on.
 
-use typecore_draw::{GradientStop, Item, Paint};
+use std::slice;
+
+use typecore_draw::{GradientStop, Item, Paint, PlanePaint, Solid, Surface};
 
 /// The opacity under which a paint is taken for none, and the one an element is given whose painting
 /// a filter inside it decides: its silhouette is then every pixel it paints.
@@ -19,6 +22,43 @@ fn least(opacities: impl Iterator<Item = f64>) -> f64 {
     opacities.fold(1.0, f64::min)
 }
 
+/// The one opacity `item` is painted in all over; `None` where its paints differ, and where a
+/// filter, a mask or a picture's own pixels decide it.
+pub(crate) fn even(item: &Item) -> Option<f64> {
+    let one = slice::from_ref(item);
+    let (faintest, strongest) = (faintest(one), strongest(one)?);
+    (strongest - faintest < 1e-9).then_some(faintest)
+}
+
+/// The opacity of the strongest paint `items` are drawn with; `None` where something else than
+/// their paints decides it.
+fn strongest(items: &[Item]) -> Option<f64> {
+    items.iter().try_fold(0.0, |most: f64, item| {
+        let of_item = match item {
+            Item::Path(path) => {
+                let fill = path.fill.as_ref().map(|fill| strongest_of(&fill.paint));
+                let stroke = path.stroke.as_ref().map(|line| strongest_of(&line.paint));
+                fill.unwrap_or(Some(0.0))?.max(stroke.unwrap_or(Some(0.0))?)
+            }
+            Item::Group(group) if group.filter.is_none() && group.mask.is_none() => {
+                group.opacity.get() * strongest(&group.items)?
+            }
+            _ => return None,
+        };
+        Some(most.max(of_item))
+    })
+}
+
+fn strongest_of(paint: &Paint) -> Option<f64> {
+    let along = |stops: &[GradientStop]| stops.iter().map(|s| s.color.alpha).fold(0.0, f64::max);
+    match paint {
+        Paint::Solid(color) => Some(color.alpha),
+        Paint::Linear(gradient) => Some(along(gradient.stops.as_slice())),
+        Paint::Radial(gradient) => Some(along(gradient.stops.as_slice())),
+        Paint::Pattern(pattern) => strongest(&pattern.items),
+    }
+}
+
 fn of_item(item: &Item) -> f64 {
     let painted = |fill: Option<&Paint>, stroke: Option<&Paint>| {
         least([fill, stroke].into_iter().flatten().map(of_paint))
@@ -35,8 +75,24 @@ fn of_item(item: &Item) -> f64 {
         Item::Picture(picture) => picture.opacity.get(),
         Item::Group(group) if group.filter.is_some() || group.mask.is_some() => 0.0,
         Item::Group(group) => group.opacity.get() * faintest(&group.items),
-        Item::Warp(warp) => faintest(&warp.source().items),
+        Item::Warp(warp) => {
+            let drawing = faintest(&warp.source().items);
+            match warp.surface() {
+                Surface::Sheet(_) => drawing,
+                Surface::Solid(solid) => of_solid(solid, drawing),
+            }
+        }
     }
+}
+
+/// The opacity of the faintest plane of `solid`, whose drawing is `drawing` opaque.
+fn of_solid(solid: &Solid, drawing: f64) -> f64 {
+    let shades = solid.shades().iter().flat_map(|shades| shades.all());
+    let painted = solid.planes().iter().map(|plane| match plane.paint {
+        PlanePaint::Drawing => drawing,
+        PlanePaint::Colour(colour) => colour.alpha,
+    });
+    least(shades.map(|(_, shade)| shade.alpha)) * least(painted)
 }
 
 fn of_paint(paint: &Paint) -> f64 {

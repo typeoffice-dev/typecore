@@ -192,6 +192,7 @@ fn a_shape_of_many_immense_paths_takes_what_the_page_has_left() {
         clip: &clip,
         fill: &fill,
         line: None,
+        widest: None,
         width: 200.0,
         height: 100.0,
     };

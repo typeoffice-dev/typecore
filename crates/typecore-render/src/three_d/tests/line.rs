@@ -250,11 +250,12 @@ fn a_hole_s_bevel_runs_into_the_solid() {
     );
     let strips = paths(&out.over);
     assert_eq!(strips.len(), 8);
-    let (.., y1) = extent(&strips[4].path);
-    let (_, y0, ..) = extent(&strips[4].path);
+    let round_the_hole: Vec<_> = strips[4..].iter().map(|s| extent(&s.path)).collect();
     assert!(
-        (y0 - 22.0).abs() < 1e-6 && (y1 - 30.0).abs() < 1e-6,
-        "above the hole: {y0} {y1}"
+        round_the_hole
+            .iter()
+            .any(|(_, y0, _, y1)| (y0 - 22.0).abs() < 1e-6 && (y1 - 30.0).abs() < 1e-6),
+        "one lies above the hole: {round_the_hole:?}"
     );
 }
 

@@ -52,7 +52,7 @@ pub(crate) use camera::{
 };
 pub(crate) use glances::BACK_GLANCES;
 pub(crate) use legacy_back::{LEGACY_BACK_LIGHTS, LEGACY_BACK_TINTS};
-pub(crate) use materials::{MATERIALS, SHEETS};
+pub(crate) use materials::{MATERIALS, PAINTED, SHEETS};
 pub(crate) use rigs::RIGS;
 pub(crate) use tints::BACK_TINTS;
 
@@ -168,6 +168,9 @@ pub(crate) struct MaterialRow {
     /// What the fill is multiplied by whatever light falls on it.
     pub ambient: f64,
     pub lobes: [Lobe; 2],
+    /// How much of the lobes' light is added once more, times the colour it falls on (1 for
+    /// white).
+    pub tint: f64,
     /// Whether a lobe peaks where the surface faces halfway between the
     /// light and the eye (`n . h`) rather than where the light's
     /// reflection meets the eye (`r . v`).
@@ -200,6 +203,20 @@ pub(crate) fn material_of(material: &PresetMaterialType) -> &'static MaterialRow
 pub(crate) fn sheet_of(material: &PresetMaterialType) -> Option<&'static MaterialRow> {
     let material = lit_as(material);
     SHEETS.iter().find(|row| row.material == material)
+}
+
+/// The row a material is drawn with on a solid painted with more than one colour, where
+/// PowerPoint lights it otherwise than one colour; `None` where it draws it the same.
+///
+/// Such a solid is lit as a shape of no depth is: a picture raised by a bevel showed `softEdge`
+/// with the lobes of its row in [`SHEETS`] and without the whitening toward the rim that one
+/// colour has, and `clear`, `dkEdge`, `flat` and `plastic`, which have no row there, as they draw
+/// one colour. `metal`, measured on every colour of that picture, has a row of its own.
+#[must_use]
+pub(crate) fn painted_of(material: &PresetMaterialType) -> Option<&'static MaterialRow> {
+    let own = lit_as(material);
+    let row = PAINTED.iter().find(|row| row.material == own);
+    row.or_else(|| sheet_of(material))
 }
 
 /// A diffuse light: where it comes from and how strongly it lights a

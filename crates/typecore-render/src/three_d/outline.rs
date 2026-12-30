@@ -25,6 +25,8 @@ pub(crate) struct Outline<'a> {
     pub fill: &'a FillSpec,
     /// The shape's line, which the solid is raised with.
     pub line: Option<Line>,
+    /// The widest a bevel may be where that is not for the shape's box and its line to say.
+    pub widest: Option<f64>,
     pub width: f64,
     pub height: f64,
 }
@@ -35,7 +37,8 @@ pub(super) struct Cut {
     pub polygons: Vec<Polygon>,
     /// What the sides run along: the edge moved out to the outer side of the shape's line.
     pub solid: Vec<Polygon>,
-    /// What the bevels are drawn along, finer; none without a bevel.
+    /// What the bevels are drawn along, finer, each facing out of the solid on the left of its
+    /// run; none without a bevel.
     pub fine: Vec<Polygon>,
     /// What the contour follows: in depth, and along the outer side of a line, finer. None for a
     /// solid seen straight on whose contour runs along the shape's own edge.
@@ -112,7 +115,7 @@ fn bevel_outline(
     let fine = outline.fine(outline.paths, cutting)?;
     Ok(fine
         .filter(|fine| outline.moves(fine, cutting))
-        .map(|fine| outline.solid(&fine)))
+        .map(|fine| outline.solid(&body::oriented(fine))))
 }
 
 /// How many times the outline of a shape with a line is moved, out to the line's outer side, in to
@@ -219,6 +222,9 @@ impl Outline<'_> {
     /// The widest a bevel may be: half the solid's shorter side, and half
     /// the line of a shape raised as its line alone.
     pub(super) fn widest_bevel(&self) -> f64 {
+        if let Some(widest) = self.widest {
+            return widest;
+        }
         let half = self.width.min(self.height) / 2.0;
         match &self.line {
             Some(line) if !line.filled => line.width / 2.0,

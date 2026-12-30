@@ -1,7 +1,10 @@
 use typecore_draw::{PathEl as El, Point as P};
 
+use typecore_draw::kurbo::{BezPath, PathEl as KurboEl, Point as KurboPoint, Shape};
+
 use super::*;
 use crate::fill::tests::{ROUND_JOINS, opaque};
+use crate::polygons::Cutting;
 use crate::spec::line::{ArrowSize, ArrowType, DashStyle, LineFill};
 
 fn outline(compound: Compound) -> OutlineSpec {
@@ -309,4 +312,90 @@ fn a_line_of_width_0_only_stops_under_its_head() {
         })
         .expect("a cut");
     assert!(cut.y0 <= -1.0 && cut.y1 >= 1.0, "{cut:?}");
+}
+
+/// The outline of what the line of `outline` covers along `path`, 16 px wide, as a curve to look
+/// places up in.
+fn covered(outline: &OutlineSpec, path: &Path) -> BezPath {
+    line_area(
+        outline,
+        &[path],
+        16.0,
+        &ROUND_JOINS,
+        &mut Cutting::new(1 << 24),
+    )
+    .expect("valid")
+    .expect("an area")
+    .to_kurbo()
+}
+
+fn within(area: &BezPath, (x, y): (f64, f64)) -> bool {
+    area.winding(KurboPoint::new(x, y)) != 0
+}
+
+#[test]
+fn a_line_covers_what_its_caps_do_and_no_less_for_its_dashes() {
+    let mut o = outline(Compound::Single);
+    o.dash = DashStyle::Dash;
+    let area = |cap| {
+        let line_of = OutlineSpec { cap, ..o.clone() };
+        covered(&line_of, &line()).area().abs()
+    };
+    assert!((area(None) - 3200.0).abs() < 1.0);
+    assert!((area(Some(Cap::Square)) - 3456.0).abs() < 1.0);
+    let round = 3200.0 + std::f64::consts::PI * 64.0;
+    assert!((area(Some(Cap::Round)) - round).abs() < 1.0);
+}
+
+#[test]
+fn the_stripes_of_a_compound_line_are_apart_to_their_very_ends() {
+    let double = outline(Compound::Double);
+    let area = covered(&double, &line());
+    for x in [0.01, 100.0, 199.99] {
+        assert!(!within(&area, (x, 0.0)), "the gap at {x}");
+        assert!(within(&area, (x, -6.0)) && within(&area, (x, 6.0)), "{x}");
+    }
+    // Along a path that closes it is one band.
+    let square = path(&[(0.0, 0.0), (90.0, 0.0), (90.0, 90.0), (0.0, 90.0)], true);
+    let area = covered(&double, &square);
+    assert!(within(&area, (45.0, 0.0)) && !within(&area, (45.0, 45.0)));
+}
+
+#[test]
+fn a_line_and_its_head_share_one_outline() {
+    let mut o = triangle_tail();
+    o.compound = Compound::Single;
+    let area = covered(&o, &line());
+    let outlines = area
+        .elements()
+        .iter()
+        .filter(|el| matches!(el, KurboEl::MoveTo(_)))
+        .count();
+    assert_eq!(outlines, 1);
+    // A large head is five lines long and wide, and ends where the line does.
+    assert!(within(&area, (122.0, 38.0)) && !within(&area, (118.0, 38.0)));
+    let bounds = area.bounding_box();
+    assert!((bounds.x1 - 200.0).abs() < 0.1 && (bounds.height() - 80.0).abs() < 0.1);
+}
+
+#[test]
+fn an_area_past_what_the_cutting_has_left_is_none() {
+    let double = outline(Compound::Double);
+    let left = &mut Cutting::new(4);
+    let area = line_area(&double, &[&line()], 16.0, &ROUND_JOINS, left);
+    assert_eq!(area, Ok(None));
+    assert_eq!(left.left(), 0);
+}
+
+#[test]
+fn the_box_of_a_line_holds_its_corners_its_ends_and_its_heads() {
+    let bend = path(&[(0.0, 0.0), (100.0, 0.0), (100.0, 80.0)], false);
+    let boxed = |o: &OutlineSpec| {
+        let found = line_box(o, &[&bend], 16.0, &ROUND_JOINS);
+        let found = found.expect("valid").expect("a box");
+        [found.x, found.y, found.right(), found.bottom()].map(f64::round)
+    };
+    assert_eq!(boxed(&outline(Compound::Single)), [0.0, -8.0, 108.0, 80.0]);
+    // The head points down, 40 px to either side of the line.
+    assert_eq!(boxed(&triangle_tail()), [0.0, -8.0, 140.0, 80.0]);
 }

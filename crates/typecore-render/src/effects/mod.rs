@@ -20,6 +20,7 @@ mod dag;
 mod extent;
 mod graph;
 pub mod group;
+mod in_scene;
 mod opacity;
 mod overlay;
 pub mod spec;
@@ -40,8 +41,11 @@ use crate::transform::Frame;
 use chain::{ChainCx, effect_list, reflection_copy};
 pub use copy::laid_about;
 use copy::{Copy, half_past};
+pub(crate) use extent::grown;
 pub use extent::{Extent, Outline};
-use extent::{Lit, LitShadow, grown};
+use extent::{Lit, LitShadow};
+pub(crate) use in_scene::InScene;
+pub(crate) use opacity::even as even_opacity;
 use opacity::faintest;
 use spec::{EffectsSpec, Reflection};
 
@@ -237,7 +241,7 @@ pub struct ElementEffects {
 }
 
 /// What an element draws in its box.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Body {
     /// Its face, a fill and a line, and the words over it.
     pub items: Vec<Item>,
@@ -295,6 +299,21 @@ impl ElementEffects {
             .any(|spec| matches!(spec, EffectsSpec::Dag(_)))
     }
 
+    /// Whether one of them is cast from the element: a shadow outside it or a reflection.
+    pub fn casts(&self) -> bool {
+        [&self.own, &self.group]
+            .into_iter()
+            .flatten()
+            .any(|spec| match spec {
+                EffectsSpec::List(list) => {
+                    list.outer_shadow.is_some()
+                        || list.preset_shadow.is_some()
+                        || list.reflection.is_some()
+                }
+                EffectsSpec::Dag(_) => false,
+            })
+    }
+
     /// The element placed by `frame` as these effects take it ([`Extent::of`]).
     pub fn extent<'f>(
         &self,
@@ -310,15 +329,15 @@ impl ElementEffects {
     }
 
     /// `body` with the group's effects and then the element's own over it, each from the body
-    /// alone. The shadows of an element drawn in a 3D scene are laid by `scene` on its backdrop.
-    pub fn apply(
+    /// alone, `scene` for an element drawn in a 3D scene.
+    pub(crate) fn apply(
         &self,
         body: Body,
         extent: &Extent<'_>,
         to_page: Option<Affine>,
         list: &mut DisplayList,
         notes: &mut Notes,
-        scene: Option<&SceneShadow>,
+        scene: Option<&InScene>,
     ) -> Result<Vec<Item>, RenderError> {
         let cast = Cast {
             scene,
@@ -521,20 +540,11 @@ pub fn reflect(
     copy.items(extent, body, &Lit::default(), 0.0)
 }
 
-/// The shadow of an element drawn in a 3D scene: the flat silhouette its
-/// shadows are cast from, and the map laying them on the scene's backdrop
-/// as the camera sees it (the scene's shadow plane), `None`
-/// when the backdrop faces away and no shadow is drawn.
-pub struct SceneShadow {
-    pub silhouette: Vec<Item>,
-    pub plane: Option<Affine>,
-}
-
 /// What the effects of an element are cast from.
 #[derive(Clone, Copy, Default)]
 struct Cast<'s> {
     /// The scene the element is drawn in.
-    scene: Option<&'s SceneShadow>,
+    scene: Option<&'s InScene>,
     /// Whether parts of the element are drawn in groups of their own.
     parts: bool,
     /// Whether the glow, from which the shadows are cast too, is its caller's to draw.
@@ -628,6 +638,8 @@ fn layers(
     notes: &mut Notes,
     cast: Cast<'_>,
 ) -> Result<Layers, RenderError> {
+    let shown = cast.scene.map(|scene| scene.effects(spec));
+    let spec = shown.as_deref().unwrap_or(spec);
     let apart = matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
         size: (extent.frame.w, extent.frame.h),
@@ -678,14 +690,9 @@ fn layers(
     let shown = [lit(casting.face), words.clone()].concat();
     let mut under = Vec::new();
     for copy in &chain.copies {
-        // A shadow of a 3D element is cast from its flat silhouette onto the scene's backdrop.
         if let Some(scene) = cast.scene {
-            let shadow = copy.items(extent, &scene.silhouette, &Lit::default(), 0.0)?;
-            if let (Some(plane), Some(shadow)) = (scene.plane, shadow) {
-                let mut laid = Group::new(vec![shadow]);
-                laid.transform = plane;
-                under.push(Item::Group(laid));
-            }
+            let (face, _) = scene.flat.items.split_at(scene.flat.face);
+            under.extend(scene.laid(copy, extent, face)?);
             continue;
         }
         let (from, past) = match (copy.plain, copy.wordless) {
@@ -696,9 +703,9 @@ fn layers(
         under.extend(copy.items(extent, &from, &Lit::default(), past)?);
     }
     if let Some(copy) = &chain.reflection {
-        // A solid in a scene is reflected alone.
-        let (shown, lit) = match cast.scene {
-            Some(_) => ([bare(casting.face), words].concat(), Lit::default()),
+        let reflected = match cast.scene {
+            // An element in a scene is reflected alone.
+            Some(scene) => scene.laid(copy, extent, &bare(&scene.flat.items))?,
             None => {
                 let laid = |copy: &Copy| LitShadow {
                     at: copy.framed_transform(extent),
@@ -710,10 +717,10 @@ fn layers(
                     glow: chain.glow,
                     shadows: chain.copies.iter().map(laid).collect(),
                 };
-                ([under.clone(), shown].concat(), lit)
+                let shown = [under.clone(), shown].concat();
+                copy.items(extent, &shown, &lit, chain.reach)?
             }
         };
-        let reflected = copy.items(extent, &shown, &lit, chain.reach)?;
         under.splice(0..0, reflected);
     }
     match filter {

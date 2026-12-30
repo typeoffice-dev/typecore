@@ -77,6 +77,7 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
                 },
                 fill: &fill,
                 line: None,
+                widest: None,
                 width: w,
                 height: h,
             },

@@ -155,6 +155,6 @@ pub(super) struct LitShadow {
 }
 
 /// `b` with `by` px more on every side.
-pub(super) fn grown(b: Rect, by: f64) -> Rect {
+pub(crate) fn grown(b: Rect, by: f64) -> Rect {
     Rect::new(b.x - by, b.y - by, b.width + 2.0 * by, b.height + 2.0 * by)
 }

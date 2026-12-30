@@ -144,6 +144,15 @@ impl Copy {
         back.then(self.transform(extent.outline(page))).then(page)
     }
 
+    /// The box of all that [`Copy::items`] draws of `body`, nothing lit beside it; `None` for a body
+    /// that draws nothing.
+    pub(super) fn area(&self, extent: &Extent<'_>, body: &[Item]) -> Option<Rect> {
+        let drawn = extent.faded(Affine::IDENTITY, &Lit::default(), 0.0);
+        let reach = self.filter.as_ref().map_or(0.0, |filter| filter.reach);
+        let all = grown(items_bbox(body)?.union(drawn), reach + 1.0);
+        Some(self.framed_transform(extent).covering(all)).filter(|area| area.has_area())
+    }
+
     /// The copy of `body`, which draws the element `extent` places and what `lit` says beside it,
     /// `past` px round them at most, in the element's own space; `None` where it draws nothing.
     pub fn items(

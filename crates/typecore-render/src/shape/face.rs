@@ -6,19 +6,19 @@
 
 use typecore_draw::{
     Clip, Coverage, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, Growth, Item, Mask,
-    Paint, Path, PathEl, PathItem, Picture, Rect, Snap, Stroke,
+    Paint, Path, PathItem, Picture, Rect, Snap, Stroke,
 };
 use typecore_model::resolve::DrawingDefaults;
 
 use crate::error::RenderError;
 use crate::fill::{Notes, Placement, outline, paint, picture};
-use crate::fill::{compound::head_axes, compound::stroke_mask};
-use crate::fill::{marker::head_paint, marker::placed_head};
+use crate::fill::{compound::heads, compound::stroke_mask};
 use crate::geometry::Drawn;
 use crate::spec::{FillSpec, OutlineSpec, PictureSpec};
 use crate::transform::upright_picture;
 
 /// What a face is drawn with.
+#[derive(Clone)]
 pub struct Face<'s> {
     pub fill: &'s FillSpec,
     /// The paint a shape showing the background through itself takes in
@@ -45,7 +45,8 @@ pub struct Face<'s> {
     /// line's and a picture fill's.
     pub clip: Path,
     /// Each stroked path laid out a unit wider and taller, for a crisp line
-    /// whose geometry does not stretch with its box ([`growths`]); empty
+    /// whose geometry does not stretch with its box
+    /// ([`growths`](super::growth::growths)); empty
     /// for none.
     pub growth: &'s [Option<Box<Growth>>],
     /// True for a shape's or a picture's line, which PowerPoint 16.114
@@ -80,7 +81,7 @@ impl Align {
     }
 }
 
-fn fill_of(paint: Paint) -> Fill {
+pub(super) fn fill_of(paint: Paint) -> Fill {
     Fill {
         paint,
         rule: FillRule::NonZero,
@@ -105,7 +106,11 @@ pub(crate) fn is_clipped_picture(fill: &FillSpec) -> Option<&PictureSpec> {
 
 impl Face<'_> {
     /// The stroke of `path`, `drawn_scale` times as wide as stated.
-    fn stroke(&self, path: &Path, drawn_scale: f64) -> Result<Option<Stroke>, DrawError> {
+    pub(super) fn stroke(
+        &self,
+        path: &Path,
+        drawn_scale: f64,
+    ) -> Result<Option<Stroke>, DrawError> {
         match self.outline {
             Some(o) => outline::stroke(
                 o,
@@ -120,7 +125,7 @@ impl Face<'_> {
     }
 
     /// The fill paint of `path`.
-    fn paint(
+    pub(super) fn paint(
         &self,
         path: &Path,
         list: &mut DisplayList,
@@ -335,28 +340,11 @@ impl Face<'_> {
     }
 
     /// The arrowheads of each stroked path, in the order of `strokes`.
-    fn heads(&self, strokes: &[&Path]) -> Result<Vec<Vec<Item>>, DrawError> {
+    pub(super) fn heads(&self, strokes: &[&Path]) -> Result<Vec<Vec<Item>>, DrawError> {
         let Some(outline) = self.outline else {
             return Ok(vec![Vec::new(); strokes.len()]);
         };
-        let width = self.head_width();
-        let paint = head_paint(outline);
-        let axes = head_axes(outline, strokes, width);
-        strokes
-            .iter()
-            .map(|path| {
-                let mut out = Vec::new();
-                for (end, at_start, axis) in [
-                    (outline.head, true, axes[0]),
-                    (outline.tail, false, axes[1]),
-                ] {
-                    if let Some(end) = end {
-                        out.extend(placed_head(end, &paint, width, path, at_start, axis)?);
-                    }
-                }
-                Ok(out)
-            })
-            .collect()
+        heads(outline, strokes, self.head_width())
     }
 
     /// The mask splitting the line into its compound strokes and stopping it
@@ -407,7 +395,7 @@ impl Face<'_> {
     /// frame lays the picture upright over the box covering the turned frame,
     /// inside the clip, so the clip cuts it to the geometry in the shape's
     /// own frame.
-    fn clipped_picture(
+    pub(super) fn clipped_picture(
         &self,
         pic: &PictureSpec,
         list: &mut DisplayList,
@@ -449,70 +437,8 @@ fn moved_with(items: Vec<Item>, snap: Option<Box<Snap>>) -> Vec<Item> {
     }
 }
 
-/// Each path `drawn` strokes with the same geometry laid out one unit
-/// `wider` and one unit `taller` beside it, in a box `w` by `h`: `None`
-/// where the three are not laid out element for element alike, or where
-/// the geometry stretches with its box, which fitting the box gives.
-pub(crate) fn growths(
-    drawn: &Drawn,
-    wider: &Drawn,
-    taller: &Drawn,
-    (w, h): (f64, f64),
-) -> Vec<Option<Box<Growth>>> {
-    let (ws, ts) = (strokes_of(wider), strokes_of(taller));
-    strokes_of(drawn)
-        .into_iter()
-        .enumerate()
-        .map(|(i, path)| {
-            let (wide, tall) = (ws.get(i)?, ts.get(i)?);
-            // Each element's kind and points.
-            let points = |p: &Path| -> Vec<(u8, Vec<_>)> {
-                p.elements()
-                    .iter()
-                    .map(|el| match *el {
-                        PathEl::MoveTo(a) => (0, vec![a]),
-                        PathEl::LineTo(a) => (1, vec![a]),
-                        PathEl::QuadTo(c, a) => (2, vec![c, a]),
-                        PathEl::CubicTo(c1, c2, a) => (3, vec![c1, c2, a]),
-                        PathEl::Close => (4, Vec::new()),
-                    })
-                    .collect()
-            };
-            let (p, a, b) = (points(path), points(wide), points(tall));
-            if p.len() != a.len() || p.len() != b.len() || w <= 0.0 || h <= 0.0 {
-                return None;
-            }
-            let mut stretches = true;
-            for ((pe, ae), be) in p.iter().zip(&a).zip(&b) {
-                if pe.0 != ae.0 || pe.0 != be.0 {
-                    return None;
-                }
-                for ((q, qa), qb) in pe.1.iter().zip(&ae.1).zip(&be.1) {
-                    // Stretched with the box, a point moves in proportion
-                    // to its place along each axis.
-                    let off_w = (qa.x - q.x * (w + 1.0) / w).abs() + (qa.y - q.y).abs();
-                    let off_h = (qb.x - q.x).abs() + (qb.y - q.y * (h + 1.0) / h).abs();
-                    if off_w > STRETCHED || off_h > STRETCHED {
-                        stretches = false;
-                    }
-                }
-            }
-            (!stretches).then(|| {
-                Box::new(Growth {
-                    wider: (*wide).clone(),
-                    taller: (*tall).clone(),
-                })
-            })
-        })
-        .collect()
-}
-
-/// How far, in px, a point may lie from where stretching its box puts it
-/// and still count as stretched.
-const STRETCHED: f64 = 1e-9;
-
 /// The paths a drawing strokes.
-fn strokes_of(drawn: &Drawn) -> Vec<&Path> {
+pub(super) fn strokes_of(drawn: &Drawn) -> Vec<&Path> {
     match drawn {
         Drawn::Single(path) => vec![path],
         Drawn::Layers { strokes, .. } => strokes.iter().collect(),

@@ -36,10 +36,14 @@ use typecore_draw::{
 };
 use typecore_model::resolve::DrawingDefaults;
 
-use super::marker::{head_reach_px, line_cut_px};
+use super::marker::{head_paint, head_reach_px, line_cut_px, placed_head};
 use super::outline::with_join;
 use crate::spec::OutlineSpec;
 use crate::spec::line::{ArrowEnd, Cap, Compound};
+
+mod area;
+
+pub(crate) use area::{line_area, line_box};
 
 /// A gap across the stroke, `(from, to)` in fractions of its width from the
 /// path's centre, negative to the left of its direction.
@@ -81,6 +85,36 @@ fn grey(level: u8) -> Paint {
     Paint::Solid(ResolvedColor::new(Rgb::new(level, level, level), 1.0))
 }
 
+fn filled(path: Path, level: u8) -> Item {
+    Item::Path(PathItem::filled(
+        path,
+        Fill {
+            paint: grey(level),
+            rule: FillRule::NonZero,
+        },
+    ))
+}
+
+/// The stroke of the part of `outline`'s line within `width / 2` px of its path, in the grey
+/// `level`; `None` for one of no width.
+fn band(
+    outline: &OutlineSpec,
+    level: u8,
+    width: f64,
+    defaults: &DrawingDefaults,
+) -> Result<Option<Stroke>, DrawError> {
+    if width <= 0.0 || !width.is_finite() {
+        return Ok(None);
+    }
+    let mut stroke = Stroke::new(grey(level), width)?;
+    stroke.cap = match outline.cap {
+        Some(Cap::Round) => LineCap::Round,
+        Some(Cap::Square) => LineCap::Square,
+        Some(Cap::Butt) | None => LineCap::Butt,
+    };
+    with_join(stroke, outline, defaults).map(Some)
+}
+
 /// The mask that splits `outline`'s stroke along `paths` (its stroked
 /// paths, in the shape's `w` by `h` box, drawn `width_px` wide) into its
 /// compound lines and stops it under its arrowheads, or `None` for a single
@@ -108,19 +142,9 @@ pub fn stroke_mask(
     {
         return Ok(None);
     }
-    let cap = match outline.cap {
-        Some(Cap::Round) => LineCap::Round,
-        Some(Cap::Square) => LineCap::Square,
-        Some(Cap::Butt) | None => LineCap::Butt,
-    };
     let stroke = |level: u8, width: f64, path: &Path| -> Result<Option<Item>, DrawError> {
-        if width <= 0.0 || !width.is_finite() {
-            return Ok(None);
-        }
-        let mut s = Stroke::new(grey(level), width)?;
-        s.cap = cap;
-        let s = with_join(s, outline, defaults)?;
-        Ok(Some(Item::Path(PathItem::stroked(path.clone(), s))))
+        let stroke = band(outline, level, width, defaults)?;
+        Ok(stroke.map(|stroke| Item::Path(PathItem::stroked(path.clone(), stroke))))
     };
     // Each band is cut by a black stroke as wide as its far edge on both
     // sides and given back inside its near edge by a white one; the bands run
@@ -143,13 +167,7 @@ pub fn stroke_mask(
         w.abs() + 2.0 * margin,
         h.abs() + 2.0 * margin,
     );
-    let mut items = vec![Item::Path(PathItem::filled(
-        Path::rect(big)?,
-        Fill {
-            paint: grey(255),
-            rule: FillRule::NonZero,
-        },
-    ))];
+    let mut items = vec![filled(Path::rect(big)?, 255)];
 
     let left = side_bands(gaps, false);
     let right = side_bands(gaps, true);
@@ -179,7 +197,8 @@ pub fn stroke_mask(
             }
         }
     }
-    items.extend(end_cuts(outline, &subs, head_cut, tail_cut, width_px)?);
+    let cuts = end_cuts(outline, &subs, head_cut, tail_cut, width_px)?;
+    items.extend(cuts.into_iter().map(|cut| filled(cut, 0)));
     Ok(Some(Mask {
         kind: MaskKind::Luminance,
         items,
@@ -251,6 +270,32 @@ pub fn head_axes(outline: &OutlineSpec, paths: &[&Path], width_px: f64) -> [Opti
     [axis(reaches[0], &ends[0]), axis(reaches[1], &ends[1])]
 }
 
+/// The arrowheads `outline` puts on the ends of each of `paths`, in their order, on a line
+/// `width_px` wide.
+pub(crate) fn heads(
+    outline: &OutlineSpec,
+    paths: &[&Path],
+    width_px: f64,
+) -> Result<Vec<Vec<Item>>, DrawError> {
+    let paint = head_paint(outline);
+    let axes = head_axes(outline, paths, width_px);
+    paths
+        .iter()
+        .map(|path| {
+            let mut out = Vec::new();
+            for (end, at_start, axis) in [
+                (outline.head, true, axes[0]),
+                (outline.tail, false, axes[1]),
+            ] {
+                if let Some(end) = end {
+                    out.extend(placed_head(end, &paint, width_px, path, at_start, axis)?);
+                }
+            }
+            Ok(out)
+        })
+        .collect()
+}
+
 /// The boxes that stop an open line under its head and its tail, across the
 /// same axis the head is drawn on.
 fn end_cuts(
@@ -259,7 +304,7 @@ fn end_cuts(
     head_cut: Option<f64>,
     tail_cut: Option<f64>,
     width_px: f64,
-) -> Result<Vec<Item>, DrawError> {
+) -> Result<Vec<Path>, DrawError> {
     let mut out = Vec::new();
     if head_cut.is_none() && tail_cut.is_none() {
         return Ok(out);
@@ -284,7 +329,7 @@ fn end_cuts(
     Ok(out)
 }
 
-/// A black box over the last `cut_px` of a line ending at `tip`, coming from
+/// A box over the last `cut_px` of a line ending at `tip`, coming from
 /// `inner`, and over its cap beyond the tip, so the stroke stops square
 /// where PowerPoint stops it under an arrowhead. A line thinner than a pixel
 /// is drawn one wide, so the box is at least as wide as one.
@@ -293,7 +338,7 @@ fn end_cut(
     tip: Point,
     cut_px: f64,
     width_px: f64,
-) -> Result<Option<Item>, DrawError> {
+) -> Result<Option<Path>, DrawError> {
     let (dx, dy) = (tip.x - inner.x, tip.y - inner.y);
     let len = libm::hypot(dx, dy);
     if len <= f64::EPSILON {
@@ -310,13 +355,7 @@ fn end_cut(
         Point::new(out.x - nx, out.y - ny),
         Point::new(back.x - nx, back.y - ny),
     ];
-    Ok(Some(Item::Path(PathItem::filled(
-        polygon(&corners)?,
-        Fill {
-            paint: grey(0),
-            rule: FillRule::NonZero,
-        },
-    ))))
+    polygon(&corners).map(Some)
 }
 
 /// One subpath of the geometry: its curve and its flattened points.
@@ -324,6 +363,16 @@ struct Subpath {
     path: BezPath,
     points: Vec<Point>,
     closed: bool,
+}
+
+impl Subpath {
+    /// Whether it ends where it starts, as arcs around an ellipse do without closing.
+    fn returns(&self) -> bool {
+        match (self.points.first(), self.points.last()) {
+            (Some(first), Some(last)) if self.points.len() > 3 => first.distance(*last) < 1e-6,
+            _ => false,
+        }
+    }
 }
 
 /// The region on one side of a subpath, as a clip: inside or outside a
@@ -361,10 +410,14 @@ fn side_region(
             clip(Path::new(els)?, FillRule::EvenOdd)
         }));
     }
-    // An open path's side is the band between it and its copy moved out by
-    // the stroke's width along each point's normal.
+    Ok(Some(clip(beside(pts, right, width_px)?, FillRule::NonZero)))
+}
+
+/// One side of the open path through `pts`: the band between it and its copy
+/// moved out by the stroke's width along each point's normal.
+fn beside(pts: &[Point], right: bool, width_px: f64) -> Result<Path, DrawError> {
     let reach = if right { width_px } else { -width_px };
-    let mut band: Vec<Point> = pts.clone();
+    let mut band: Vec<Point> = pts.to_vec();
     for i in (0..pts.len()).rev() {
         let prev = pts[i.saturating_sub(1)];
         let next = pts[(i + 1).min(pts.len() - 1)];
@@ -377,7 +430,7 @@ fn side_region(
         let (nx, ny) = (-dy / len, dx / len);
         band.push(Point::new(pts[i].x + nx * reach, pts[i].y + ny * reach));
     }
-    Ok(Some(clip(polygon(&band)?, FillRule::NonZero)))
+    polygon(&band)
 }
 
 fn polygon(points: &[Point]) -> Result<Path, DrawError> {

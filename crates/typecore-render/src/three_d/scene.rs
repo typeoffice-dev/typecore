@@ -2,17 +2,18 @@
 //! for one that moves depth on the page.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{Affine, Clip, DrawError, Item, Path};
+use typecore_draw::{Affine, Clip, DrawError, Item, Path, Shade};
 
 use super::bevel::{self, BevelLight, Raised};
 use super::budget::{self, Solids};
 use super::camera::Projection;
 use super::contour::{contour, contour_of};
-use super::light::{Lighting, Shade};
+use super::light::{Lighting, Vec3};
 use super::outline::{Cut, Outline};
+use super::relief::Relief;
 use super::sheen::{self, Face};
 use super::sides::{self, Extrusion};
-use super::spec::ThreeD;
+use super::spec::{BevelSpec, ThreeD};
 use super::surface::{mirrored, smooth_clip, surface_shade};
 use crate::polygons::Polygon;
 use crate::spec::FillSpec;
@@ -55,6 +56,92 @@ pub(crate) struct Scene {
     pub projected_clip: Option<Clip>,
 }
 
+/// The camera and the lights of a scene as the solid of one shape takes them.
+#[derive(Clone, Copy)]
+pub(super) struct Stage {
+    pub projection: Projection,
+    pub lighting: Lighting,
+    /// Whether the camera sees the front of the solid.
+    pub front: bool,
+    /// The depth of the face it sees.
+    pub plane: f64,
+    /// Whether depth moves a point on the page.
+    pub in_depth: bool,
+}
+
+impl Stage {
+    /// The stage of `three_d` for a shape `width` by `height`.
+    pub(super) fn of(three_d: &ThreeD, width: f64, height: f64) -> Self {
+        let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
+        let lighting = Lighting::new(
+            &three_d.scene.rig,
+            &three_d.scene.direction,
+            &three_d.shape.material,
+        )
+        .turned(three_d.scene.rig_rotation.as_ref());
+        let front = projection.shows_front();
+        Self {
+            lighting: if three_d.depth() > 0.0 {
+                lighting
+            } else {
+                lighting.without_depth()
+            },
+            front,
+            plane: three_d.plane(front),
+            in_depth: projection.turns_depth(),
+            projection,
+        }
+    }
+
+    /// The direction toward the eye from the middle of the face at the depth `plane`. The rig
+    /// turns with the shape: a face turned by 30 or 40 degrees kept the colour it has seen
+    /// straight on, so every surface is lit by its own direction in the shape's space, and seen
+    /// from the eye's direction there, which moves only the specular lobes.
+    pub(super) fn view(&self, plane: f64) -> Vec3 {
+        self.projection.view_at([0.0, 0.0, plane])
+    }
+
+    /// The light on the face the camera sees, at its middle.
+    pub(super) fn face_shade(&self) -> Shade {
+        surface_shade(&self.lighting, self.front, self.view(self.plane))
+    }
+
+    /// The top and the bottom bevel of `three_d` where the camera may show them: both for one
+    /// that moves depth, that of the face it sees for another.
+    pub(super) fn bevels<'s>(&self, three_d: &'s ThreeD) -> [Option<&'s BevelSpec>; 2] {
+        let shape = &three_d.shape;
+        [
+            shape
+                .bevel_top
+                .as_ref()
+                .filter(|_| self.in_depth || self.front),
+            shape
+                .bevel_bottom
+                .as_ref()
+                .filter(|_| self.in_depth || !self.front),
+        ]
+    }
+
+    /// The bevel `bevel` of the solid of `outline`, at the back when `back`, its inner side at
+    /// the depth `inner`, lit.
+    pub(super) fn relief<'s>(
+        &'s self,
+        bevel: &'s BevelSpec,
+        outline: &Outline<'_>,
+        back: bool,
+        inner: f64,
+    ) -> Relief<'s> {
+        let view = self.view(inner);
+        Relief {
+            bevel,
+            lighting: &self.lighting,
+            max_width: outline.widest_bevel(),
+            back,
+            view: if back { mirrored(view) } else { view },
+        }
+    }
+}
+
 /// The scene `three_d` adds around a face whose geometry is `outline`: the lit face alone where
 /// its planes are more than `solids` has left.
 pub(crate) fn scene(
@@ -67,82 +154,39 @@ pub(crate) fn scene(
         return Ok(out);
     }
     let (width, height) = (outline.width, outline.height);
-    let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
-    let shape = &three_d.shape;
-    let depth = three_d.depth();
-    let lighting = Lighting::new(
-        &three_d.scene.rig,
-        &three_d.scene.direction,
-        &shape.material,
-    )
-    .turned(three_d.scene.rig_rotation.as_ref());
-    let lighting = if depth > 0.0 {
-        lighting
-    } else {
-        lighting.without_depth()
-    };
-
-    let front = projection.shows_front();
+    let stage = Stage::of(three_d, width, height);
     let base = fill_colour(outline.fill)
         .unwrap_or_else(|| ResolvedColor::opaque(Rgb::new(0x9E, 0x9E, 0x9E)));
-    let plane = three_d.plane(front);
-    // The rig turns with the shape: a face turned by 30 or 40 degrees kept
-    // the colour it has seen straight on, so every surface is lit by its
-    // own direction in the shape's space, and seen from the eye's
-    // direction there, which moves only the specular lobes.
-    let view = projection.view_at([0.0, 0.0, plane]);
-    out.face_shade = Some(surface_shade(&lighting, front, view));
+    out.face_shade = Some(stage.face_shade());
     out.face_transform = three_d.face_transform(width, height);
-    let in_depth = projection.turns_depth();
-    // A camera that moves depth shows both bevels, another the seen face's alone.
-    let bevels = [
-        shape.bevel_top.as_ref().filter(|_| in_depth || front),
-        shape.bevel_bottom.as_ref().filter(|_| in_depth || !front),
-    ];
+    let bevels = stage.bevels(three_d);
     let bevelled = bevels.iter().any(Option::is_some);
-    let Some(cut) = Cut::of(three_d, outline, bevelled, in_depth, solids)? else {
+    let Some(cut) = Cut::of(three_d, outline, bevelled, stage.in_depth, solids)? else {
         return Ok(out);
     };
     if !solids.take(budget::planes(
         three_d,
         &cut,
         bevels,
-        in_depth,
+        stage.in_depth,
         outline.line.is_some(),
     )) {
         return Ok(out);
     }
-    if in_depth {
-        raised(
-            three_d,
-            outline,
-            &projection,
-            &lighting,
-            base,
-            &cut,
-            &mut out,
-        )?;
+    if stage.in_depth {
+        raised(three_d, outline, &stage, base, &cut, &mut out)?;
     } else {
-        flat(
-            three_d,
-            outline,
-            &projection,
-            &lighting,
-            base,
-            &cut,
-            &mut out,
-        )?;
+        flat(three_d, outline, &stage, base, &cut, &mut out)?;
     }
     Ok(out)
 }
 
-/// The rest of a scene whose camera looks straight at the face: the sides as deep as the extrusion and both bevels, from
-/// the face back, and the visible face's bevel flat on it.
+/// The rest of a scene whose camera looks straight at the face: the sides as deep as the
+/// extrusion and both bevels, from the face back, and the visible face's bevel flat on it.
 fn flat(
     three_d: &ThreeD,
     outline: &Outline<'_>,
-    projection: &Projection,
-    lighting: &Lighting,
+    stage: &Stage,
     base: ResolvedColor,
     cut: &Cut,
     out: &mut Scene,
@@ -150,10 +194,9 @@ fn flat(
     let polygons = cut.polygons.as_slice();
     let (width, height) = (outline.width, outline.height);
     let shape = &three_d.shape;
-    let front = projection.shows_front();
-    let plane = three_d.plane(front);
+    let (projection, lighting) = (&stage.projection, &stage.lighting);
+    let (front, plane) = (stage.front, stage.plane);
     let depth = three_d.depth();
-    let view = projection.view_at([0.0, 0.0, plane]);
     if projection.view_varies() || !front {
         let path = sides::projected_path(polygons, projection, plane, width, height)?;
         let bare = outline.inside_line(polygons, outline.line.map_or(0.0, |l| l.outside));
@@ -190,13 +233,9 @@ fn flat(
     };
     if let Some(bevel) = bevel {
         let light = BevelLight {
-            bevel,
+            relief: stage.relief(bevel, outline, !front, plane),
             colour: base,
             line: outline.line.as_ref(),
-            lighting,
-            max_width: outline.widest_bevel(),
-            back: !front,
-            view: if front { view } else { mirrored(view) },
         };
         let clip = outline.solid_clip(&cut.fine)?;
         if let Some(band) = bevel::bevel(&cut.fine, &light, &clip)? {
@@ -229,8 +268,7 @@ fn flat(
 fn raised(
     three_d: &ThreeD,
     outline: &Outline<'_>,
-    projection: &Projection,
-    lighting: &Lighting,
+    stage: &Stage,
     base: ResolvedColor,
     cut: &Cut,
     out: &mut Scene,
@@ -238,8 +276,8 @@ fn raised(
     let polygons = cut.polygons.as_slice();
     let (width, height) = (outline.width, outline.height);
     let shape = &three_d.shape;
-    let front = projection.shows_front();
-    let plane = three_d.plane(front);
+    let (projection, lighting) = (&stage.projection, &stage.lighting);
+    let (front, plane) = (stage.front, stage.plane);
     let top = shape.bevel_top.as_ref().map_or(0.0, |b| b.height);
     let extrusion = shape.extrusion;
     let mut pieces = Vec::new();
@@ -269,15 +307,10 @@ fn raised(
         ),
     ] {
         let Some(bevel) = bevel else { continue };
-        let view = projection.view_at([0.0, 0.0, inner]);
         let light = BevelLight {
-            bevel,
+            relief: stage.relief(bevel, outline, back, inner),
             colour: base,
             line: outline.line.as_ref(),
-            lighting,
-            max_width: outline.widest_bevel(),
-            back,
-            view: if back { mirrored(view) } else { view },
         };
         let at = Raised {
             projection,
@@ -288,7 +321,7 @@ fn raised(
         if let Some(band) = bevel::raised_bevel(&cut.fine, &light, &at)? {
             pieces.extend(band.pieces);
             if back != front {
-                face_inner = Some((band.inner, band.inner_polygons, light.width()));
+                face_inner = Some((band.inner, band.inner_polygons, light.relief.width()));
             }
         }
     }

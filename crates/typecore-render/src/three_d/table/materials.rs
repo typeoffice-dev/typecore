@@ -32,6 +32,7 @@ const fn material(
         diffuse,
         ambient,
         lobes,
+        tint: 0.0,
         half_vector,
         edge,
         coverage: None,
@@ -41,6 +42,12 @@ const fn material(
 /// `row` for a surface whose fill is mixed with `white` of white before it is lit.
 const fn whitened(mut row: MaterialRow, white: f64) -> MaterialRow {
     row.white = white;
+    row
+}
+
+/// `row` with `tint` of its lobes' light added once more, times the colour it falls on.
+const fn tinted(mut row: MaterialRow, tint: f64) -> MaterialRow {
+    row.tint = tint;
     row
 }
 
@@ -62,6 +69,7 @@ const fn translucent(
         diffuse,
         ambient,
         lobes,
+        tint: 0.0,
         half_vector,
         edge,
         coverage: Some(Coverage { base, slope }),
@@ -150,4 +158,14 @@ pub(crate) static SHEETS: &[MaterialRow] = &[
     material(M::Metal, 0.9712, 0.0279, [l(171.30, 10.77), l(3000.00, 500.00)], false, edge(0.0000, 0.0000, 1.000, 0.0)),
     material(M::SoftEdge, 0.9928, 0.0035, [l(0.05, 0.50), l(248.09, 34.24)], false, edge(0.0000, 0.0000, 1.000, 0.0)),
     material(M::LegacyMetal, 0.6538, 0.0144, [l(77.66, 31.96), l(106.28, 31.96)], true, edge(0.0000, 0.0000, 1.000, 0.0)),
+];
+
+/// The rows of the materials PowerPoint lights on a solid painted with more than one colour neither
+/// as on one colour nor as [`SHEETS`] holds them. On a picture of flat colours raised by a `circle`
+/// bevel of 15 by 7.5 pt under `threePt` (`testing/powerpoint-probes/three-d-kinds`, `pictures`)
+/// `metal` added 0.83 of the light `plastic` adds everywhere across the bevel, and 0.95 of that
+/// times the colour besides.
+#[rustfmt::skip]
+pub(crate) static PAINTED: &[MaterialRow] = &[
+    tinted(material(M::Metal, 0.9917, -0.0030, [l(124.00, 11.91), l(0.00, 500.00)], false, edge(0.0000, 0.0000, 1.000, 0.0)), 0.95),
 ];

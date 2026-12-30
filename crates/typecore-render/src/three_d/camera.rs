@@ -1,5 +1,7 @@
 //! Where a point of the shape's space lands on the page.
 
+use typecore_draw::{Corner, Point};
+
 use super::light::{Vec3, dot};
 use super::spec::{Rotation, SceneSpec};
 use super::table::{self, CameraView};
@@ -267,6 +269,23 @@ impl Lens {
         }
     }
 
+    /// How far from the eye the point `p` lies, the measure this lens divides its place on the
+    /// page by (the same all over for a camera without perspective), and how near the viewer
+    /// among the points shown in its place, in a measure that changes evenly across the page of
+    /// a plane.
+    fn reach(&self, p: Vec3) -> (f64, f64) {
+        let through_eye = |toward: f64, distance: f64| {
+            let away = (1.0 - toward / distance).max(1e-3);
+            (away, 1.0 / away)
+        };
+        match self {
+            Self::Turned(r) => (1.0, dot(r[2], p)),
+            Self::Perspective(r, d) => through_eye(dot(r[2], p), *d),
+            Self::Oblique(..) => (1.0, p[2]),
+            Self::Vanishing(eye) => through_eye(p[2], eye[2]),
+        }
+    }
+
     /// The matrix (`a b c d e f`, as SVG orders it) that draws the face of a shape `w` by `h`
     /// as this projection shows it, or `None` when the face is drawn as
     /// it is.
@@ -405,6 +424,21 @@ impl Projection {
         self.placing.unplace((x * self.zoom, y * self.zoom))
     }
 
+    /// The point `p` of the shape's space, relative to its centre, as a page that holds the centre
+    /// at `centre` shows it. What stands over it is the point of the flat shape at the same place
+    /// of its box.
+    #[must_use]
+    pub(crate) fn corner(&self, p: Vec3, centre: (f64, f64)) -> Corner {
+        let (x, y) = self.project(p);
+        let (distance, near) = self.lens.reach(self.placing.point(p));
+        Corner {
+            page: Point::new(x + centre.0, y + centre.1),
+            distance,
+            near,
+            source: Point::new(p[0] + centre.0, p[1] + centre.1),
+        }
+    }
+
     /// Whether a surface facing `n` through the point `p` faces the viewer.
     #[must_use]
     pub(crate) fn faces_viewer_at(&self, n: Vec3, p: Vec3) -> bool {
@@ -432,6 +466,20 @@ impl Projection {
     #[must_use]
     pub(crate) fn turns_depth(&self) -> bool {
         self.lens.turns_depth()
+    }
+
+    /// Whether what the camera shows depends on the point of the scene's plane it looks at: it
+    /// turns the scene there, narrows it toward it or scales it about it. The eye of a legacy
+    /// perspective camera stands by the box of the shape.
+    #[must_use]
+    pub(crate) fn has_pivot(&self) -> bool {
+        let scaled = (self.zoom - 1.0).abs() > 1e-12;
+        match self.lens {
+            Lens::Turned(_) => scaled || self.lens.face_matrix(1.0, 1.0).is_some(),
+            Lens::Perspective(..) => true,
+            Lens::Oblique(..) => scaled,
+            Lens::Vanishing(_) => false,
+        }
     }
 
     /// Whether this is a perspective camera.
@@ -497,25 +545,25 @@ impl Lens {
 #[allow(clippy::many_single_char_names)]
 fn plane_fit(project: impl Fn(Vec3) -> (f64, f64), w: f64, h: f64, z: f64) -> [f64; 6] {
     let (cx, cy) = (w / 2.0, h / 2.0);
-    let corners = [(-cx, -cy), (cx, -cy), (cx, cy), (-cx, cy)];
+    // A level or an upright line has a box of no height or no width, and turns with the plane
+    // all the same.
+    let half = |span: f64| if span <= f64::EPSILON { 0.5 } else { span };
+    let (sx, sy) = (half(cx), half(cy));
+    let corners = [(-sx, -sy), (sx, -sy), (sx, sy), (-sx, sy)];
     let projected = corners.map(|(u, v)| project([u, v, z]));
     // The corners are centred and square to each other, so the
     // least-squares fit separates by axis.
     let fit = |pick: fn((f64, f64)) -> f64| {
         let mean = projected.iter().map(|&p| pick(p)).sum::<f64>() / 4.0;
         let along = |k: fn((f64, f64)) -> f64, span: f64| {
-            if span <= f64::EPSILON {
-                0.0
-            } else {
-                corners
-                    .iter()
-                    .zip(projected)
-                    .map(|(&c, p)| k(c) * pick(p))
-                    .sum::<f64>()
-                    / (4.0 * span * span)
-            }
+            corners
+                .iter()
+                .zip(projected)
+                .map(|(&c, p)| k(c) * pick(p))
+                .sum::<f64>()
+                / (4.0 * span * span)
         };
-        (along(|c| c.0, cx), along(|c| c.1, cy), mean)
+        (along(|c| c.0, sx), along(|c| c.1, sy), mean)
     };
     let (a, c, ex) = fit(|p| p.0);
     let (b, d, ey) = fit(|p| p.1);

@@ -1,21 +1,18 @@
 //! The colours across a bevel's width: the lit colour of its surface at
-//! each distance from the edge, and the height it has risen there.
+//! each distance from the edge.
 
 use std::collections::BTreeMap;
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{DrawError, GradientStop, Stops};
-use typecore_model::schema::a::BevelPresetType;
+use typecore_draw::{DrawError, GradientStop, Shade as Lit, Stops};
 
 use super::bevel::{BevelLight, opaque};
-use super::light::Vec3;
-use super::table::{BEVEL_SAMPLES, bevel_slopes};
+use super::relief::facing_degrees;
 
 /// The colours across one bevel, made once for each direction its edges
 /// face, so a curve's many short edges light alike.
 pub(crate) struct Shades<'a> {
     light: &'a BevelLight<'a>,
-    rise: f64,
     /// What the surface is painted with from the edge inward: each colour
     /// with the share of the width it ends at, the last at 1.
     paints: Vec<(f64, ResolvedColor)>,
@@ -57,7 +54,6 @@ impl<'a> Shades<'a> {
         }
         Self {
             light,
-            rise: light.bevel.height / light.bevel.width,
             paints,
             made: BTreeMap::new(),
         }
@@ -99,20 +95,19 @@ impl<'a> Shades<'a> {
 
     /// The colours of the strips along edges facing `outward`.
     pub(crate) fn of(&mut self, outward: (f64, f64)) -> Result<Shade, DrawError> {
-        let key = libm::atan2(outward.1, outward.0).to_degrees().round() as i32;
+        let key = facing_degrees(outward);
         if let Some(made) = self.made.get(&key) {
             return Ok(made.clone());
         }
         let angle = f64::from(key).to_radians();
-        let outward = (libm::cos(angle), libm::sin(angle));
-        let slopes = bevel_slopes(&self.light.bevel.preset);
+        let across = self
+            .light
+            .relief
+            .across((libm::cos(angle), libm::sin(angle)));
         let made = self
             .paints
             .iter()
-            .map(|(end, colour)| {
-                let stops = edge_stops(outward, slopes, self.rise, self.light, *colour)?;
-                Ok((*end, stops))
-            })
+            .map(|(end, colour)| Ok((*end, lit_stops(&across, *colour)?)))
             .collect::<Result<_, DrawError>>()
             .map(Shade)?;
         self.made.insert(key, made.clone());
@@ -162,81 +157,17 @@ impl Shade {
     }
 }
 
-/// The stops of an edge facing `outward`: the lit colour at each sampled
-/// distance from the edge, `0` at the edge and `1` at the bevel's inner
-/// side, at the material's opacity there.
-fn edge_stops(
-    outward: (f64, f64),
-    slopes: &[f64; BEVEL_SAMPLES],
-    rise: f64,
-    light: &BevelLight<'_>,
-    colour: ResolvedColor,
-) -> Result<Stops, DrawError> {
-    let stop = |offset: f64, normal: Vec3| {
-        let shade = if light.back {
-            light.lighting.shade_back(normal, light.view)
-        } else {
-            light.lighting.shade_seen(normal, light.view)
-        };
-        let lit = shade.apply(opaque(colour));
-        GradientStop {
-            offset,
-            color: ResolvedColor::new(lit.rgb, lit.alpha * colour.alpha),
-        }
-    };
-    // A quarter circle stands upright at the edge: PowerPoint's domed 3
-    // in disc darkened over its last 2 percent of radius to the colour of
-    // a side facing the same way, (70, 95, 161) of #4472C4 at its
-    // lower-left edge under threePt, where the first sample's colour
-    // padded to the edge drew (101, 133, 190).
-    let upright = matches!(light.bevel.preset, BevelPresetType::Circle);
-    let edge = upright.then(|| stop(0.0, [outward.0, outward.1, 0.0]));
-    let leaning = |offset: f64, slope: f64| {
-        let s = slope * rise;
-        let lean = 1.0 / libm::hypot(s, 1.0);
-        stop(offset, [outward.0 * s * lean, outward.1 * s * lean, lean])
-    };
-    let share = light.share();
-    let place = |k: usize| (k as f64 + 0.5) / BEVEL_SAMPLES as f64;
-    let ridge = (share < 1.0).then(|| leaning(1.0, slope_at(slopes, share)));
-    let stops = edge
-        .into_iter()
-        .chain(
-            slopes
-                .iter()
-                .enumerate()
-                .filter(|(k, _)| place(*k) < share)
-                .map(|(k, slope)| leaning(place(k) / share, *slope)),
-        )
-        .chain(ridge)
+/// The stops of `colour` lit by the shades `across` a bevel, at the
+/// material's opacity at each.
+fn lit_stops(across: &[(f64, Lit)], colour: ResolvedColor) -> Result<Stops, DrawError> {
+    let stops = across
+        .iter()
+        .map(|(offset, shade)| GradientStop {
+            offset: *offset,
+            color: shade.apply(colour),
+        })
         .collect();
     Stops::new(stops)
-}
-
-/// The preset's slope `f` of its width from the edge, between the samples
-/// next to it.
-fn slope_at(slopes: &[f64; BEVEL_SAMPLES], f: f64) -> f64 {
-    let at = (f * BEVEL_SAMPLES as f64 - 0.5).clamp(0.0, (BEVEL_SAMPLES - 1) as f64);
-    let below = at.floor() as usize;
-    let above = (below + 1).min(BEVEL_SAMPLES - 1);
-    slopes[below] + (slopes[above] - slopes[below]) * (at - below as f64)
-}
-
-/// The share of the bevel's height its profile has risen `f` of its width
-/// from the edge, from the preset's slopes; a straight rise where the
-/// slopes do not rise overall.
-pub(crate) fn rise_at(slopes: &[f64; BEVEL_SAMPLES], f: f64) -> f64 {
-    let total: f64 = slopes.iter().sum();
-    if total <= 0.1 * BEVEL_SAMPLES as f64 {
-        return f;
-    }
-    let at = f.clamp(0.0, 1.0) * BEVEL_SAMPLES as f64;
-    let whole = (at.floor() as usize).min(BEVEL_SAMPLES);
-    let mut sum: f64 = slopes[..whole].iter().sum();
-    if whole < BEVEL_SAMPLES {
-        sum += slopes[whole] * (at - whole as f64);
-    }
-    sum / total
 }
 
 /// The colour of `stops` at `offset`, between its neighbouring stops.

@@ -47,7 +47,7 @@ fn weight(items: &[Item]) -> u64 {
         Item::Glyphs(run) => run.glyphs().len() as u64,
         Item::Picture(_) => 0,
         Item::Group(group) => weight(&group.items),
-        Item::Warp(warp) => warp.cells().len() as u64 + weight(&warp.source().items),
+        Item::Warp(warp) => warp.pieces() as u64 + weight(&warp.source().items),
     };
     items.iter().map(|item| 1 + of(item)).sum()
 }

@@ -6,6 +6,8 @@
 //! lines before its edges can be counted, so the cutting is held to what the planes left are
 //! worth and takes its share of them, and once none is left no outline is cut.
 
+use typecore_draw::MAX_SOLID_PLANES;
+
 use super::bevel::RAISED_PIECES;
 use super::outline::Cut;
 use super::spec::{BevelSpec, ThreeD};
@@ -34,10 +36,26 @@ impl Solids<'_> {
     /// Takes `planes`: whether they were left. A solid they were not left for is noted.
     pub(super) fn take(&mut self, planes: u64) -> bool {
         let left = self.work.take(planes);
-        if !left && !self.notes.contains(&SOLID_TOO_LARGE) {
-            self.notes.push(SOLID_TOO_LARGE);
+        if !left {
+            self.note();
         }
         left
+    }
+
+    /// Takes the `planes` of a solid drawn as one item: whether an item holds as many and they
+    /// were left.
+    pub(super) fn take_item(&mut self, planes: u64) -> bool {
+        if planes > MAX_SOLID_PLANES as u64 {
+            self.note();
+            return false;
+        }
+        self.take(planes)
+    }
+
+    fn note(&mut self) {
+        if !self.notes.contains(&SOLID_TOO_LARGE) {
+            self.notes.push(SOLID_TOO_LARGE);
+        }
     }
 
     /// What cutting the outline of one solid may take; `None`, noted, where no plane is left.
@@ -66,6 +84,22 @@ impl Solids<'_> {
 /// line past the fill, and the line over it.
 const LINE_CUTS: u64 = 2;
 
+fn edges(of: &[Polygon]) -> u64 {
+    of.iter().map(|p| p.len() as u64).sum()
+}
+
+/// The planes of a solid that lie along no edge of its outline: its face, and past it the light of
+/// one that lies on the page.
+const FACES: u64 = 2;
+
+/// The planes of a solid a flat drawing lies over, `across` of them along each edge of its
+/// `outlines`.
+pub(super) fn laid(outlines: &[Polygon], across: usize) -> u64 {
+    edges(outlines)
+        .saturating_mul(across as u64)
+        .saturating_add(FACES + looks(outlines) / STEPS_A_PLANE)
+}
+
 /// The planes of a solid of `three_d`: the sides of its extrusion along the outline `cut`, and
 /// `bevels` along the finer one, in depth when `raised`, cut where the shape's line ends when it is
 /// `lined`.
@@ -76,7 +110,6 @@ pub(super) fn planes(
     raised: bool,
     lined: bool,
 ) -> u64 {
-    let edges = |of: &[Polygon]| of.iter().map(|p| p.len() as u64).sum::<u64>();
     let sides = if three_d.depth() > 0.0 {
         edges(&cut.solid) + looks(&cut.solid) / STEPS_A_PLANE
     } else {

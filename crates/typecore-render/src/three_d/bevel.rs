@@ -18,10 +18,9 @@ use typecore_draw::{
 
 use super::body::{Line, facing, normals};
 use super::camera::Projection;
-use super::light::{Lighting, Vec3, dot};
-use super::slope::{Shades, rise_at};
-use super::spec::BevelSpec;
-use super::table::bevel_slopes;
+use super::light::{Vec3, dot};
+use super::relief::Relief;
+use super::slope::Shades;
 use crate::polygons::{Polygon, path_of};
 
 /// The longest a corner's mitre may run, as a multiple of the bevel's
@@ -34,37 +33,12 @@ const SEAM: f64 = 0.5;
 
 /// What drawing a bevel needs besides the outline.
 pub(crate) struct BevelLight<'a> {
-    /// The bevel's preset and size.
-    pub bevel: &'a BevelSpec,
+    /// The bevel's surface and what lights it.
+    pub relief: Relief<'a>,
     /// The colour the bevel's surface is lit from.
     pub colour: ResolvedColor,
     /// The shape's line, painted on the surface from the outline inward.
     pub line: Option<&'a Line>,
-    /// The rig and material.
-    pub lighting: &'a Lighting,
-    /// The widest the bevel may be: half the shape's shorter side.
-    pub max_width: f64,
-    /// Whether this is the bottom bevel seen from behind, lit by the
-    /// rig's back lights with its normals mirrored through the face.
-    pub back: bool,
-    /// The direction toward the eye at the face's centre, in the shape's
-    /// space (mirrored with the normals for a back bevel).
-    pub view: Vec3,
-}
-
-impl BevelLight<'_> {
-    /// How wide the bevel is drawn.
-    pub(crate) fn width(&self) -> f64 {
-        self.bevel.width.min(self.max_width)
-    }
-
-    /// The share of the bevel's own width that is drawn. A bevel wider than
-    /// the solid has room for keeps its slope and ends at the ridge where it
-    /// meets the one opposite (PowerPoint 16.114, a circle of 60 pt by 15 pt
-    /// on a rectangle 80 pt high).
-    pub(crate) fn share(&self) -> f64 {
-        (self.width() / self.bevel.width).clamp(0.0, 1.0)
-    }
 }
 
 /// What a bevel draws: its strips, and the part of the face inside it.
@@ -85,11 +59,11 @@ pub(crate) fn bevel(
     light: &BevelLight<'_>,
     clip: &Clip,
 ) -> Result<Option<Band>, DrawError> {
-    let width = light.width();
+    let width = light.relief.width();
     if width <= 0.0 || polygons.is_empty() {
         return Ok(None);
     }
-    let seams = !light.lighting.translucent();
+    let seams = !light.relief.lighting.translucent();
     let mut shades = Shades::new(light, width);
     let spans = shades.spans();
     let mut inner = Vec::new();
@@ -216,18 +190,16 @@ pub(crate) fn raised_bevel(
     light: &BevelLight<'_>,
     raised: &Raised<'_>,
 ) -> Result<Option<RaisedBand>, DrawError> {
-    let width = light.width();
+    let width = light.relief.width();
     if width <= 0.0 || polygons.is_empty() {
         return Ok(None);
     }
-    let seams = !light.lighting.translucent();
+    let seams = !light.relief.lighting.translucent();
     let mut shades = Shades::new(light, width);
     let cuts = shades.cuts(RAISED_PIECES);
-    let slopes = bevel_slopes(&light.bevel.preset);
-    let share = light.share();
     let (cx, cy) = raised.centre;
     let at = |p: (f64, f64), f: f64| -> Vec3 {
-        let z = raised.outer + (raised.inner - raised.outer) * rise_at(slopes, f * share);
+        let z = raised.outer + (raised.inner - raised.outer) * light.relief.rise(f);
         [p.0 - cx, p.1 - cy, z]
     };
     let shown = |q: Vec3| {

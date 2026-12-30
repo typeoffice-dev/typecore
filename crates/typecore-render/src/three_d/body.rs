@@ -17,12 +17,12 @@ use typecore_color::{ResolvedColor, Rgb};
 
 use crate::polygons::{Polygon, contains, signed_area2};
 use crate::spec::OutlineSpec;
-use crate::spec::line::{Compound, DashStyle, LineFill};
+use crate::spec::line::{Compound, DashStyle, Join, LineFill};
 
 /// How far the fill of a raised shape reaches past its edge under a line,
 /// in px: 1 pt, measured under half clear lines of 1.5 to 12 pt in
 /// PowerPoint 16.114.
-const BENEATH: f64 = 4.0 / 3.0;
+pub(super) const BENEATH: f64 = 4.0 / 3.0;
 
 /// The longest a corner of the solid may be, as a multiple of the line's
 /// width, where the line states no limit.
@@ -77,6 +77,13 @@ impl Line {
         self.outside.min(BENEATH)
     }
 
+    /// How far past the shape's box its fill is laid out: a picture filling a shape of 200 by
+    /// 140 px was stretched over 202.7 by 142.7 px under lines of 1 and 4.5 pt and under one of
+    /// 9 pt inside the edge in PowerPoint 16.114.
+    pub fn laid_past(&self) -> f64 {
+        if self.filled { BENEATH } else { 0.0 }
+    }
+
     /// How wide the part of the line outside the fill is, from its outer
     /// side.
     pub fn bare(&self) -> f64 {
@@ -104,14 +111,22 @@ impl Line {
     }
 }
 
-/// `outline` as a raised shape draws it: whole and single. PowerPoint
-/// 16.114 drew a dashed and a double line of 6 pt on a bevelled rectangle
-/// as it drew a plain one.
-pub(crate) fn whole(outline: &OutlineSpec) -> OutlineSpec {
+/// `outline` as a raised shape draws it: whole and single, its corners
+/// sharp. PowerPoint 16.114 drew a dashed and a double line of 6 pt on a
+/// bevelled rectangle as it drew a plain one. The stripes of a compound line
+/// that is `ended` stay apart, each a bar of its own
+/// (`testing/powerpoint-probes/three-d-kinds`, `lines` and `flats`).
+pub(crate) fn whole(outline: &OutlineSpec, ended: bool) -> OutlineSpec {
     OutlineSpec {
         dash: DashStyle::Solid,
         custom_dash: None,
-        compound: Compound::Single,
+        compound: if ended {
+            outline.compound
+        } else {
+            Compound::Single
+        },
+        join: Some(Join::Miter),
+        miter_limit: Some(outline.miter_limit.unwrap_or(MITER_LIMIT)),
         ..outline.clone()
     }
 }
@@ -135,6 +150,20 @@ pub(crate) fn facing(polygons: &[Polygon], index: usize) -> f64 {
     } else {
         -outward
     }
+}
+
+/// `polygons`, each run so that [`facing`] gives `1`: a hole runs the other
+/// way round than what it is cut from.
+pub(crate) fn oriented(mut polygons: Vec<Polygon>) -> Vec<Polygon> {
+    let backward: Vec<bool> = (0..polygons.len())
+        .map(|k| facing(&polygons, k) < 0.0)
+        .collect();
+    for (poly, backward) in polygons.iter_mut().zip(backward) {
+        if backward {
+            poly.reverse();
+        }
+    }
+    polygons
 }
 
 /// The unit normal of each edge of `poly` out of the solid, `sign` as

@@ -109,7 +109,7 @@ pub fn dress_all(
                 }
                 out.push(Item::Path(p));
             }
-            // Render makes no warp; playback lays one over drawn pages.
+            // What a picture file draws holds no warp, and its words are no picture.
             other @ (Item::Glyphs(_) | Item::Warp(_)) => out.push(other),
         }
     }

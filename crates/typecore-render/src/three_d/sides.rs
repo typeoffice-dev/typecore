@@ -7,7 +7,6 @@ use typecore_draw::{
     PathItem, Stroke,
 };
 
-use super::bevel::opaque;
 use super::body;
 use super::camera::Projection;
 use super::light::Lighting;
@@ -105,7 +104,10 @@ pub(crate) fn extrusion_pieces(e: &Extrusion<'_>) -> Result<Vec<(bool, f64, Item
             ];
             let view = e.projection.view_at(mid);
             let shade = e.lighting.shade_side(lit_normal, view);
-            let colour = Paint::Solid(shade.apply(opaque(e.colour)));
+            let colour = Paint::Solid(ResolvedColor {
+                alpha: shade.alpha,
+                ..shade.apply(e.colour)
+            });
             let mut builder = PathBuilder::new();
             for (k, p) in corners.iter().enumerate() {
                 let (x, y) = e.projection.project(*p);
@@ -123,7 +125,7 @@ pub(crate) fn extrusion_pieces(e: &Extrusion<'_>) -> Result<Vec<(bool, f64, Item
                     rule: FillRule::NonZero,
                 },
             );
-            if !shade.translucent() {
+            if !shade.is_translucent() {
                 let mut stroke = Stroke::new(colour, SEAM)?;
                 stroke.join = LineJoin::Round;
                 side.stroke = Some(stroke);
