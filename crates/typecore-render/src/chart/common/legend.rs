@@ -15,7 +15,6 @@ use super::breaks::NameLine;
 use super::colors::{legend_lists_points, series_label};
 use super::line::{TextLine, face_lines};
 use super::pt_px;
-use super::values::point_name;
 use crate::chart::context::Chart;
 use crate::chart::frame::text_box;
 use crate::chart::layout::legend::LegendLayout;
@@ -70,13 +69,11 @@ pub(crate) fn legend_text(
 }
 
 /// The entries of a legend that lists points, those of the first series: one for each of its values
-/// but the ones `deleted`, blanks among them, named as [`ChartData::point_names`] names them and keyed
+/// but the ones `deleted`, blanks among them, named as [`Chart::legend_names`] names them and keyed
 /// with what the plot draws of the point, its shape or the line into it and its marker.
 ///
 /// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/side-legend`: a legend of a chart of bars or of
 /// stacked columns, which may list its series last first, lists its points in their order.
-///
-/// [`ChartData::point_names`]: typecore_model::chart::ChartData::point_names
 fn point_entries(
     chart: &Chart<'_, '_>,
     deleted: &dyn Fn(usize) -> bool,
@@ -85,12 +82,12 @@ fn point_entries(
         return Ok(Vec::new());
     };
     let keys = PointKeys::of(chart, 0, series)?;
-    let names = chart.point_names().into_iter().enumerate();
+    let names = chart.legend_names().into_iter().enumerate();
     names
         .filter(|(i, _)| !deleted(*i))
-        .map(|(i, name)| {
+        .map(|(i, label)| {
             Ok(LegendEntry {
-                label: point_name(chart, name),
+                label,
                 key: keys.at(i)?,
             })
         })

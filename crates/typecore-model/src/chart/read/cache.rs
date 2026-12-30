@@ -5,7 +5,7 @@
 //! `@idx` puts it: a cache holds no point for a blank cell, and PowerPoint 16.114 left that
 //! category of a column and a line chart empty (`testing/powerpoint-probes/chart-blank-cells`).
 
-use crate::chart::series::{ChartCategoryLabel, MAX_CATEGORY_LEVELS, PointName};
+use crate::chart::series::{CategoryNumbers, ChartCategoryLabel, MAX_CATEGORY_LEVELS, PointName};
 use crate::schema::{a, c};
 
 use super::tokens::cell_format;
@@ -159,12 +159,59 @@ fn strings(pts: &[c::StrVal]) -> Vec<String> {
         .collect()
 }
 
-/// The cached texts of a numeric cache read as labels, as [`strings`] reads a string cache's.
-fn number_strings(data: &c::NumData) -> Vec<String> {
-    by_index(&data.pt, |pt| pt.idx, 0)
-        .into_iter()
-        .map(|pt| pt.and_then(|pt| held(pt.v.as_deref())).unwrap_or_default())
-        .collect()
+/// The categories of a chart as the cache they are read from gives them.
+#[derive(Default)]
+pub(super) struct Categories {
+    pub labels: Vec<String>,
+    /// The outer levels of a multi-level cache.
+    pub levels: Vec<Vec<ChartCategoryLabel>>,
+    /// The point count a multi-level cache states (`c:ptCount`).
+    pub count: Option<u32>,
+    /// The cells of a numeric cache, one for each label.
+    pub numbers: Option<CategoryNumbers>,
+}
+
+impl Categories {
+    /// Those of a string cache.
+    fn of_strings(pts: &[c::StrVal]) -> Self {
+        Self {
+            labels: strings(pts),
+            ..Self::default()
+        }
+    }
+
+    /// Those of a numeric cache, its cached texts the labels as [`strings`] reads a string cache's.
+    fn of_numbers(data: &c::NumData) -> Self {
+        let points = by_index(&data.pt, |pt| pt.idx, 0);
+        let label = |pt: &Option<&c::NumVal>| pt.and_then(|pt| held(pt.v.as_deref()));
+        let format = data.format_code.as_deref();
+        Self {
+            labels: points
+                .iter()
+                .map(|pt| label(pt).unwrap_or_default())
+                .collect(),
+            numbers: Some(CategoryNumbers {
+                format: cell_format(format),
+                names: points
+                    .into_iter()
+                    .map(|pt| number_name(pt, format))
+                    .collect(),
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// Holds `count` categories where it holds any: the ones past them fall away, and the ones it lacks have no
+    /// name.
+    pub(super) fn hold(&mut self, count: usize) {
+        if self.labels.is_empty() {
+            return;
+        }
+        self.labels.resize(count, String::new());
+        if let Some(numbers) = &mut self.numbers {
+            numbers.names.resize(count, PointName::Text(String::new()));
+        }
+    }
 }
 
 /// The category labels and outer levels of the first source in `sources` holding a
@@ -174,7 +221,7 @@ fn number_strings(data: &c::NumData) -> Vec<String> {
 /// the group they name, with the point count the multi-level cache states (`c:ptCount`).
 pub(super) fn categories<'s>(
     sources: impl IntoIterator<Item = Option<&'s c::AxDataSource>>,
-) -> (Vec<String>, Vec<Vec<ChartCategoryLabel>>, Option<u32>) {
+) -> Categories {
     for source in sources {
         let Some(choice) = source.and_then(|s| s.choice.as_ref()) else {
             continue;
@@ -183,16 +230,16 @@ pub(super) fn categories<'s>(
         match choice {
             A::StrRef(r) => {
                 if let Some(cache) = r.str_cache.as_deref() {
-                    return (strings(&cache.pt), Vec::new(), None);
+                    return Categories::of_strings(&cache.pt);
                 }
             }
             A::NumRef(r) => {
                 if let Some(cache) = r.num_cache.as_deref() {
-                    return (number_strings(cache), Vec::new(), None);
+                    return Categories::of_numbers(cache);
                 }
             }
-            A::StrLit(l) => return (strings(&l.pt), Vec::new(), None),
-            A::NumLit(l) => return (number_strings(l), Vec::new(), None),
+            A::StrLit(l) => return Categories::of_strings(&l.pt),
+            A::NumLit(l) => return Categories::of_numbers(l),
             A::MultiLvlStrRef(r) => {
                 let Some(cache) = r.multi_lvl_str_cache.as_deref() else {
                     continue;
@@ -211,11 +258,15 @@ pub(super) fn categories<'s>(
                     .as_deref()
                     .and_then(|c| c.val)
                     .and_then(|n| u32::try_from(n).ok());
-                return (strings(&first.pt), outer, count);
+                return Categories {
+                    levels: outer,
+                    count,
+                    ..Categories::of_strings(&first.pt)
+                };
             }
         }
     }
-    (Vec::new(), Vec::new(), None)
+    Categories::default()
 }
 
 /// The names of `count` points: those the first of `sources` that holds any gives, an empty text
@@ -230,9 +281,9 @@ pub(crate) fn point_names<'s>(
             let points = number_points(Some(data)).into_iter().take(count);
             points.map(|pt| number_name(pt, format)).collect()
         } else {
-            let (mut texts, over, _) = categories([source]);
-            texts.truncate(count);
-            let texts = under(texts, &over).into_iter();
+            let mut texts = categories([source]);
+            texts.labels.truncate(count);
+            let texts = under(texts.labels, &texts.levels).into_iter();
             texts.map(PointName::Text).collect()
         };
         if !names.is_empty() {
@@ -378,87 +429,4 @@ pub(super) fn rich(tx: Option<&c::Tx>) -> Option<&a::TextBody> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The name of a series is drawn again in the label of every point.
-    #[test]
-    fn a_name_is_held_to_whole_characters() {
-        let name = "가".repeat(NAME_CHARACTERS);
-        assert_eq!(held(Some(&name)).as_ref(), Some(&name));
-        assert_eq!(held(Some(&format!("{name}나"))), Some(name));
-        assert_eq!(held(None), None);
-    }
-
-    /// A format is read again for every value, so one no cell holds draws the plain number.
-    #[test]
-    fn a_format_longer_than_a_cells_is_none() {
-        let format = "#".repeat(255);
-        assert_eq!(cell_format(Some(&format)).as_ref(), Some(&format));
-        assert_eq!(cell_format(Some(&format!("{format}0"))), None);
-    }
-
-    fn numeric(points: &[(i64, &str)], counted: Option<i64>) -> c::NumData {
-        c::NumData {
-            pt_count: counted.map(|n| {
-                Box::new(c::UnsignedInt {
-                    val: Some(n),
-                    ..c::UnsignedInt::default()
-                })
-            }),
-            pt: points
-                .iter()
-                .map(|(idx, v)| c::NumVal {
-                    idx: Some(*idx),
-                    v: Some((*v).to_owned()),
-                    ..c::NumVal::default()
-                })
-                .collect(),
-            ..c::NumData::default()
-        }
-    }
-
-    /// The values with a blank as `None`, which compare.
-    fn read(data: &c::NumData) -> Vec<Option<f64>> {
-        numbers(Some(data))
-            .into_iter()
-            .map(|v| (!v.is_nan()).then_some(v))
-            .collect()
-    }
-
-    /// A blank cell has no point in the cache and `#N/A` has one: both read as blanks, and
-    /// only the second is told.
-    #[test]
-    fn a_point_stands_where_its_index_puts_it() {
-        let data = numeric(&[(4, "10"), (1, "20"), (2, "#N/A")], Some(7));
-        assert_eq!(
-            read(&data),
-            [None, Some(20.0), None, None, Some(10.0), None, None]
-        );
-        assert_eq!(not_available(Some(&data)), [2]);
-        assert_eq!(point_formats(Some(&data)).len(), 7);
-    }
-
-    /// The points past the count are kept, and a count or an index far past the points held
-    /// makes no list as long as itself.
-    #[test]
-    fn the_list_is_as_long_as_its_points_need() {
-        assert_eq!(read(&numeric(&[(0, "1"), (1, "2")], Some(1))).len(), 2);
-        assert_eq!(read(&numeric(&[(0, "1"), (1, "2")], None)).len(), 2);
-        let counted = numbers(Some(&numeric(&[(0, "1")], Some(4_000_000_000))));
-        assert_eq!(counted.len(), 1 + MAX_BLANKS);
-        let far = numbers(Some(&numeric(&[(0, "1"), (4_000_000_000, "2")], None)));
-        assert_eq!(far, [1.0]);
-    }
-
-    /// The labels left out stand empty at their own category.
-    #[test]
-    fn a_label_stands_at_its_own_category() {
-        let label = |idx: i64, v: &str| c::StrVal {
-            idx: Some(idx),
-            v: Some(v.to_owned()),
-            ..c::StrVal::default()
-        };
-        assert_eq!(strings(&[label(3, "D"), label(0, "A")]), ["A", "", "", "D"]);
-    }
-}
+mod tests;

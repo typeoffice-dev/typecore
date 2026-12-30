@@ -41,7 +41,7 @@
 use typecore_draw::Item;
 use typecore_model::chart::{AxisGroup, BarDirection, ChartAxis, ChartData, ChartType};
 
-use self::groups::{Group, groups_of, layer, sub_charts, value_axis_of};
+use self::groups::{Group, coded, groups_of, layer, sub_charts, value_axis_of};
 pub(crate) use self::groups::{kind_of, values_over};
 use self::second_axes::{SecondAxis, second_category_axis, second_value_axis};
 use crate::chart::cartesian::area::area_parts;
@@ -51,16 +51,17 @@ use crate::chart::cartesian::line::line_parts;
 use crate::chart::cartesian::scatter::scatter_parts;
 use crate::chart::cartesian::{Parts, value_extent};
 use crate::chart::context::Chart;
+use crate::chart::dates::pair_index;
 use crate::chart::layout::SecondAxisPlace;
 use crate::chart::scale::{AxisScale, axis_is_deleted, baseline_ratio};
 use crate::error::RenderError;
 
 /// The scale of the value axis of `pair` over every series drawn over it and `slots` categories; `None` where
 /// none is or they plot nothing but zero.
-fn scale_over(
-    chart: &Chart<'_, '_>,
+fn scale_over<'e>(
+    chart: &Chart<'_, 'e>,
     groups: &[Group<'_>],
-    subs: &[ChartData<'_>],
+    subs: &[ChartData<'e>],
     pair: AxisGroup,
     (slots, horizontal): (usize, bool),
 ) -> Result<Option<AxisScale>, RenderError> {
@@ -70,7 +71,8 @@ fn scale_over(
     for (group, sub) in groups.iter().zip(subs).filter(over) {
         let extent = match group.chart_type {
             ChartType::Bar | ChartType::Line | ChartType::Area => {
-                plot_extent(sub, slots).map(|e| ((e.low, e.high), e.whole))
+                let sub = chart.with_data(sub).of_pair(group.axis);
+                plot_extent(&sub, slots).map(|e| ((e.low, e.high), e.whole))
             }
             _ => Some((value_extent(&sub.series), false)),
         };
@@ -182,7 +184,7 @@ pub(crate) fn combo_chart(
         .map(|sub| {
             let mut moved = sub.clone();
             if apart {
-                moved.value_axis.clone_from(&chart.value_axis);
+                moved.value_axis = chart.value_axis.as_ref().map(|axis| coded(chart, axis));
                 if let (Some(axis), Some(scale)) = (moved.value_axis.as_mut(), &scales[1]) {
                     pin(axis, scale);
                 }
@@ -194,8 +196,10 @@ pub(crate) fn combo_chart(
             moved
         });
     let axes_sub = moved.as_ref().or(subs.get(first));
+    // The view the axes of the first pair are drawn by, and the one of the charts of each pair.
+    let views = [AxisGroup::Primary, AxisGroup::Secondary].map(|pair| chart.of_pair(pair));
     if let Some(sub) = axes_sub {
-        out.extend(draw(chart, sub, rect, frame, Parts::GRID)?);
+        out.extend(draw(&views[0], sub, rect, frame, Parts::GRID)?);
     }
     let second_values = match &scales[1] {
         Some(scale) => second_value_axis(chart, scale, rect, second_axis)?,
@@ -208,7 +212,7 @@ pub(crate) fn combo_chart(
         .filter(|a| !axis_is_deleted(Some(a)))
         .zip(groups.iter().position(|g| g.axis == AxisGroup::Secondary))
     {
-        Some((axis, at)) => second_category_axis(chart, &subs[at], axis, rect, cat_count)?,
+        Some((axis, at)) => second_category_axis(chart, &subs[at], axis, rect)?,
         None => SecondAxis::default(),
     };
     // The sub-charts whose series lie under the axis lines: the areas and the columns.
@@ -220,7 +224,8 @@ pub(crate) fn combo_chart(
     // points are keyed by.
     let drawn = |at: usize, parts: Parts| -> Result<Vec<Item>, RenderError> {
         chart.env.places.replace(groups[at].series.clone());
-        let items = draw(chart, &subs[at], rect, frame, parts);
+        let view = &views[pair_index(groups[at].axis)];
+        let items = draw(view, &subs[at], rect, frame, parts);
         chart.env.places.replace(Vec::new());
         items
     };
@@ -230,7 +235,7 @@ pub(crate) fn combo_chart(
     out.extend(second_values.marks);
     out.extend(second_names.marks);
     if let Some(sub) = axes_sub {
-        out.extend(draw(chart, sub, rect, frame, Parts::MARKS)?);
+        out.extend(draw(&views[0], sub, rect, frame, Parts::MARKS)?);
     }
     for at in under..subs.len() {
         out.extend(drawn(at, Parts::SERIES)?);
@@ -239,7 +244,7 @@ pub(crate) fn combo_chart(
         out.extend(drawn(at, Parts::LABELS)?);
     }
     if let Some(sub) = axes_sub {
-        out.extend(draw(chart, sub, rect, frame, Parts::AXIS_LABELS)?);
+        out.extend(draw(&views[0], sub, rect, frame, Parts::AXIS_LABELS)?);
     }
     out.extend(second_values.labels);
     out.extend(second_names.labels);

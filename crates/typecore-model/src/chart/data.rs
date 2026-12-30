@@ -8,7 +8,7 @@ use typecore_color::Rgb;
 use super::axis::ChartAxis;
 use super::labels::{ChartDataLabels, ChartLegend};
 use super::read::{point_names, under};
-use super::series::{ChartCategoryLabel, ChartSeries, PointName};
+use super::series::{CategoryNumbers, ChartCategoryLabel, ChartSeries, PointName};
 use crate::resolve::{Effects, Fill};
 use crate::schema::a;
 
@@ -73,6 +73,8 @@ pub struct ChartData<'a> {
     /// The category labels, from the first series of the first sub-chart stating any; a
     /// multi-level axis gives its innermost level here.
     pub categories: Vec<String>,
+    /// The cells the categories are read from, one for each, where they hold numbers, days among them.
+    pub category_numbers: Option<CategoryNumbers>,
     /// The outer levels of a multi-level category axis, innermost first, each label at
     /// the first point of the group it names.
     pub category_levels: Vec<Vec<ChartCategoryLabel>>,

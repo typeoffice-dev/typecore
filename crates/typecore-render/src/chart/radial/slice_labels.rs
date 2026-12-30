@@ -44,9 +44,10 @@ pub(crate) fn slice_labels<'e>(
         else {
             continue;
         };
+        let category = chart.point_name(slice.index);
         let text = label.text(&PointFacts {
             value: slice.value,
-            category: chart.categories.get(slice.index).map(String::as_str),
+            category: category.as_deref(),
             series_name: series.name.as_deref(),
             percent: Some(slice.value / total),
             bubble_size: None,

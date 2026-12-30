@@ -65,6 +65,8 @@ pub struct ChartSeries<'a> {
     pub value_format: Option<String>,
     /// Each value's own `@formatCode` in its cache, in point order as [`Self::values`].
     pub point_formats: Vec<Option<String>>,
+    /// The `c:formatCode` of the cache of `c:xVal`, of a scatter or bubble series.
+    pub x_format: Option<String>,
     /// `c:order`.
     pub order: Option<u32>,
     /// The cached texts of `c15:datalabelsRange`, in point order (`c15:dlblRangeCache`); a
@@ -124,6 +126,7 @@ impl Default for ChartSeries<'_> {
             look: ShapeLook::default(),
             value_format: None,
             point_formats: Vec::new(),
+            x_format: None,
             order: None,
             label_range: None,
         }
@@ -225,6 +228,16 @@ pub struct ChartDataPoint<'a> {
     /// Its `c:spPr`, which takes the place of its series' whole: what it leaves out is automatic,
     /// whatever the series states ([`ChartSeries::point_look`]).
     pub look: Option<ShapeLook<'a>>,
+}
+
+/// The cells of a chart's categories where they hold numbers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CategoryNumbers {
+    /// The `c:formatCode` of their cache.
+    pub format: Option<String>,
+    /// The name each category's cell gives it: its number, or the text it holds in place of one, which is
+    /// empty where the cache holds no cell.
+    pub names: Vec<PointName>,
 }
 
 /// The name of a point as the caches of its chart give it.

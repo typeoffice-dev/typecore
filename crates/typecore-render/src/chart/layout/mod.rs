@@ -72,6 +72,8 @@ pub(crate) struct ChartLayout {
     pub web_half: Option<f64>,
     /// The lengths the value axes along the sides of the plot choose their automatic units by.
     pub scales: ScaleRoom,
+    /// How far under the plot its data table starts, px.
+    pub table_drop: f64,
 }
 
 impl ChartLayout {
@@ -92,6 +94,7 @@ impl ChartLayout {
             names: None,
             web_half: None,
             scales: ScaleRoom::UNBOUNDED,
+            table_drop: 0.0,
         }
     }
 }

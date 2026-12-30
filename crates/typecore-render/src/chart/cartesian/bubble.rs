@@ -25,7 +25,7 @@ use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::paint::circle;
 use crate::chart::scale::{Padding, Rect};
-use crate::chart::trendline::trendlines;
+use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::{BevelSpec, SceneSpec, ShapeSpec};
@@ -229,8 +229,9 @@ pub(crate) fn bubble_chart(
             .collect();
         let mut place = |across: f64, up: f64| (to_x(across), to_y(up));
         let boxes = (frame, plot_rect);
-        let trends = trendlines(chart, &s.trendlines, &points, boxes, &mut place)?;
-        words.extend(chart.env.mark(s_idx, None, "t", trends)?);
+        let fitted = Fitted::along(&points);
+        let trends = trendlines(chart, &s.trendlines, fitted, boxes, &mut place)?;
+        words.extend(chart.mark(s_idx, None, "t", trends)?);
     }
     out.extend(chart.within(shadows, cut_at)?);
     out.extend(drawn);
@@ -299,5 +300,5 @@ fn bubble_label<'e>(
     };
     let color = point_color(chart, series, index as u32);
     let label = point_label(chart, point, &text, (host, color), frame)?;
-    chart.env.mark(s_idx, Some(index), "l", label)
+    chart.mark(s_idx, Some(index), "l", label)
 }

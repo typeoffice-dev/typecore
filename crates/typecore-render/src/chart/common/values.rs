@@ -1,10 +1,13 @@
 //! Values as labels draw them, and series stacked and laid out in slots.
 
+use std::ptr;
+
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartGrouping, ChartSeries, PointName,
 };
 use typecore_units::float::det_powi;
 
+use crate::chart::combo::values_over;
 use crate::chart::dates::serial_text;
 use crate::chart::numfmt::format_number;
 
@@ -60,16 +63,19 @@ pub(crate) fn value_text(value: f64, format_code: Option<&str>) -> String {
     general_number(value)
 }
 
-/// `name`, which names a point of `chart`, as it is drawn: a number in the format of its cell, a date
-/// in one that writes dates.
-pub(crate) fn point_name(chart: &ChartData<'_>, name: PointName) -> String {
-    let (value, format) = match name {
-        PointName::Text(text) => return text,
-        PointName::Number { value, format } => (value, format),
-    };
-    let code = format.as_deref();
+/// `value`, a number a cell of `chart` holds or an axis over such cells writes, in the format `code`: a day or a time
+/// of day where the format writes one.
+pub(crate) fn cell_text(chart: &ChartData<'_>, value: f64, code: Option<&str>) -> String {
     code.and_then(|code| serial_text(chart, code, value))
         .unwrap_or_else(|| value_text(value, code))
+}
+
+/// `name`, which names a point of `chart`, as it is drawn: a number in the format of its cell.
+pub(crate) fn point_name(chart: &ChartData<'_>, name: PointName) -> String {
+    match name {
+        PointName::Text(text) => text,
+        PointName::Number { value, format } => cell_text(chart, value, format.as_deref()),
+    }
 }
 
 /// How the series of a bar, line or area chart stack.
@@ -93,22 +99,66 @@ pub(crate) fn stacking(chart: &ChartData<'_>) -> Stacking {
     }
 }
 
-/// The format code of the labels of `axis`, a value axis of `chart`: the one it states, but `0%` where its
-/// charts stack to the whole and its labels take their source's format, or state none.
+/// The format code `axis` states for its labels; `None` where it states none, or takes that of the cells it is
+/// drawn from.
+pub(crate) fn stated_code<'a>(axis: &'a ChartAxis<'_>) -> Option<&'a str> {
+    let format = axis.number_format.as_ref()?;
+    (format.source_linked != Some(true)).then_some(format.format_code.as_str())
+}
+
+/// The format code of the labels of `axis`, a value axis of `chart`: the one it states, or that of the cells of
+/// the first series over it, but `0%` where its charts stack to the whole.
 ///
 /// PowerPoint 16.114 for Mac wrote 0% to 120% beside percent-stacked columns and lines whose axis said
-/// `General` linked to the source (`testing/powerpoint-probes/chart-drawing`, `errors`).
+/// `General` linked to the source (`testing/powerpoint-probes/chart-drawing`, `errors`), and 5.00 to 35.00
+/// beside columns of cells in `0.00` whose axis said `General` or `0` linked to them (`dates`).
 pub(crate) fn axis_code<'a>(
-    chart: &ChartData<'_>,
+    chart: &'a ChartData<'_>,
     axis: Option<&'a ChartAxis<'_>>,
 ) -> Option<&'a str> {
     let axis = axis?;
-    let stated = axis.number_format.as_ref();
-    let linked = stated.is_none_or(|format| format.source_linked == Some(true));
-    if linked && of_shares(chart, axis) {
+    if let Some(code) = stated_code(axis) {
+        return Some(code);
+    }
+    if of_shares(chart, axis) {
         return Some("0%");
     }
-    stated.map(|format| format.format_code.as_str())
+    let own = axis
+        .number_format
+        .as_ref()
+        .map(|format| format.format_code.as_str());
+    cells_code(chart, axis).or(own)
+}
+
+/// The format code of the cells of the first series over `axis`, a value axis of `chart`: of its values, or of its
+/// X values where the axis runs across a scatter or a bubble chart.
+fn cells_code<'a>(chart: &'a ChartData<'_>, axis: &ChartAxis<'_>) -> Option<&'a str> {
+    let is_one_of = |axes: [&Option<ChartAxis<'_>>; 2]| {
+        let mut axes = axes.into_iter().flatten();
+        axes.any(|held| ptr::eq(held, axis))
+    };
+    if is_one_of([&chart.category_axis, &chart.secondary_category_axis]) {
+        return chart
+            .series
+            .iter()
+            .find_map(|series| series.x_format.as_deref());
+    }
+    let pair = pair_of(chart, axis);
+    let mut over = chart.series.iter().filter(|series| {
+        let own = series.axis_group.unwrap_or_default();
+        !chart.is_combo || values_over(chart, own) == pair
+    });
+    over.next()?.value_format.as_deref()
+}
+
+/// The pair of axes of `chart` the value axis `axis` belongs to.
+fn pair_of(chart: &ChartData<'_>, axis: &ChartAxis<'_>) -> AxisGroup {
+    let second = chart.secondary_value_axis.as_ref();
+    if second.is_some_and(|second| ptr::eq(second, axis)) {
+        AxisGroup::Secondary
+    } else {
+        AxisGroup::Primary
+    }
 }
 
 /// Whether a chart over the value axis `axis` of `chart` stacks its values to the whole.
@@ -116,12 +166,7 @@ fn of_shares(chart: &ChartData<'_>, axis: &ChartAxis<'_>) -> bool {
     if !chart.is_combo {
         return stacking(chart) == Stacking::Percent;
     }
-    let second = chart.secondary_value_axis.as_ref();
-    let pair = if second.is_some_and(|second| std::ptr::eq(second, axis)) {
-        AxisGroup::Secondary
-    } else {
-        AxisGroup::Primary
-    };
+    let pair = pair_of(chart, axis);
     let mut over = chart.sub_charts.iter().filter(|sub| sub.axis_group == pair);
     over.any(|sub| sub.grouping == Some(ChartGrouping::PercentStacked))
 }

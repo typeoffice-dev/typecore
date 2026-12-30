@@ -7,7 +7,7 @@ use crate::chart::rig::parts::{points, solid, text};
 
 mod across;
 
-pub(super) use across::{axis_format, date_system};
+pub(super) use across::{axis, date_system};
 
 const GREEN: &str = "70AD47";
 const AMBER: &str = "FFC000";
@@ -19,6 +19,7 @@ const CIRCLE: &str = r#"<c:symbol val="circle"/><c:size val="9"/>"#;
 const HIDDEN: &str = "<a:ln><a:noFill/></a:ln>";
 const WIDE: &str = r#"<a:ln w="38100"/>"#;
 const SYS_DASH: &str = r#"<a:prstDash val="sysDash"/>"#;
+const NAME_LABELS: &str = r#"<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>"#;
 const ERRORS: &str = r#"<c:errBars><c:errBarType val="both"/><c:errValType val="fixedVal"/><c:noEndCap val="1"/><c:val val="3"/></c:errBars>"#;
 
 /// The element of the chart one `kind` of one series, and what it states before the series.
@@ -156,6 +157,9 @@ fn stated(kind: &str, states: &[&str]) -> String {
             out += &format!(r#"<c:dPt><c:idx val="{place}"/>{drawn}</c:dPt>"#);
         }
     }
+    if named("name labels") {
+        out += NAME_LABELS;
+    }
     if named("trend") {
         out += &format!(
             r#"<c:trendline>{}<c:trendlineType val="linear"/><c:dispRSqr val="0"/><c:dispEq val="0"/></c:trendline>"#,
@@ -172,6 +176,14 @@ fn stated(kind: &str, states: &[&str]) -> String {
 fn listed(value: &Value) -> Vec<&str> {
     let list = value.as_array().map_or(&[][..], Vec::as_slice);
     list.iter().map(text).collect()
+}
+
+/// Whether the one series of `slide` is drawn as slices.
+pub(super) fn sliced(slide: &Value) -> bool {
+    matches!(
+        text(&slide["kind"]),
+        "one pie" | "one doughnut" | "one pair of rings" | "one pie of a pie" | "one solid pie"
+    )
 }
 
 /// The chart of `slide`, without its axes.

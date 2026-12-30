@@ -28,7 +28,7 @@ use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::marker::Markers;
 use crate::chart::scale::Rect;
-use crate::chart::trendline::trendlines;
+use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 
 /// Where the points of a line or a stock chart stand.
@@ -43,8 +43,6 @@ pub(crate) struct LinePlot<'p> {
     pub points: Vec<Vec<Option<(f64, f64)>>>,
     /// The x of a number along the categories, the first of which is 1.
     pub along: &'p dyn Fn(f64) -> f64,
-    /// The category slot of each point.
-    pub category_of: &'p dyn Fn(usize) -> usize,
     /// The width of a category's slot, px.
     pub slot: f64,
     /// Where the drop lines end.
@@ -107,7 +105,7 @@ impl LinePlot<'_> {
             let across = BarsAcross {
                 slot: self.slot,
                 sides: (x, x + w),
-                middle: &|point| (self.along)((self.category_of)(point) as f64 + 1.0),
+                middle: &|point| (self.along)(chart.category_of(point) as f64 + 1.0),
             };
             out.extend(up_down_bars(chart, bars, &self.points, &across, color, px)?);
         }
@@ -182,7 +180,7 @@ impl LinePlot<'_> {
                 continue;
             };
             let marker = markers.point(i)?.drawn(chart, place)?;
-            out.extend(chart.env.mark(index, Some(i), "", marker)?);
+            out.extend(chart.mark(index, Some(i), "", marker)?);
         }
         Ok(out)
     }
@@ -202,7 +200,7 @@ impl LinePlot<'_> {
             unit: &|i| self.plot.unit(i),
             ..ErrorAxis::of(false, &series.values, &up)
         };
-        let numbers = numbers_along(chart, index, self.category_of);
+        let numbers = numbers_along(chart, index, &|point| chart.category_of(point));
         let along = ErrorAxis::beside(true, &numbers, self.along);
         error_bars(chart, (index, series), places, [&axis, &along], self.rect)
     }
@@ -230,7 +228,7 @@ impl LinePlot<'_> {
             let host = Host::Point { x, y, radius };
             let label =
                 category_label(chart, labels.as_ref(), series, i, *value, host, self.frame)?;
-            out.extend(chart.env.mark(index, Some(i), "l", label)?);
+            out.extend(chart.mark(index, Some(i), "l", label)?);
         }
         Ok(out)
     }
@@ -242,10 +240,14 @@ impl LinePlot<'_> {
         index: usize,
         series: &ChartSeries<'_>,
     ) -> Result<Vec<Item>, RenderError> {
-        let points = category_points(&series.values, self.category_of);
+        let points = category_points(&series.values, &|point| chart.category_of(point));
         let mut place = |number: f64, value: f64| ((self.along)(number), self.up(value));
+        let fitted = Fitted {
+            points: &points,
+            over: &|place| chart.fitted_over(place),
+        };
         let boxes = (self.frame, self.rect);
-        let trends = trendlines(chart, &series.trendlines, &points, boxes, &mut place)?;
-        chart.env.mark(index, None, "t", trends)
+        let trends = trendlines(chart, &series.trendlines, fitted, boxes, &mut place)?;
+        chart.mark(index, None, "t", trends)
     }
 }

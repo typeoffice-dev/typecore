@@ -4,7 +4,6 @@ use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition};
 
 use super::axis_lines::{AxisMarks, axis_lines};
-use super::grid::{CategorySlots, named_slots};
 use super::names::across_stand;
 use super::points::points_between_categories;
 use super::scatter::scatter_scales;
@@ -15,34 +14,10 @@ use crate::chart::common::axis::{
 };
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::axis_sides;
-use crate::chart::levels::{draws_level_rows, levels};
 use crate::chart::scale::{
     AxisScale, axis_is_deleted, baseline_ratio, crosses_at_far_end, inside_ratio, stands_between,
 };
 use crate::error::RenderError;
-
-/// The outer levels of a multi-level category axis under the plot: the dividers and the
-/// rows of labels. A flattened axis has none: its names hold them.
-pub(crate) fn level_labels(
-    chart: &Chart<'_, '_>,
-    plot: (f64, f64, f64, f64),
-    count: usize,
-    reversed: bool,
-) -> Result<Vec<Item>, RenderError> {
-    let Some(axis) = chart
-        .category_axis
-        .as_ref()
-        .filter(|a| category_labels_drawn(Some(*a)))
-    else {
-        return Ok(Vec::new());
-    };
-    if !draws_level_rows(chart) || axis_sides(chart).labels_top {
-        return Ok(Vec::new());
-    }
-    let slots = CategorySlots::of(chart, plot.2, count);
-    let (count, plot) = named_slots(chart, slots, count, plot, false);
-    levels(chart, axis, plot, count, slots, reversed)
-}
 
 /// Whether a chart draws its bars across the plot, its category axis up the side.
 pub(crate) fn horizontal_bars(chart: &ChartData<'_>) -> bool {
@@ -126,8 +101,8 @@ pub(crate) fn value_axis_inside(chart: &Chart<'_, '_>) -> Option<f64> {
 }
 
 /// How far along the plot, 0 to 1, an axis crossing the category axis at the category `at` (1 the
-/// first) stands: the start of that category's slot under `between`, its tick under `midCat`. A
-/// category beyond the last puts it on the plot's far edge, its labels inside the plot beside it.
+/// first), of a date axis at the day `at`, stands: the start of that category's slot under `between`, its tick
+/// under `midCat`. A category beyond the last puts it on the plot's far edge, its labels inside the plot beside it.
 pub(crate) fn category_share(chart: &Chart<'_, '_>, at: f64) -> f64 {
     let count = chart.slots();
     let slots = if points_between_categories(chart) {
@@ -135,7 +110,8 @@ pub(crate) fn category_share(chart: &Chart<'_, '_>, at: f64) -> f64 {
     } else {
         count.saturating_sub(1)
     };
-    let share = ((at - 1.0 + chart.empty.before as f64) / slots.max(1) as f64).clamp(0.0, 1.0);
+    let number = chart.number_at(at) + chart.empty.before as f64;
+    let share = ((number - 1.0) / slots.max(1) as f64).clamp(0.0, 1.0);
     if category_reversed(chart) {
         1.0 - share
     } else {

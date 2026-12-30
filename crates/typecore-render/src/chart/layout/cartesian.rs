@@ -22,7 +22,7 @@ use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{AXIS_TITLE_SHARE, INSET, SIDE_LABEL_TOP};
 use crate::chart::scale::{Rect, ScaleRoom};
 use crate::chart::solid::scale_room as solid_scale_room;
-use crate::chart::table::{TABLE_FOOT_MARGIN, TABLE_MARGIN, table_room};
+use crate::chart::table::{TABLE_FOOT_MARGIN, TABLE_MARGIN, UNDER_LABELS, table_room};
 use crate::error::RenderError;
 
 /// The layout of `chart`, whose title and legend `base` holds with the room they leave.
@@ -74,6 +74,7 @@ pub(super) fn cartesian_layout(
         second_axis: around.second.place(),
         unit_labels: around.units.placed(chart, frame, plot, &around.bands)?,
         names: around.names,
+        table_drop: around.table_drop,
         ..base
     })
 }
@@ -99,6 +100,8 @@ struct Around<'c> {
     second: Second,
     /// The rooms of the axes of a 3D chart, on the sides of the page its box turns them to.
     turned: Option<Turned>,
+    /// How far under the plot its data table starts.
+    table_drop: f64,
 }
 
 /// The boxes of the titles of a chart's axes.
@@ -274,15 +277,18 @@ impl<'c, 'a> PlotAxes<'c, 'a> {
             bands.name_ends_up = set.ends;
             names = Some(set);
         }
-        // A data table takes the category labels' place under the plot, and the plot starts
-        // where its key column ends; the outer levels of a multi-level axis add rows under the
-        // labels.
+        // A data table takes the category labels' place under the plot, or stands under those of a date
+        // axis, and the plot starts where its key column ends; the outer levels of a multi-level axis add
+        // rows under the labels.
         let table = if !self.bar && !self.scatter {
             table_room(chart)?
         } else {
             None
         };
-        if let Some(m) = &table {
+        let under_labels = table.filter(|_| chart.dates.is_some());
+        if let Some(m) = &under_labels {
+            bands.left_labels = bands.left_labels.max(m.key);
+        } else if let Some(m) = &table {
             bands.bottom_labels = m.height() - TABLE_FOOT_MARGIN + title_gap(bottom_titled);
             bands.left_labels = bands.left_labels.max(TABLE_MARGIN + m.key);
         }
@@ -292,16 +298,22 @@ impl<'c, 'a> PlotAxes<'c, 'a> {
         };
         let second = Second::of(chart, frame, outer, &bands, first)?;
         bands.second = second.band();
-        let tabled = table.is_some();
+        let tabled = table.is_some() && under_labels.is_none();
         if !self.bottom_is_value() {
             let set =
                 self.names_under(chart, (frame, outer), (tabled, bottom_inside), &mut bands)?;
             names = names.or(set);
         }
         self.further_rows(chart, tabled, &mut bands);
-        let turned = if tabled {
+        let table_drop = under_labels.map_or(0.0, |m| {
+            let drop = bands.bottom_labels - title_gap(bottom_titled) + UNDER_LABELS;
+            bands.bottom_labels += UNDER_LABELS + m.height();
+            drop
+        });
+        let turned = if table.is_some() {
             None
         } else {
+            let chart = &chart.with_names(names.as_ref());
             self.turned(chart, frame, outer, &mut bands)?
         };
         self.side_ends(chart, turned.is_some(), &mut bands)?;
@@ -311,6 +323,7 @@ impl<'c, 'a> PlotAxes<'c, 'a> {
             units,
             second,
             turned,
+            table_drop,
         })
     }
 

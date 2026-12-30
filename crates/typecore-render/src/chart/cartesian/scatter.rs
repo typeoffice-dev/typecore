@@ -25,7 +25,7 @@ use crate::chart::error_bars::{ErrorAxis, error_bars, reach};
 use crate::chart::label_place::Host;
 use crate::chart::marker::Markers;
 use crate::chart::scale::{AxisScale, Padding, build_scale, on_axis};
-use crate::chart::trendline::trendlines;
+use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 
 /// The x value of point `i` of a scatter series: its `c:xVal` entry, or its position
@@ -60,14 +60,12 @@ pub(crate) fn scatter_scales(chart: &Chart<'_, '_>) -> Result<(AxisScale, AxisSc
     } else {
         Padding::Scatter
     };
-    let (y_min, y_max) = trended_extent(chart, value_extent(&chart.series), |s| {
-        let xs = s.x_values.as_deref().unwrap_or(&[]);
-        s.values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (scatter_x(xs, i), *v))
-            .collect()
-    });
+    let points = |series: &ChartSeries<'_>| {
+        let xs = series.x_values.as_deref().unwrap_or(&[]);
+        let values = series.values.iter().enumerate();
+        values.map(|(i, v)| (scatter_x(xs, i), *v)).collect()
+    };
+    let (y_min, y_max) = trended_extent(chart, value_extent(&chart.series), points, &|x| x);
     let mut x_min = f64::INFINITY;
     let mut x_max = f64::NEG_INFINITY;
     for s in &chart.series {
@@ -194,8 +192,9 @@ pub(crate) fn scatter_parts(
             .zip(s.values.iter().copied())
             .collect();
         let mut to_px = |across: f64, up: f64| (to_x(across), to_y(up));
-        let trends = trendlines(chart, &s.trendlines, &points, boxes, &mut to_px)?;
-        words.extend(chart.env.mark(s_idx, None, "t", trends)?);
+        let fitted = Fitted::along(&points);
+        let trends = trendlines(chart, &s.trendlines, fitted, boxes, &mut to_px)?;
+        words.extend(chart.mark(s_idx, None, "t", trends)?);
     }
     if parts.series {
         out.extend([errors, lined, bare].concat());
@@ -227,7 +226,7 @@ fn scatter_markers<'e>(
         let marker = markers.point(i)?;
         if shows(plot, (px, py)) {
             let drawn = marker.drawn(chart, (px, py))?;
-            out.extend(chart.env.mark(s_idx, Some(i), "", drawn)?);
+            out.extend(chart.mark(s_idx, Some(i), "", drawn)?);
         }
         let value = s.values.get(i).copied().unwrap_or(0.0);
         let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {
@@ -260,7 +259,7 @@ fn scatter_markers<'e>(
                 ),
                 frame,
             )?;
-            labels_out.extend(chart.env.mark(s_idx, Some(i), "l", label)?);
+            labels_out.extend(chart.mark(s_idx, Some(i), "l", label)?);
         }
     }
     Ok((out, labels_out))

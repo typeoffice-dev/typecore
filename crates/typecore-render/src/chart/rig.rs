@@ -2,7 +2,7 @@
 //! ([`Document`]), the heuristic measurer SlideGlance 1's layout measured with, and no
 //! fonts, so a chart's text is laid out and not drawn.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use typecore_font::{
     ScriptFontContext, TextMeasurer, env,
 };
 use typecore_math::typeset::MathFontSource;
-use typecore_model::chart::{ChartData, ChartSeries, ChartType};
+use typecore_model::chart::{self, CategoryNumbers, ChartData, ChartSeries, ChartType, PointName};
 use typecore_model::relationship::{RelKind, RelTarget, Relationship};
 use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language};
 use typecore_model::schema::{a, c};
@@ -107,6 +107,18 @@ pub(crate) fn series<'a>(values: &[f64], hex: &str) -> ChartSeries<'a> {
         color_stated: true,
         smooth: Some(false),
         ..ChartSeries::default()
+    }
+}
+
+/// Categories whose cells hold `numbers` in the format `code`.
+pub(crate) fn numbered(code: &str, numbers: &[f64]) -> CategoryNumbers {
+    let names = numbers.iter().map(|value| PointName::Number {
+        value: *value,
+        format: Some(code.to_owned()),
+    });
+    CategoryNumbers {
+        format: Some(code.to_owned()),
+        names: names.collect(),
     }
 }
 
@@ -209,7 +221,7 @@ impl Rig {
 
     /// The values `space` draws, read under the rig's theme.
     pub(crate) fn read<'s>(&'s self, space: &'s c::ChartSpace) -> ChartData<'s> {
-        typecore_model::chart::read(&self.document.theme(), space)
+        chart::read(&self.document.theme(), space)
             .expect("a chart reads")
             .expect("a chart")
     }
@@ -262,6 +274,7 @@ impl Rig {
             ui_language: self.ui_language,
             marks: self.apart.then(|| "chart".to_owned()),
             places: RefCell::default(),
+            names: OnceCell::new(),
             sink: RefCell::new(Sink {
                 list: &mut list,
                 faces: &mut faces,

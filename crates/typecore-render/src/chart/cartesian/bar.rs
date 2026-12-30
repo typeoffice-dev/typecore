@@ -5,14 +5,11 @@ use std::borrow::Cow;
 use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
-use super::axes::{
-    category_axis_inside, category_labels_drawn, category_reversed, horizontal_bars,
-    sided_value_axis,
-};
+use super::axes::{category_axis_inside, category_labels_drawn, horizontal_bars, sided_value_axis};
 use super::axis_lines::sided_axis_lines;
 use super::bar_places::BarPlaces;
 use super::bar_tips::BarTips;
-use super::grid::{CategoryGrid, PlotScale, inverts, named_slots, plot_scale};
+use super::grid::{CategoryGrid, PlotScale, inverts, plot_scale};
 use super::line::upright_axis_labels;
 use super::points::{category_points, numbers_along};
 use super::{Parts, category_label};
@@ -28,10 +25,10 @@ use crate::chart::dress::{Dresses, Figure, Shape};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::layout::sides::{axis_sides, labels_along_side};
-use crate::chart::levels::{draws_level_rows, levels_side};
+use crate::chart::levels::LevelRows;
 use crate::chart::picture::PictureBar;
 use crate::chart::scale::Rect;
-use crate::chart::trendline::trendlines;
+use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 use crate::spec::FillSpec;
 use crate::spec::line::LineFill;
@@ -56,13 +53,6 @@ pub(crate) fn bar_parts(
     if chart.series.is_empty() {
         return Ok(Vec::new());
     }
-    // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = chart.dated();
-    let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
-    let chart = dated_view.as_ref().unwrap_or(chart);
-    // The category a point belongs to and the slot it stands in.
-    let category_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
-    let slot_of = |i: usize| chart.empty.before + category_of(i);
     let cat_count = chart.slots();
     if cat_count == 0 {
         return Ok(Vec::new());
@@ -78,8 +68,6 @@ pub(crate) fn bar_parts(
         rect: plot_rect,
         frame,
         cat_count,
-        category_of: &category_of,
-        slot_of: &slot_of,
     };
     // The gridlines lie under the bars and the axis lines and tick marks over them: the PDF
     // PowerPoint 16.113.4 for Mac saved of `chart-effects/style-3` drew its gridlines, then
@@ -128,9 +116,6 @@ struct Bars<'a, 'd, 'e> {
     rect: (f64, f64, f64, f64),
     frame: (f64, f64),
     cat_count: usize,
-    /// The category a point belongs to and the slot it stands in.
-    category_of: &'a dyn Fn(usize) -> usize,
-    slot_of: &'a dyn Fn(usize) -> usize,
 }
 
 /// One bar to draw: its series and point, whether it is turned below nought, and its place.
@@ -227,7 +212,7 @@ impl Bars<'_, '_, '_> {
         let bars = values.iter().enumerate().filter_map(|(c, value)| {
             let value = (*value).filter(|value| self.shares(s_idx, c as u32, *value, dresses))?;
             let ends = self.plot.segment(s_idx, c, value);
-            let bar = self.places.bar(s_idx, (self.slot_of)(c), ends);
+            let bar = self.places.bar(s_idx, self.chart.slot_of(c), ends);
             (!bar.empty).then_some(bar.rect)
         });
         bars.reduce(|all, bar| {
@@ -281,21 +266,8 @@ impl Bars<'_, '_, '_> {
                 )?);
             }
         }
-        // The rows of a multi-level axis stand left of it, so names on the right have none.
-        if !sides.labels_right
-            && draws_level_rows(chart)
-            && let Some(axis) = &chart.category_axis
-        {
-            let top_down = category_reversed(chart);
-            let (count, rect) = named_slots(chart, places.cats, self.cat_count, self.rect, true);
-            out.extend(levels_side(
-                chart,
-                axis,
-                rect,
-                count,
-                places.cats,
-                top_down,
-            )?);
+        if let Some(rows) = LevelRows::of(chart, self.rect, self.cat_count) {
+            out.extend(rows.names()?);
         }
         Ok(out)
     }
@@ -334,7 +306,7 @@ impl Bars<'_, '_, '_> {
                     continue;
                 };
                 let (base, top) = self.plot.segment(s_idx, c, val);
-                let place = places.bar(s_idx, (self.slot_of)(c), (base, top));
+                let place = places.bar(s_idx, chart.slot_of(c), (base, top));
                 tips.record(s_idx, c, place.sides.0, place.sides.1, place.tip);
                 let index = c as u32;
                 if !lacking && !place.empty {
@@ -390,7 +362,7 @@ impl Bars<'_, '_, '_> {
                 }
                 let value = if lacking { f64::NAN } else { val };
                 let label = category_label(chart, labels.as_ref(), s, c, value, host, self.frame)?;
-                words.extend(chart.env.mark(s_idx, Some(c), "l", label)?);
+                words.extend(chart.mark(s_idx, Some(c), "l", label)?);
             }
             body.extend(bars.in_order());
             body.extend(tips.series_lines(chart, s_idx, horizontal)?);
@@ -400,18 +372,22 @@ impl Bars<'_, '_, '_> {
                 unit: &|c| self.plot.unit(c),
                 ..ErrorAxis::of(horizontal, &s.values, &along_values)
             };
-            let numbers = numbers_along(chart, s_idx, self.category_of);
+            let numbers = numbers_along(chart, s_idx, &|point| chart.category_of(point));
             let to_px = |number| places.middle_of(number);
             let along = ErrorAxis::beside(!horizontal, &numbers, &to_px);
             let axes = [&axis, &along];
             errors.extend(error_bars(chart, (s_idx, s), &ends, axes, self.rect)?);
-            let points = category_points(&s.values, self.category_of);
+            let points = category_points(&s.values, &|point| chart.category_of(point));
             let mut to_px = |number: f64, value: f64| {
                 places.point(places.middle_of(number), places.along(value))
             };
+            let fitted = Fitted {
+                points: &points,
+                over: &|place| chart.fitted_over(place),
+            };
             let boxes = (self.frame, self.rect);
-            let trends = trendlines(chart, &s.trendlines, &points, boxes, &mut to_px)?;
-            words.extend(chart.env.mark(s_idx, None, "t", trends)?);
+            let trends = trendlines(chart, &s.trendlines, fitted, boxes, &mut to_px)?;
+            words.extend(chart.mark(s_idx, None, "t", trends)?);
         }
         shadows.extend(body);
         let mut out = chart.within(shadows, cut_at)?;

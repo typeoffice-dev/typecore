@@ -11,6 +11,7 @@ mod axis;
 mod data;
 pub mod formula;
 mod labels;
+mod order;
 mod read;
 mod series;
 
@@ -28,10 +29,11 @@ pub use labels::{
     ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,
     LegendPosition, stated_turn, tick_label_turn,
 };
+pub use order::PointOrder;
 pub use read::{MAX_BLANKS, palette, read, stated_points};
 pub(crate) use read::{cell_format, held, scheme_rgb, stated_runs};
 pub use series::{
-    ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ChartTrendline,
-    ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType, MAX_CATEGORY_LEVELS,
-    MAX_FORECAST_CATEGORIES, MarkerSymbol, PointName, TrendlineType,
+    CategoryNumbers, ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries,
+    ChartTrendline, ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType,
+    MAX_CATEGORY_LEVELS, MAX_FORECAST_CATEGORIES, MarkerSymbol, PointName, TrendlineType,
 };

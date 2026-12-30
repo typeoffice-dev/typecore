@@ -3,7 +3,6 @@
 use typecore_model::chart::{ChartAxis, ChartData, ChartDataTable, ChartSeries, TickMark};
 
 use super::{data_table, table_metrics};
-use crate::chart::cartesian::grid::CategorySlots;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::{Rig, line, near, segments};
 
@@ -102,16 +101,9 @@ fn a_table_of_a_hostile_chart_draws_a_bounded_number_of_cells() {
             ..ChartSeries::default()
         })
         .collect();
-    let slots = CategorySlots::of(&c, 800.0, columns);
+    let table = ChartDataTable::default();
     let items = Rig::default().with(&c, |chart| {
-        data_table(
-            chart,
-            &ChartDataTable::default(),
-            (100.0, 0.0, 800.0, 300.0),
-            columns,
-            slots,
-        )
-        .expect("a table")
+        data_table(chart, &table, (100.0, 800.0), 300.0).expect("a table")
     });
     assert!(
         segments(&items).len() <= 300_000,

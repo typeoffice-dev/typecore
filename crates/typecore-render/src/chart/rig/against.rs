@@ -60,37 +60,34 @@ fn pt(px: f64) -> f64 {
     px / pt_px(1.0)
 }
 
+/// How far a plot area whose words are as wide as their letters stands from PowerPoint's, pt: a side of what is
+/// drawn in it that lies as near to the middle between two lines of the grid may stand on either.
+const EITHER_WITHIN: f64 = 0.017;
+
+/// What of a slide is compared with what PowerPoint drew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Compared {
+    /// Everything read of it.
+    Whole,
+    /// The numbers its value axis up the side is labelled with.
+    Numbers,
+    /// What its words say, wherever they stand.
+    Texts,
+}
+
 /// Draws the chart of every slide of `readings` again from the part `part` makes of what the slide
 /// states, its letters as wide as `advances` says and what it says itself in the language of the
 /// PowerPoint that drew them, and fails where one is not as PowerPoint drew it.
 pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) -> String) {
-    each_slide(readings, advances, part, whole);
+    every_slide_by(readings, advances, part, |_| Compared::Whole);
 }
 
-/// [`every_slide`], of the slides `over` accepts only by the numbers their value axis up the side is labelled
-/// with.
-pub(crate) fn every_slide_or_its_numbers(
+/// [`every_slide`], of each slide what `compared` says.
+pub(crate) fn every_slide_by(
     readings: &str,
     advances: &str,
     part: impl Fn(&Value) -> String,
-    over: impl Fn(&Value) -> bool,
-) {
-    each_slide(readings, advances, part, |chart, frame, slide, letters| {
-        if over(slide) {
-            numbers_up(chart, frame, slide)
-        } else {
-            whole(chart, frame, slide, letters)
-        }
-    });
-}
-
-/// Draws the chart of every slide of `readings` as [`every_slide`] says and fails with what `compare` misses
-/// of it.
-fn each_slide(
-    readings: &str,
-    advances: &str,
-    part: impl Fn(&Value) -> String,
-    compare: impl Fn(&Chart<'_, '_>, (f64, f64), &Value, &Letters) -> Vec<String>,
+    compared: impl Fn(&Value) -> Compared,
 ) {
     let letters = Letters::of(advances);
     let slides: Vec<Value> = serde_json::from_str(readings).expect("the readings");
@@ -102,11 +99,17 @@ fn each_slide(
         settle(&mut data);
         data.theme_line_width = Some(THEME_LINE);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
-        let _origin = snap::enter(x, y);
-        let missed: Vec<String> = rig.with_letters(&data, &letters, |chart| {
-            compare(chart, (w, h), slide, &letters)
-        });
-        if !missed.is_empty() {
+        let missed_from = |past: f64| {
+            let _origin = snap::enter(x + pt_px(past), y);
+            rig.with_letters(&data, &letters, |chart| match compared(slide) {
+                Compared::Whole => whole(chart, (w, h), slide, &letters),
+                Compared::Numbers => numbers_up(chart, (w, h), slide),
+                Compared::Texts => texts(chart, (w, h), slide),
+            })
+        };
+        let missed = missed_from(0.0);
+        let either = [-EITHER_WITHIN, EITHER_WITHIN];
+        if !missed.is_empty() && !either.iter().any(|past| missed_from(*past).is_empty()) {
             let name = format!("slide {} {} {:?}", i + 1, slide["names"], states(slide));
             misses.push(format!("{name}\n  {}", missed.join("\n  ")));
         }
@@ -126,7 +129,7 @@ fn whole(
     let closer = |state: &str| state.starts_with(CLOSER);
     let near = right - left < DOT || states(slide).into_iter().any(closer);
     let within = if near { LINE_WITHIN } else { BOX_WITHIN };
-    let layout = chart_layout(chart, w, h).expect("a layout");
+    let layout = chart.along_dates(|chart| chart_layout(chart, w, h).expect("a layout"));
     let items = chart_items(chart, w, h).expect("a chart");
     let plot = plot(layout.area, &slide["plot"], within);
     let shapes = shapes(&items, layout.plot, &slide["shapes"]).filter(|_| !near);
@@ -138,7 +141,7 @@ fn whole(
 
 /// The miss of the numbers `chart` labels its value axis up the side with, against those of `slide`.
 fn numbers_up(chart: &Chart<'_, '_>, (w, h): (f64, f64), slide: &Value) -> Vec<String> {
-    let layout = chart_layout(chart, w, h).expect("a layout");
+    let layout = chart.along_dates(|chart| chart_layout(chart, w, h).expect("a layout"));
     let items = chart_items(chart, w, h).expect("a chart");
     let size = slide["size"].as_f64().expect("a size");
     let beside = |words: Vec<(String, [f64; 2])>, [left, _, _, foot]: [f64; 4]| {
@@ -161,6 +164,19 @@ fn numbers_up(chart: &Chart<'_, '_>, (w, h): (f64, f64), slide: &Value) -> Vec<S
     let words = slide["words"].as_array().expect("words");
     let read = beside(words.iter().map(word).collect(), numbers(&slide["plot"]));
     let miss = || format!("the numbers: {drawn:?}, PowerPoint {read:?}");
+    (drawn != read).then(miss).into_iter().collect()
+}
+
+/// The miss of what the words of `chart` say against those of `slide`.
+fn texts(chart: &Chart<'_, '_>, (w, h): (f64, f64), slide: &Value) -> Vec<String> {
+    let items = chart_items(chart, w, h).expect("a chart");
+    let drawn = runs(&items).into_iter().map(|run| run.text);
+    let mut drawn: Vec<String> = drawn.map(|text| text.trim().to_owned()).collect();
+    let words = slide["words"].as_array().expect("words").iter();
+    let mut read: Vec<String> = words.map(|word| text(&word[0]).to_owned()).collect();
+    drawn.sort();
+    read.sort();
+    let miss = || format!("the words: {drawn:?}, PowerPoint {read:?}");
     (drawn != read).then(miss).into_iter().collect()
 }
 

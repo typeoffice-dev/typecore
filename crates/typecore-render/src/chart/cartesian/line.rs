@@ -3,7 +3,7 @@
 use typecore_draw::Item;
 
 use super::Parts;
-use super::axes::{category_axis_inside, category_reversed, level_labels, sided_value_axis};
+use super::axes::{category_axis_inside, category_reversed, sided_value_axis};
 use super::axis_lines::sided_axis_lines;
 use super::grid::{CategoryGrid, PlotScale, plot_scale};
 use super::layers::LinePlot;
@@ -11,6 +11,7 @@ use super::names::category_names;
 use super::points::{plotted_points, points_between_categories};
 use crate::chart::common::axis::{value_axis_grid, value_axis_labels};
 use crate::chart::context::Chart;
+use crate::chart::levels::LevelRows;
 use crate::chart::scale::baseline_ratio;
 use crate::error::RenderError;
 
@@ -87,8 +88,9 @@ pub(crate) fn upright_axis_labels(
     let inside = category_axis_inside(chart, &plot.scale);
     let line_y = inside.map(|ratio| y + h - ratio * h);
     out.extend(category_names(chart, (y, h), line_y, slot, middle)?);
-    let reversed = category_reversed(chart);
-    out.extend(level_labels(chart, plot_rect, cat_count, reversed)?);
+    if let Some(rows) = LevelRows::of(chart, plot_rect, cat_count) {
+        out.extend(rows.names()?);
+    }
     Ok(out)
 }
 
@@ -103,13 +105,6 @@ pub(crate) fn line_parts(
     if chart.series.is_empty() {
         return Ok(Vec::new());
     }
-    // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = chart.dated();
-    let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
-    let chart = dated_view.as_ref().unwrap_or(chart);
-    // The category a point belongs to and the slot it stands in.
-    let category_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
-    let slot_of = |i: usize| chart.empty.before + category_of(i);
     let cat_count = chart.slots();
     if cat_count == 0 {
         return Ok(Vec::new());
@@ -153,12 +148,10 @@ pub(crate) fn line_parts(
         points: plotted_points(
             chart,
             &plot,
-            &slot_of,
             (divisor, chart.empty.ends(cat_count)),
             (x, y, w, h),
         ),
         along: &along,
-        category_of: &category_of,
         slot,
         foot,
     };

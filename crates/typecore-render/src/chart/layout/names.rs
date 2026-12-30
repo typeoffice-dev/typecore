@@ -9,7 +9,6 @@ use super::bands::{Bands, SideRoom, manual_box, outer_rooms, places_plot};
 use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::common::axis::{END_MARGIN, NameRoom, Names, axis_text};
 use crate::chart::context::Chart;
-use crate::chart::dates::{date_steps, dated_chart};
 use crate::chart::levels::{MAX_LEVELS, draws_level_rows, flattened, level_rows};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
@@ -28,10 +27,7 @@ pub(super) fn set_names(
     outer: Rect,
     bands: &Bands,
 ) -> Result<Names, RenderError> {
-    let dates = date_steps(chart).filter(|dates| chart.takes_slots(dates.slots));
-    let count = dates
-        .as_ref()
-        .map_or_else(|| chart.slots(), |dates| dates.slots + chart.empty.both());
+    let count = chart.slots();
     let text = axis_text(chart, Some(axis))?;
     let bars = chart.bar_direction == Some(BarDirection::Bar);
     let on_ticks = !points_between_categories(chart);
@@ -55,49 +51,43 @@ pub(super) fn set_names(
         } else {
             count
         },
+        named: 1.0,
         on_ticks,
         reversed: axis.reverse_order == Some(true),
         fixed: room.fixed,
         leans: chart.category_levels.is_empty(),
     };
-    let Some(dates) = dates else {
-        let names = named(chart, &chart.categories, count);
+    let Some(dates) = chart.dates else {
+        let names = named(chart);
         return Ok(if bars {
             Names::beside(chart, &text, &names, &room, axis.tick_label_skip)
         } else {
             Names::along(chart, &text, &names, &room, axis.tick_label_skip)
         });
     };
-    let (date_step, turn) = Names::date_step(chart, &text, &dates, &room, bars);
-    let dated = dated_chart(chart, date_step);
-    let labels = dated
-        .as_ref()
-        .map_or(&chart.categories, |dated| &dated.chart.categories);
-    let names = named(chart, labels, count);
+    let taken = Names::date_step(chart, &text, dates, &room, bars);
+    // The labels are already the ones the axis's steps reach.
+    let names = dates.labels(Some(taken.step), chart.empty);
     let set = if bars {
-        // The labels are already the ones the axis's steps reach.
         Names::beside(chart, &text, &names, &room, Some(1))
     } else {
-        Names::dated(chart, &text, &names, &room, turn)
+        Names::dated(chart, &text, &names, &room, &taken)
     };
-    Ok(Names { date_step, ..set })
+    Ok(Names {
+        date_step: Some(taken.step),
+        ..set
+    })
 }
 
-/// `names`, one for each of the `count` slots of the category axis, empty where the slot is and past the last
-/// category that has one, those of a flattened axis with their groups' names.
-fn named<'n>(chart: &Chart<'_, '_>, names: &'n [String], count: usize) -> Cow<'n, [String]> {
-    let flat = !chart.category_levels.is_empty() && !draws_level_rows(chart);
-    if names.len() == count && !flat {
-        return Cow::Borrowed(names);
+/// The names an axis of categories writes in its slots, those of a flattened one with their groups' names.
+fn named<'n>(chart: &'n Chart<'_, '_>) -> Cow<'n, [String]> {
+    let names = chart.slot_labels();
+    if chart.category_levels.is_empty() || draws_level_rows(chart) {
+        return names;
     }
-    let mut all = names.to_vec();
-    let before = chart.empty.before;
-    all.resize(count - before, String::new());
-    if flat {
-        flattened(chart, &mut all);
-    }
-    all.splice(0..0, std::iter::repeat_n(String::new(), before));
-    Cow::Owned(all)
+    let mut names = names.into_owned();
+    flattened(chart, &mut names[chart.empty.before..]);
+    Cow::Owned(names)
 }
 
 /// The room a chart's axes stand in and what its parts take of each side.

@@ -12,7 +12,7 @@ mod readings_boxes;
 mod readings_g0;
 mod readings_percentage;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -97,6 +97,7 @@ impl Rig {
             ui_language: self.ui_language,
             marks: None,
             places: RefCell::default(),
+            names: OnceCell::new(),
             sink: RefCell::new(Sink {
                 list: &mut list,
                 faces: &mut faces,

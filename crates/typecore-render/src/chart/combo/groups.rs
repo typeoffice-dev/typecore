@@ -3,9 +3,11 @@
 
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartSeries, ChartSubChart, ChartType, CrossBetween,
+    NumberFormat,
 };
 
 use crate::chart::cartesian::points::points_between_categories;
+use crate::chart::common::values::axis_code;
 use crate::chart::scale::axis_is_deleted;
 
 /// One sub-chart of a combination chart: the series it holds, by their place in the chart.
@@ -63,6 +65,19 @@ pub(super) const fn value_axis_of<'c, 'e>(
     match pair {
         AxisGroup::Primary => chart.value_axis.as_ref(),
         AxisGroup::Secondary => chart.secondary_value_axis.as_ref(),
+    }
+}
+
+/// `axis`, one of the value axes of `chart`, stating the format its labels are written in: a sub-chart does not hold
+/// all the series the format may come from.
+pub(super) fn coded<'e>(chart: &ChartData<'e>, axis: &ChartAxis<'e>) -> ChartAxis<'e> {
+    let number_format = axis_code(chart, Some(axis)).map(|code| NumberFormat {
+        format_code: code.to_owned(),
+        source_linked: Some(false),
+    });
+    ChartAxis {
+        number_format,
+        ..axis.clone()
     }
 }
 
@@ -161,10 +176,13 @@ fn sub_chart<'e>(
     let secondary = group.axis == AxisGroup::Secondary;
     let stated = value_axis_of(chart, values_over(chart, group.axis));
     // A chart with no axis element draws the axis it implies.
-    let mut value_axis = stated.cloned().unwrap_or_else(|| ChartAxis {
-        delete: Some(false),
-        ..ChartAxis::default()
-    });
+    let mut value_axis = stated.map_or_else(
+        || ChartAxis {
+            delete: Some(false),
+            ..ChartAxis::default()
+        },
+        |axis| coded(chart, axis),
+    );
     // Every sub-chart lays its categories out as the chart's value axis says: the points
     // between the ticks or on them.
     value_axis.cross_between = Some(between);

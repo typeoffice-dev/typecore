@@ -1,11 +1,12 @@
 //! Which side of the plot each axis stands on.
 
 use typecore_model::chart::{
-    AxisCrosses, AxisPosition, BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition,
+    AxisCrosses, AxisGroup, AxisPosition, BarDirection, ChartAxis, ChartData, ChartType,
+    TickLabelPosition,
 };
 
 use crate::chart::cartesian::points::points_between_categories;
-use crate::chart::cartesian::{EmptySlots, category_count};
+use crate::chart::context::Chart;
 use crate::chart::scale::{crosses_at_far_end, tick_label_position};
 
 /// Which side of the plot each axis of a chart over two axes stands on, and which side its labels do.
@@ -123,7 +124,8 @@ impl Default for SecondAxisSides {
 /// edge, the labels inside the plot beside it (`side-more`, `side-at`, `side-at2`). Slots before the
 /// first category push it into the plot. A chart whose category axis the model does not state
 /// stands on the right.
-pub(crate) fn second_axis_sides(chart: &ChartData<'_>) -> SecondAxisSides {
+pub(crate) fn second_axis_sides(chart: &Chart<'_, '_>) -> SecondAxisSides {
+    let chart = &chart.of_pair(AxisGroup::Secondary);
     let (Some(axis), Some(category)) = (
         chart.secondary_value_axis.as_ref(),
         chart.secondary_category_axis.as_ref(),
@@ -138,14 +140,14 @@ pub(crate) fn second_axis_sides(chart: &ChartData<'_>) -> SecondAxisSides {
     // last put its line and labels.
     let written_right = axis.position != Some(AxisPosition::Left);
     if let Some(at) = axis.crosses_at.filter(|a| a.is_finite()) {
-        let empty = EmptySlots::of(chart);
-        let count = category_count(chart) + empty.both();
+        let count = chart.slots();
         let slots = if points_between_categories(chart) {
             count as f64
         } else {
             count.saturating_sub(1).max(1) as f64
         };
-        let ratio = ((at - 1.0 + empty.before as f64) / slots.max(1.0)).clamp(0.0, 1.0);
+        let number = chart.number_at(at) + chart.empty.before as f64;
+        let ratio = ((number - 1.0) / slots.max(1.0)).clamp(0.0, 1.0);
         let opposite = written_right != low_right;
         if ratio >= 1.0 && opposite {
             // The labels stand across the plot, as under `c:tickLblPos` `low` on an axis

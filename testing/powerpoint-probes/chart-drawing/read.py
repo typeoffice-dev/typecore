@@ -36,6 +36,8 @@ SPACED, NEXT = 1.05, 1.6
 # The letters of text under so many points stand at whole points of the page, the next one at most so far past the
 # end of the last, pt.
 SMALL, STEP = 5, 1
+# The least gap between the last letter of a text and the first of the next one: letters stand at whole points, pt.
+APART = 1.05
 
 
 def hexed(colour):
@@ -131,6 +133,20 @@ def level_runs(chars, way):
     return runs
 
 
+def texts(span, way):
+    """The letters of every text of a span that runs along `way`: of a level one the letters of another text stand
+    farther past the last."""
+    held = [[]]
+    for char in span["chars"]:
+        if char["synthetic"]:
+            continue
+        last = held[-1][-1] if held[-1] else None
+        if last and way[1] == 0 and not east_asian(last) and char["origin"][0] - last["bbox"][2] > APART:
+            held.append([])
+        held[-1].append(char)
+    return held
+
+
 def east_asian(char):
     return char["c"] >= "\u1100" and char["c"] != "…"
 
@@ -141,7 +157,7 @@ def joined(line):
     for after an East Asian letter. A space that only the reader of the PDF saw in a gap is none."""
     runs, way = [], line["dir"]
     for span in line["spans"]:
-        for run in level_runs([char for char in span["chars"] if not char["synthetic"]], way):
+        for run in (run for text in texts(span, way) for run in level_runs(text, way)):
             letters = [[char, span["size"], False] for char in run]
             if runs and runs[-1][-1][0]["c"] != " ":
                 last, size, _ = runs[-1][-1]

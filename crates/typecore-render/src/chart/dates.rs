@@ -1,16 +1,20 @@
-//! The date axis: where a point of a category chart whose category axis is
-//! a `<c:dateAx>` stands, and what the axis labels read.
+//! The date axis: where the points of a chart stand whose categories are days, and what the axis writes.
 //!
 //! Read from `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slides 19 to
 //! 22. A date axis lays out one slot per base time unit from the earliest
 //! date to the latest, empty slots included, and stands each point in the
 //! slot of its date: under `months` every date in a month shares its
-//! month's slot, under `years` its year's. A line runs straight from one
-//! point to the next across the empty slots between them. The labels name
-//! every `majorUnit`-th slot in the axis's number format, centred on the
+//! month's slot, under `years` its year's. The labels name
+//! every `majorUnit`-th slot, centred on the
 //! slot, and the major tick marks stand at the same step; an axis stating
 //! no major unit takes the least step of its kind that leaves its labels
-//! room ([`steps_of`]).
+//! room ([`DateAxis::steps`]).
+//!
+//! The points are drawn and joined in the order of their days, those of one day in the order they are
+//! written, and one whose cell holds no day is left out. A slot is named by its first day, at midnight.
+//! PowerPoint 16.114 for Mac drew columns, lines and areas over days out of their order, twice, with hours
+//! and without a cell so (`testing/powerpoint-probes/chart-drawing`, `dates`). Which axes are date axes is
+//! settled by the cells of the categories ([`cells`]).
 //!
 //! The major tick marks and gridlines stand on the slot boundaries the major
 //! steps reach, and the minor ones on the boundaries `c:minorUnit` steps of
@@ -21,30 +25,54 @@
 //! and a year major over 3-month minors so (`testing/powerpoint-probes/chart-3d`,
 //! `dates`).
 //!
-//! The axis is drawn by handing the category renderers a chart whose
-//! categories are the slots ([`DatedChart::chart`]) together with the slot
-//! each point stands in ([`DatedChart::slot`]) and the boundaries its marks
-//! stand on ([`DatedChart::ticks`]).
+//! A chart over a date axis is drawn as one whose points stand in that order ([`DatedChart::chart`]), each in the
+//! slot [`Chart::category_of`] gives.
 
-use typecore_model::chart::{AxisKind, ChartAxis, ChartData, TimeUnit};
+use typecore_model::chart::{
+    AxisGroup, AxisKind, ChartAxis, ChartData, PointName, PointOrder, TimeUnit,
+};
 
-pub(super) use self::calendar::format_date;
-use self::calendar::{civil_from_days, days_from_civil, writes_time};
+pub(crate) use self::along::{category_of, held_slots};
+use self::calendar::{DateSystem, advance, unit_index, unit_start};
+use self::format::{Moment, format_moment};
+use super::cartesian::EmptySlots;
+use super::common::values::{stated_code, value_text};
+use super::scale::axis_is_deleted;
 
+mod along;
 mod calendar;
+pub(super) mod cells;
+mod format;
 
-use super::context::Chart;
+/// A chart over a date axis, laid out along it.
+pub(crate) struct DatedChart<'a> {
+    /// The chart with the points of the series over a date axis in the order of their days, those without a day left
+    /// out.
+    pub(crate) chart: ChartData<'a>,
+    /// The date axes the series of the first and of the second pair of axes stand along.
+    dates: [Option<DateAxis>; 2],
+}
 
-/// A category chart with its date axis laid out in slots.
-pub(super) struct DatedChart<'a> {
-    /// The chart with one category per slot, labelled where the axis
-    /// draws a label and empty elsewhere, and its category axis's tick
-    /// step set to the major unit.
-    pub(super) chart: ChartData<'a>,
-    /// The slot of each point, by point index.
+/// The slots of a date axis and the points that stand in them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DateAxis {
+    /// The points that have a day, in the order of their days.
+    order: PointOrder,
+    /// The slot each of them stands in, from that of the first day.
     slots: Vec<usize>,
-    /// The slot boundaries the axis's tick marks and gridlines stand on.
-    pub(super) ticks: DateTicks,
+    /// The unit a slot holds.
+    base: TimeUnit,
+    /// The number of the unit the first day falls in.
+    origin: i64,
+    /// How many slots there are from that of the first day to that of the last.
+    count: usize,
+    /// The major and the minor step the axis states.
+    major: Option<DateStep>,
+    minor: Option<DateStep>,
+    /// The code the axis writes its days by.
+    code: String,
+    system: DateSystem,
+    language: Option<String>,
 }
 
 /// The slot boundaries of a date axis's tick marks and gridlines: boundary `b`
@@ -57,148 +85,274 @@ pub(crate) struct DateTicks {
     pub(crate) minor: Option<Vec<usize>>,
 }
 
-impl DatedChart<'_> {
-    /// The slot point `index` stands in; a point the date axis read no
-    /// date for keeps its index.
-    pub(super) fn slot(&self, index: usize) -> usize {
-        self.slots.get(index).copied().unwrap_or(index)
-    }
-}
-
 /// The largest number of slots a date axis is laid out in. Beyond it the
 /// axis is drawn as an ordinary category axis, one slot per point.
 const MAX_SLOTS: i64 = 100_000;
 
-/// The longest number format code a date axis writes its labels with, the
-/// longest a spreadsheet accepts.
+/// The longest number format code a day is written by, the longest a spreadsheet accepts. A date axis writes
+/// every label by its code: the text of a longer one would be copied into every one of up to [`MAX_SLOTS`]
+/// labels.
 const MAX_FORMAT_CHARS: usize = 255;
 
 /// The longest major step a date axis is walked with, in any unit: more
 /// days than [`MAX_SLOTS`] years hold.
 const MAX_STEP: f64 = (MAX_SLOTS * 366) as f64;
 
-/// The slots of a date axis that take as long as a point: most stand empty.
-const SLOTS_A_POINT: u64 = 1 << 4;
-
 pub(crate) const DATES_PAST_PAGE: &str =
     "a date axis past the most points of a page, drawn as a category axis";
-
-impl<'e> Chart<'_, 'e> {
-    /// [`dated_chart`] by the step the layout chose; `None`, which draws the axis as a category
-    /// axis, where the page's points do not hold its slots. The layout has taken them for a chart
-    /// whose names it set, and has set the names of a category axis where they were not left.
-    pub(super) fn dated(&self) -> Option<DatedChart<'e>> {
-        if self.names.is_some() {
-            return dated_chart(self.data, Some(self.date_step()?));
-        }
-        let dated = dated_chart(self.data, None)?;
-        self.takes_slots(dated.chart.categories.len())
-            .then_some(dated)
-    }
-
-    /// Takes `slots` slots of a date axis from the page's points, each once for every series that
-    /// may stand in it: whether they were left.
-    pub(super) fn takes_slots(&self, slots: usize) -> bool {
-        let layers = 1 + self.series.len() as u64;
-        let units = slots as u64 * layers / SLOTS_A_POINT;
-        let held = self.env.sink.borrow_mut().points.take(units);
-        if !held {
-            self.env.note(DATES_PAST_PAGE);
-        }
-        held
-    }
-}
 
 /// A major step of a date axis: so many of a unit.
 pub(crate) type DateStep = (TimeUnit, f64);
 
-/// The slots of a date axis.
-struct DateSlots {
-    /// The day of each point.
-    days: Vec<i64>,
-    /// The unit a slot holds.
-    base: TimeUnit,
-    /// The number of the first slot's unit.
-    origin: i64,
-    /// How many slots follow the first.
-    span: i64,
+/// Where `pair` stands in an array of one entry for each pair of axes.
+pub(crate) const fn pair_index(pair: AxisGroup) -> usize {
+    match pair {
+        AxisGroup::Primary => 0,
+        AxisGroup::Secondary => 1,
+    }
 }
 
-impl DateSlots {
-    /// The slots of `chart`'s category axis; `None` when it is not a date axis, its categories are
-    /// not all date serials, or they lie too far apart ([`MAX_SLOTS`]).
-    fn of(chart: &ChartData<'_>) -> Option<Self> {
-        let axis = chart.category_axis.as_ref()?;
-        if axis.kind != AxisKind::Date || chart.categories.is_empty() {
+impl<'a> DatedChart<'a> {
+    /// `chart` along its category axes, the series of the second pair along that of the first where their own is not
+    /// drawn; `None` where neither is a date axis ([`DateAxis::of`]).
+    pub(crate) fn of(chart: &ChartData<'a>) -> Option<Self> {
+        let along = |axis: Option<&ChartAxis<'_>>| DateAxis::of(chart, axis?);
+        let first = along(chart.category_axis.as_ref());
+        let second = chart.secondary_category_axis.as_ref();
+        let second = if axis_is_deleted(second) || second.is_none() {
+            first.clone()
+        } else {
+            along(second)
+        };
+        if first.is_none() && second.is_none() {
+            return None;
+        }
+        let dates = [first, second];
+        let mut chart = chart.clone();
+        for series in &mut chart.series {
+            let dates = &dates[pair_index(series.axis_group.unwrap_or_default())];
+            // The points of a scatter among the charts of a combination have numbers of their own.
+            if let (Some(dates), None) = (dates, &series.x_values) {
+                dates.order.put(series);
+            }
+        }
+        Some(Self { chart, dates })
+    }
+
+    /// The date axes the series of the first and of the second pair of axes stand along.
+    pub(crate) fn dates(&self) -> [Option<&DateAxis>; 2] {
+        self.dates.each_ref().map(Option::as_ref)
+    }
+}
+
+impl DateAxis {
+    /// The slots of `axis`, a category axis of `chart`; `None` where it is no date axis, no category has a day,
+    /// or the days lie too far apart ([`MAX_SLOTS`]).
+    pub(crate) fn of(chart: &ChartData<'_>, axis: &ChartAxis<'_>) -> Option<Self> {
+        let cells = chart.category_numbers.as_ref()?;
+        if axis.kind != AxisKind::Date {
             return None;
         }
         let system = DateSystem::of(chart);
-        let days: Vec<i64> = chart
-            .categories
-            .iter()
-            .map(|c| {
-                let serial = c.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
-                system.day_number(serial)
-            })
-            .collect::<Option<_>>()?;
-        let base = axis.base_time_unit.unwrap_or_else(|| automatic_base(&days));
-        let origin = unit_index(base, *days.iter().min()?);
-        let span = unit_index(base, *days.iter().max()?) - origin;
-        (0..MAX_SLOTS).contains(&span).then_some(Self {
-            days,
+        let day = |name: &PointName| match name {
+            PointName::Number { value, .. } => system.day_number(*value),
+            PointName::Text(_) => None,
+        };
+        let numbered = cells.names.iter().enumerate();
+        let mut points: Vec<(i64, usize)> = numbered
+            .filter_map(|(point, name)| Some((day(name)?, point)))
+            .collect();
+        points.sort_by_key(|(day, _)| *day);
+        let (first, last) = (points.first()?.0, points.last()?.0);
+        let base = axis
+            .base_time_unit
+            .unwrap_or_else(|| automatic_base(points.iter().map(|(day, _)| *day)));
+        let origin = unit_index(base, first);
+        let slot = |day| usize::try_from(unit_index(base, day) - origin).ok();
+        let count = 1 + slot(last).filter(|last| (*last as i64) < MAX_SLOTS)?;
+        let step = |unit: Option<TimeUnit>, step: Option<f64>| {
+            let step = step.filter(|step| step.is_finite() && *step >= 1.0)?;
+            Some((unit.unwrap_or(base), step.min(MAX_STEP)))
+        };
+        Some(Self {
+            slots: points.iter().filter_map(|(day, _)| slot(*day)).collect(),
+            order: PointOrder::of(points.into_iter().map(|(_, point)| point).collect()),
             base,
             origin,
-            span,
+            count,
+            major: step(axis.major_time_unit, axis.major_unit),
+            minor: step(axis.minor_time_unit, axis.minor_unit),
+            code: stated_code(axis)
+                .or(cells.format.as_deref())
+                .filter(|code| !is_overlong(code))
+                .unwrap_or(LONG_CODE_INSTEAD)
+                .to_owned(),
+            system,
+            language: chart.language.clone(),
         })
     }
+
+    /// How many slots it has from that of the first day to that of the last.
+    pub(crate) const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// How many points stand in its slots.
+    pub(crate) const fn points(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// Whether its slots are those of `other`.
+    pub(crate) fn has_slots_of(&self, other: &Self) -> bool {
+        (self.base, self.origin, self.count) == (other.base, other.origin, other.count)
+    }
+
+    /// The slot of the point `point` in the order of the days.
+    fn slot(&self, point: usize) -> usize {
+        self.slots.get(point).copied().unwrap_or(point)
+    }
+
+    /// The number along it of the day `serial` falls in, that of the first day being 1.
+    fn number_of(&self, serial: f64) -> Option<f64> {
+        let day = self.system.day_number(serial)?;
+        Some((unit_index(self.base, day) - self.origin + 1) as f64)
+    }
+
+    /// The days from the start of its first slot to the place `number` along it, counted from 1 as the number is:
+    /// a part of a slot is as much of that slot's own days.
+    ///
+    /// The slots past those an axis can hold are as long as they are on average, whatever a document states a
+    /// curve runs on by.
+    fn days_to(&self, number: f64) -> f64 {
+        let most = MAX_SLOTS as f64;
+        let held = number.clamp(-most, 2.0 * most);
+        let slot = (held - 1.0).floor();
+        let unit = self.origin + slot as i64;
+        let start = |unit| unit_start(self.base, unit);
+        let (from, to) = (start(unit), start(unit + 1));
+        let days = (from - start(self.origin)) as f64 + (held - 1.0 - slot) * (to - from) as f64;
+        1.0 + days + (number - held) * slots_of(self.base, TimeUnit::Days)
+    }
+
+    /// The major step it states, or the ones it chooses among, the least first, each with the slots it spans.
+    pub(crate) fn steps(&self) -> Vec<(DateStep, f64)> {
+        match self.major {
+            Some((unit, step)) => {
+                let span = step * slots_of(unit, self.base);
+                vec![((unit, step), span.max(1.0))]
+            }
+            None => steps_of(self.base),
+        }
+    }
+
+    /// The first of its labels, `empty` slots standing at its ends.
+    pub(crate) fn first_label(&self, empty: EmptySlots) -> String {
+        self.day_text(&self.code, unit_start(self.base, self.first_unit(empty)))
+    }
+
+    /// The number of the unit of its first slot, one of the `empty` ones where it has any there.
+    fn first_unit(&self, empty: EmptySlots) -> i64 {
+        self.origin - empty.before as i64
+    }
+
+    /// `day` at midnight written by `code`: as a number where that writes no date.
+    fn day_text(&self, code: &str, day: i64) -> String {
+        let serial = self.system.serial(day);
+        format_moment(code, Moment { serial, day }, self.language.as_deref())
+            .unwrap_or_else(|| value_text(serial, Some(code)))
+    }
+
+    /// The name of the point `point` in the order of the days: the first day of its slot in the format of its
+    /// cell, one of the categories of `chart`.
+    fn name(&self, chart: &ChartData<'_>, point: usize) -> Option<String> {
+        let cells = chart.category_numbers.as_ref()?;
+        let PointName::Number { format, .. } = cells.names.get(*self.order.places().get(point)?)?
+        else {
+            return None;
+        };
+        let day = unit_start(self.base, self.origin + *self.slots.get(point)? as i64);
+        let code = format.as_deref().filter(|code| !is_overlong(code));
+        Some(self.day_text(code.unwrap_or(&self.code), day))
+    }
+
+    /// The major step it is drawn with: the one it states, else `automatic`, else one slot.
+    fn step(&self, automatic: Option<DateStep>) -> DateStep {
+        self.major.or(automatic).unwrap_or((self.base, 1.0))
+    }
+
+    /// Walks its slots, the `empty` ones at its ends among them, in steps of so many of a unit, from the start of
+    /// the first to the end of the last: the day and the slot boundary each step reaches.
+    fn walk(&self, (unit, step): DateStep, empty: EmptySlots, every: &mut dyn FnMut(i64, usize)) {
+        let first = self.first_unit(empty);
+        let start = unit_start(self.base, first);
+        for k in 0..=MAX_SLOTS {
+            let day = advance(start, unit, (step * k as f64).round() as i64);
+            let slot = unit_index(self.base, day) - first;
+            let Some(slot) = usize::try_from(slot).ok().filter(|slot| {
+                let ahead = k == 0 || *slot > 0;
+                ahead && *slot <= self.count + empty.both()
+            }) else {
+                break;
+            };
+            every(day, slot);
+        }
+    }
+
+    /// The labels of its slots, the `empty` ones at its ends among them, each step the axis takes naming the day it
+    /// reaches and the slots between without one.
+    pub(crate) fn labels(&self, automatic: Option<DateStep>, empty: EmptySlots) -> Vec<String> {
+        let mut labels = vec![String::new(); self.count + empty.both()];
+        self.walk(self.step(automatic), empty, &mut |day, slot| {
+            if let Some(label) = labels.get_mut(slot) {
+                *label = self.day_text(&self.code, day);
+            }
+        });
+        labels
+    }
+
+    /// The boundaries the marks of the axis stand on, `empty` slots standing at its ends.
+    ///
+    /// Each slot boundary is marked once: a unit finer than the base reaches one boundary many
+    /// times, and a minor mark is looked up against the major ones in a table, not a list, so
+    /// the marks cost one step per boundary whatever the axis states.
+    pub(crate) fn ticks(&self, automatic: Option<DateStep>, empty: EmptySlots) -> DateTicks {
+        let mut taken = vec![false; self.count + empty.both() + 1];
+        let mut reached = |step: DateStep| {
+            let mut out = Vec::new();
+            self.walk(step, empty, &mut |_, slot| {
+                if let Some(taken) = taken.get_mut(slot).filter(|taken| !**taken) {
+                    *taken = true;
+                    out.push(slot);
+                }
+            });
+            out
+        };
+        DateTicks {
+            major: reached(self.step(automatic)),
+            minor: self.minor.map(reached),
+        }
+    }
 }
 
-/// The code `axis` writes its dates by. Every label is written through it, so a code longer than a
-/// spreadsheet accepts is not used: its text would be copied into every one of up to [`MAX_SLOTS`]
-/// labels.
-fn date_code<'x>(axis: &'x ChartAxis<'_>) -> &'x str {
-    axis.number_format
-        .as_ref()
-        .map(|f| f.format_code.as_str())
-        .filter(|code| code.chars().count() <= MAX_FORMAT_CHARS)
-        .unwrap_or("m/d/yyyy")
+/// What a day is written by whose format is longer than a spreadsheet accepts.
+const LONG_CODE_INSTEAD: &str = "m/d/yyyy";
+
+/// Whether `code` is longer than a spreadsheet accepts.
+fn is_overlong(code: &str) -> bool {
+    code.chars().count() > MAX_FORMAT_CHARS
 }
 
-/// `value` written in the format `code` as the date of `chart` whose serial it is; `None` where `code`
-/// writes no date, or a time of day, or is longer than a spreadsheet accepts.
+/// `value` written in the format `code` as the moment of `chart` whose serial it is; `None` where `code`
+/// writes neither a date nor a time, or is longer than a spreadsheet accepts.
 pub(crate) fn serial_text(chart: &ChartData<'_>, code: &str, value: f64) -> Option<String> {
-    if code.chars().count() > MAX_FORMAT_CHARS || writes_time(code) {
+    if is_overlong(code) {
         return None;
     }
-    format_date(code, DateSystem::of(chart).day_number(value)?)
-}
-
-/// What the labels of a date axis are set by: how many slots it has, its first label, and the
-/// major steps it may take, the least first, each with the slots it spans.
-pub(crate) struct DateSteps {
-    pub(crate) slots: usize,
-    pub(crate) first: String,
-    /// The one the axis states, or the ones it chooses among.
-    pub(crate) steps: Vec<(DateStep, f64)>,
-}
-
-/// What the labels of `chart`'s date axis are set by; `None` where it is no date axis.
-pub(crate) fn date_steps(chart: &ChartData<'_>) -> Option<DateSteps> {
-    let axis = chart.category_axis.as_ref()?;
-    let slots = DateSlots::of(chart)?;
-    let steps = match major_of(axis) {
-        Some(step) => {
-            let unit = axis.major_time_unit.unwrap_or(slots.base);
-            vec![((unit, step), (step * slots_of(unit, slots.base)).max(1.0))]
-        }
-        None => steps_of(slots.base),
+    let moment = Moment {
+        serial: value,
+        day: DateSystem::of(chart).day_number(value)?,
     };
-    Some(DateSteps {
-        slots: usize::try_from(slots.span + 1).ok()?,
-        first: format_date(date_code(axis), unit_start(slots.base, slots.origin))
-            .unwrap_or_default(),
-        steps,
-    })
+    format_moment(code, moment, chart.language.as_deref())
 }
 
 /// How many `base` slots a `unit` spans, on average.
@@ -209,15 +363,6 @@ fn slots_of(unit: TimeUnit, base: TimeUnit) -> f64 {
         TimeUnit::Years => DAYS_OF_YEAR,
     };
     days(unit) / days(base)
-}
-
-/// The major unit `axis` states, held within the longest axis: a step past it lands beyond the
-/// last slot after the first label, and a document's `majorUnit` of 1e300 would overflow the day
-/// arithmetic.
-fn major_of(axis: &ChartAxis<'_>) -> Option<f64> {
-    axis.major_unit
-        .filter(|u| u.is_finite() && *u >= 1.0)
-        .map(|u| u.min(MAX_STEP))
 }
 
 /// The steps an axis of `base` slots may take by itself, and how many slots each spans.
@@ -247,194 +392,16 @@ fn steps_of(base: TimeUnit) -> Vec<(DateStep, f64)> {
 /// The days of a year, on average.
 const DAYS_OF_YEAR: f64 = 365.25;
 
-/// The chart `chart` with its date axis laid out, its major step the one it states or else
-/// `automatic` ([`date_steps`]), or `None` when its category axis is not a date axis or its
-/// categories are not all date serials.
-pub(super) fn dated_chart<'a>(
-    chart: &ChartData<'a>,
-    automatic: Option<DateStep>,
-) -> Option<DatedChart<'a>> {
-    let axis = chart.category_axis.as_ref()?;
-    let DateSlots {
-        days,
-        base,
-        origin,
-        span,
-    } = DateSlots::of(chart)?;
-    let index = |day: i64| unit_index(base, day);
-    let count = usize::try_from(span + 1).ok()?;
-    let slots: Vec<usize> = days
-        .iter()
-        .map(|d| usize::try_from(index(*d) - origin).unwrap_or(0))
-        .collect();
-
-    let (major_unit, major) = match (major_of(axis), automatic) {
-        (Some(step), _) => (axis.major_time_unit.unwrap_or(base), Some(step)),
-        (None, Some((unit, step))) => (unit, Some(step)),
-        (None, None) => (base, None),
-    };
-    let format = date_code(axis);
-    let mut labels = vec![String::new(); count];
-    // Walk the major steps from the first slot's date.
-    let start = unit_start(base, origin);
-    let major_step = major.map_or((base, 1.0), |step| (major_unit, step));
-    let walk = |(unit, step): (TimeUnit, f64), every: &mut dyn FnMut(i64, i64)| {
-        let mut k: i64 = 0;
-        while k <= MAX_SLOTS {
-            let day = advance(start, unit, (step * k as f64).round() as i64);
-            let slot = index(day) - origin;
-            if slot > span + 1 || (k > 0 && slot <= 0) {
-                break;
-            }
-            every(day, slot);
-            k += 1;
-        }
-    };
-    // Each slot boundary is marked once: a unit finer than the base reaches one boundary many
-    // times, and a minor mark is looked up against the major ones in a table, not a list, so
-    // the marks cost one step per boundary whatever the axis states.
-    let mut major_at = vec![false; count + 1];
-    let mut major_ticks = Vec::new();
-    walk(major_step, &mut |day, slot| {
-        if let Ok(slot) = usize::try_from(slot) {
-            if let (Some(label), Some(text)) = (labels.get_mut(slot), format_date(format, day)) {
-                *label = text;
-            }
-            if let Some(taken) = major_at.get_mut(slot).filter(|t| !**t) {
-                *taken = true;
-                major_ticks.push(slot);
-            }
-        }
-    });
-    let minor_ticks = axis
-        .minor_unit
-        .filter(|u| u.is_finite() && *u >= 1.0)
-        .map(|step| {
-            let mut taken = major_at.clone();
-            let mut out = Vec::new();
-            walk(
-                (axis.minor_time_unit.unwrap_or(base), step.min(MAX_STEP)),
-                &mut |_, slot| {
-                    let Ok(slot) = usize::try_from(slot) else {
-                        return;
-                    };
-                    if let Some(seen) = taken.get_mut(slot)
-                        && !*seen
-                    {
-                        *seen = true;
-                        out.push(slot);
-                    }
-                },
-            );
-            out
-        });
-    let step = match major {
-        Some(step) if major_unit == base => Some(step.round() as u32),
-        _ => None,
-    };
-
-    let mut dated = chart.clone();
-    dated.categories = labels;
-    if let Some(cat_axis) = dated.category_axis.as_mut() {
-        // The labels are already chosen, one per major step.
-        cat_axis.tick_label_skip = None;
-        if cat_axis.tick_mark_skip.is_none() {
-            cat_axis.tick_mark_skip = step;
-        }
-    }
-    Some(DatedChart {
-        chart: dated,
-        slots,
-        ticks: DateTicks {
-            major: major_ticks,
-            minor: minor_ticks,
-        },
-    })
-}
-
-/// The base unit a date axis stating none counts in: days when two dates
+/// The base unit a date axis stating none counts in: days when two of its `days`, in their order,
 /// are under four weeks apart, months when under a year, years otherwise.
-fn automatic_base(days: &[i64]) -> TimeUnit {
-    let mut sorted = days.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-    let closest = sorted.windows(2).map(|w| w[1] - w[0]).min();
-    match closest {
+fn automatic_base(days: impl Iterator<Item = i64> + Clone) -> TimeUnit {
+    let next = days.clone().skip(1);
+    let gaps = days.zip(next).map(|(day, next)| next - day);
+    match gaps.filter(|gap| *gap > 0).min() {
         Some(gap) if gap < 28 => TimeUnit::Days,
         Some(gap) if gap < 365 => TimeUnit::Months,
         Some(_) => TimeUnit::Years,
         None => TimeUnit::Days,
-    }
-}
-
-/// The running number of the unit `day` falls in: the day itself, its
-/// month counted from year 0, or its year.
-fn unit_index(unit: TimeUnit, day: i64) -> i64 {
-    let (y, m, _) = civil_from_days(day);
-    match unit {
-        TimeUnit::Days => day,
-        TimeUnit::Months => y * 12 + i64::from(m) - 1,
-        TimeUnit::Years => y,
-    }
-}
-
-/// The first day of unit number `index` (see [`unit_index`]).
-fn unit_start(unit: TimeUnit, index: i64) -> i64 {
-    match unit {
-        TimeUnit::Days => index,
-        TimeUnit::Months => {
-            let month = u32::try_from(index.rem_euclid(12) + 1).unwrap_or(1);
-            days_from_civil(index.div_euclid(12), month, 1)
-        }
-        TimeUnit::Years => days_from_civil(index, 1, 1),
-    }
-}
-
-/// `day` moved on by `n` units, a month or a year keeping its day of the
-/// month where the target month has it.
-fn advance(day: i64, unit: TimeUnit, n: i64) -> i64 {
-    let (y, m, d) = civil_from_days(day);
-    match unit {
-        TimeUnit::Days => day + n,
-        TimeUnit::Months => {
-            let index = y * 12 + i64::from(m) - 1 + n;
-            let month = u32::try_from(index.rem_euclid(12) + 1).unwrap_or(1);
-            days_from_civil(index.div_euclid(12), month, d)
-        }
-        TimeUnit::Years => days_from_civil(y + n, m, d),
-    }
-}
-
-/// Which day a chart's date serial 0 is.
-#[derive(Clone, Copy)]
-struct DateSystem {
-    from_1904: bool,
-}
-
-impl DateSystem {
-    fn of(chart: &ChartData<'_>) -> Self {
-        Self {
-            from_1904: chart.date_1904.unwrap_or(true),
-        }
-    }
-
-    /// The day number (days since 1970-01-01) of `serial`'s date, the
-    /// fraction of a day dropped.
-    fn day_number(self, serial: f64) -> Option<i64> {
-        let whole = serial.floor();
-        if !(-1.0e7..1.0e7).contains(&whole) {
-            return None;
-        }
-        let whole = whole as i64;
-        Some(if self.from_1904 {
-            days_from_civil(1904, 1, 1) + whole
-        } else if whole < 61 {
-            // The 1900 system counts a 29 February 1900 that never was,
-            // so the serials before it start a day later.
-            days_from_civil(1899, 12, 31) + whole
-        } else {
-            days_from_civil(1899, 12, 30) + whole
-        })
     }
 }
 

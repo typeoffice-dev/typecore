@@ -8,6 +8,9 @@
 //! `power`, the normal equations for `poly` (order 2 to 6), and a trailing window for
 //! `movingAvg`.
 //!
+//! Along a date axis a point stands at the number of its slot and the fit is made over the days: months are
+//! as long as they are ([`Fitted::over`]).
+//!
 //! A curve is drawn as a polyline sampled every two pixels along its X span. `c:forward`
 //! and `c:backward` run the fitted curve past the data at either end, `c:intercept` forces
 //! it through `(0, intercept)`, and `c:dispEq` and `c:dispRSqr` draw the equation and the
@@ -63,18 +66,48 @@ fn x_span(points: &[(f64, f64)]) -> (f64, f64) {
         })
 }
 
-/// The trendlines of one cartesian series. `points` are the series' points as `(x, y)` in
-/// the space the fit is made in (see the module doc); `to_px` maps such a point to plot
-/// pixels.
+/// The points a trendline is fitted to.
+#[derive(Clone, Copy)]
+pub(crate) struct Fitted<'a> {
+    /// Where each stands along the axis the curve runs along, and its value.
+    pub points: &'a [(f64, f64)],
+    /// The number the fit is made over at a place along that axis: the place itself but on a date axis, whose
+    /// slots may be months or years, and whose curves run by the days.
+    ///
+    /// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/chart-drawing`, `forecasts`): the straight
+    /// line of values on the first of six months, run 0.4 to 2 months on, was that of the least squares over
+    /// their days, 12.4 days past the first of May where it ran 0.4 months on.
+    pub over: &'a dyn Fn(f64) -> f64,
+}
+
+impl<'a> Fitted<'a> {
+    /// `points` fitted over the places they stand at.
+    pub(crate) fn along(points: &'a [(f64, f64)]) -> Self {
+        Self {
+            points,
+            over: &|place| place,
+        }
+    }
+
+    /// Its finite points, and the same as the fit is made over them.
+    fn finite(&self) -> [Vec<(f64, f64)>; 2] {
+        let points = finite(self.points);
+        let over = points.iter().map(|(x, y)| ((self.over)(*x), *y)).collect();
+        [points, over]
+    }
+}
+
+/// The trendlines of one cartesian series, whose points `fitted` holds; `to_px` maps a place along the axis and
+/// a value to plot pixels.
 pub(crate) fn trendlines(
     chart: &Chart<'_, '_>,
     trendlines: &[ChartTrendline<'_>],
-    points: &[(f64, f64)],
+    fitted: Fitted<'_>,
     (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
     to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let mut out = Vec::new();
-    let points = finite(points);
+    let [points, over] = fitted.finite();
     if trendlines.is_empty() || points.is_empty() {
         return Ok(out);
     }
@@ -87,30 +120,31 @@ pub(crate) fn trendlines(
             out.extend(within(line, plot)?);
             continue;
         }
-        let Some(model) = build_model(tl, &points) else {
+        let Some(model) = build_model(tl, &over) else {
             continue;
         };
+        let value = |place: f64| model.predict((fitted.over)(place));
         let (start_x, end_x) = run(tl, (first_x, last_x));
         let mut line = None;
         if matches!(model, Model::Linear { .. }) {
-            let (sx, sy) = to_px(start_x, model.predict(start_x));
-            let (ex, ey) = to_px(end_x, model.predict(end_x));
+            let (sx, sy) = to_px(start_x, value(start_x));
+            let (ex, ey) = to_px(end_x, value(end_x));
             line = chart
                 .env
                 .path_item(segment(sx, sy, ex, ey)?, None, stroke.as_ref())?;
         } else {
             let span_px = (to_px(end_x, 0.0).0 - to_px(start_x, 0.0).0).abs();
-            let samples: Vec<(f64, f64)> =
-                sample_curve(start_x, end_x, span_px, |x| model.predict(x))
-                    .into_iter()
-                    .map(|(x, y)| to_px(x, y))
-                    .collect();
+            let samples: Vec<(f64, f64)> = sample_curve(start_x, end_x, span_px, value)
+                .into_iter()
+                .map(|(x, y)| to_px(x, y))
+                .collect();
             if let Some(path) = polyline(&samples)? {
                 line = chart.env.path_item(path, None, stroke.as_ref())?;
             }
         }
         out.extend(within(line.into_iter().collect(), plot)?);
-        out.extend(label(chart, tl, &model, &points, end_x, frame, to_px)?);
+        let end = to_px(end_x, value(end_x));
+        out.extend(label(chart, tl, (&model, &over), end, frame)?);
     }
     Ok(out)
 }
@@ -143,9 +177,9 @@ pub(crate) fn run_across(
 /// category and the axis runs from -5.
 pub(crate) fn trendline_extent(
     trendlines: &[ChartTrendline<'_>],
-    points: &[(f64, f64)],
+    fitted: Fitted<'_>,
 ) -> Option<(f64, f64)> {
-    let points = finite(points);
+    let [points, over] = fitted.finite();
     let (first_x, last_x) = x_span(&points);
     let mut extent: Option<(f64, f64)> = None;
     let mut take = |v: f64| {
@@ -163,11 +197,12 @@ pub(crate) fn trendline_extent(
             }
             continue;
         }
-        let Some(model) = build_model(tl, &points) else {
+        let Some(model) = build_model(tl, &over) else {
             continue;
         };
         let (start_x, end_x) = run(tl, (first_x, last_x));
-        for (_, v) in sample_curve(start_x, end_x, 2.0 * EXTENT_SAMPLES, |x| model.predict(x)) {
+        let value = |place: f64| model.predict((fitted.over)(place));
+        for (_, v) in sample_curve(start_x, end_x, 2.0 * EXTENT_SAMPLES, value) {
             take(v);
         }
     }
@@ -225,16 +260,14 @@ const LABEL_COLOR: Rgb = Rgb::new(0x59, 0x59, 0x59);
 const LABEL_PX: f64 = 11.0;
 const RAISED_PX: f64 = 7.33;
 
-/// The equation and the R squared `c:dispEq` and `c:dispRSqr` ask for, where
-/// `c:trendlineLbl` places them, ending 4 px right of and 6 px above the curve's end.
+/// The equation and the R squared `c:dispEq` and `c:dispRSqr` ask for of `model`, the fit of `points`, where
+/// `c:trendlineLbl` places them, ending 4 px right of and 6 px above the curve's `end`.
 fn label(
     chart: &Chart<'_, '_>,
     tl: &ChartTrendline<'_>,
-    model: &Model,
-    points: &[(f64, f64)],
-    end_x: f64,
+    (model, points): (&Model, &[(f64, f64)]),
+    end: (f64, f64),
     frame: (f64, f64),
-    to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let show_equation = tl.display_equation.unwrap_or(false);
     let show_r_squared = tl.display_r_squared.unwrap_or(false);
@@ -270,14 +303,13 @@ fn label(
     if runs.iter().all(|(text, _)| text.is_empty()) {
         return Ok(Vec::new());
     }
-    let (ax, ay) = to_px(end_x, model.predict(end_x));
     let placed = resolve_layout(
         tl.label.as_ref().and_then(|l| l.layout.as_ref()),
         frame.0,
         frame.1,
         Rect {
-            x: ax + 4.0,
-            y: ay - 6.0,
+            x: end.0 + 4.0,
+            y: end.1 - 6.0,
             w: 0.0,
             h: 0.0,
         },

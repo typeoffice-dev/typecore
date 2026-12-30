@@ -22,6 +22,7 @@ use super::plot::Plot3d;
 use super::space::P3;
 use crate::chart::common::colors::automatic_color;
 use crate::chart::context::Chart;
+use crate::chart::dates::DateAxis;
 use crate::chart::paint::plain_line;
 use crate::error::RenderError;
 use crate::spec::FillSpec;
@@ -47,7 +48,7 @@ pub(crate) fn surface_chart(
         return Ok(Vec::new());
     };
     let rows = chart.series.len();
-    let cols = box3d.cat_count;
+    let cols = chart.dates.map_or(box3d.cat_count, DateAxis::points);
     if rows == 0 || cols == 0 {
         return Ok(Vec::new());
     }
@@ -63,7 +64,7 @@ pub(crate) fn surface_chart(
             .copied()
             .unwrap_or(0.0);
         [
-            box3d.point_across(c),
+            box3d.point_across(chart.slot_of(c)),
             box3d.ratio(value) * h,
             box3d.layout.point_into(r, rows),
         ]
@@ -164,7 +165,7 @@ pub(crate) fn surface_chart(
     // series' step of a surface chart built by series and nothing more at the others
     // (`testing/powerpoint-probes/timing-tree`). It is keyed with the first series.
     let surface = draw(chart, &box3d.space, faces)?;
-    out.extend(chart.env.mark(0, None, "", surface)?);
+    out.extend(chart.mark(0, None, "", surface)?);
     out.extend(box3d.over(chart)?);
     Ok(out)
 }

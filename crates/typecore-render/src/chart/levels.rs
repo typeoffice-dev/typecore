@@ -25,10 +25,12 @@ use typecore_model::chart::{
 };
 use typecore_text::drawn::label::Anchor;
 
-use crate::chart::cartesian::grid::CategorySlots;
+use crate::chart::cartesian::axes::{category_labels_drawn, category_reversed, horizontal_bars};
+use crate::chart::cartesian::grid::{CategorySlots, named_slots};
 use crate::chart::common::UNSTATED_TICK_MARK;
 use crate::chart::common::axis::{axis_line, axis_text};
 use crate::chart::context::Chart;
+use crate::chart::layout::sides::axis_sides;
 use crate::chart::paint::segment;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
@@ -201,151 +203,154 @@ fn divider_line(
     Ok(axis_line(chart, stated.as_ref()))
 }
 
-/// The dividers and the outer-level labels of a category axis along the bottom of the plot
-/// `(x, y, w, h)`, over `count` points laid out in `slots`. `reversed` runs the axis from
-/// the right.
+/// The rows the outer levels of a category axis stand in, laid out along it: under the plot, one under another
+/// from the row of the axis's own names, or left of the plot of horizontal bars, each name turned to read
+/// upward (`chart-combo.pptx` slide 14).
 ///
-/// The axis's own line and the first label row are drawn by the chart; this is what a
-/// multi-level axis adds to them.
-pub(crate) fn levels(
-    chart: &Chart<'_, '_>,
-    axis: &ChartAxis<'_>,
+/// The axis's own line and the names of its first row are drawn by the chart; this is what the levels add to
+/// them.
+pub(crate) struct LevelRows<'c, 'd, 'e> {
+    chart: &'c Chart<'d, 'e>,
+    axis: &'c ChartAxis<'e>,
+    levels: Vec<Vec<(usize, &'c str)>>,
+    /// The part of the plot the categories take, `(x, y, w, h)`.
     plot: (f64, f64, f64, f64),
     count: usize,
     slots: CategorySlots,
-    reversed: bool,
-) -> Result<Vec<Item>, RenderError> {
-    let (x, y, w, h) = plot;
-    let levels = outer_levels(chart, count);
-    if levels.is_empty() || count == 0 {
-        return Ok(Vec::new());
-    }
-    let step = chart.level_step(axis);
-    let text = axis_text(chart, Some(axis))?;
-    // The leaf row is as much higher as its names are than one line (`axis-readings`, `grouped`).
-    let higher = chart
-        .names
-        .map_or(0.0, |names| (names.extent - text.line()).max(0.0));
-    let depth = |rows: usize| match rows {
-        0 => 0.0,
-        rows => higher + step * rows as f64,
-    };
-    let line = divider_line(chart, axis)?;
-    // A point's boundary stands at the start of its slot.
-    let extent = level_extent(chart, count);
-    let at = |boundary: usize| {
-        let along = slots.start(boundary.min(extent));
-        if reversed { x + w - along } else { x + along }
-    };
-    let mut out = Vec::new();
-    let (spans, drawn) = divider_spans(
-        &levels,
-        count,
-        extent,
-        leaf_dividers(axis),
-        tick_mark_skip(axis),
-    );
-    let full = 1 + levels.len();
-    let mut divider = |boundary: usize, from: usize, to: usize| -> Result<(), RenderError> {
-        let line_x = at(boundary);
-        out.extend(chart.env.path_item(
-            segment(line_x, y + h + depth(from), line_x, y + h + depth(to))?,
-            None,
-            line.as_ref(),
-        )?);
-        Ok(())
-    };
-    for (boundary, from, to) in spans {
-        divider(boundary, from, to)?;
-    }
-    if count > drawn && extent == count {
-        divider(count, 0, full)?;
-    }
-    for (index, groups) in levels.iter().enumerate() {
-        for (at_group, (first, label)) in groups.iter().enumerate() {
-            let last = groups.get(at_group + 1).map_or(extent, |(next, _)| *next);
-            let middle = f64::midpoint(at(*first), at(last));
-            out.extend(chart.label(
-                &text.look,
-                &clipped_label(label),
-                (middle, text.below(y + h + depth(index + 1))),
-                Anchor::Middle,
-                None,
-            )?);
-        }
-    }
-    Ok(out)
+    /// Where the last group of each level ends ([`level_extent`]).
+    extent: usize,
+    /// The categories run from the right, or from the top.
+    turned: bool,
+    /// The rows stand left of the plot.
+    beside: bool,
 }
 
-/// The dividers and the outer-level labels of a horizontal bar chart's category axis, up
-/// the left side of the plot `(x, y, w, h)`: the same rows as [`levels`] stand left of the
-/// axis, each label turned to read upward (`chart-combo.pptx` slide 14). `top_down` runs
-/// the axis from the top.
-pub(crate) fn levels_side(
-    chart: &Chart<'_, '_>,
-    axis: &ChartAxis<'_>,
-    plot: (f64, f64, f64, f64),
-    count: usize,
-    slots: CategorySlots,
-    top_down: bool,
-) -> Result<Vec<Item>, RenderError> {
-    let (x, y, _, h) = plot;
-    let levels = outer_levels(chart, count);
-    if levels.is_empty() || count == 0 {
-        return Ok(Vec::new());
+impl<'c, 'd, 'e> LevelRows<'c, 'd, 'e> {
+    /// The rows of the category axis of `chart` along the plot `plot` of `cat_count` categories; `None` where it
+    /// draws none, or its names on the other side.
+    pub(crate) fn of(
+        chart: &'c Chart<'d, 'e>,
+        plot: (f64, f64, f64, f64),
+        cat_count: usize,
+    ) -> Option<Self> {
+        let axis = chart.category_axis.as_ref();
+        let axis = axis.filter(|axis| category_labels_drawn(Some(*axis)))?;
+        let (beside, sides) = (horizontal_bars(chart), axis_sides(chart));
+        let far = if beside {
+            sides.labels_right
+        } else {
+            sides.labels_top
+        };
+        if far || !draws_level_rows(chart) {
+            return None;
+        }
+        let along = if beside { plot.3 } else { plot.2 };
+        let slots = CategorySlots::of(chart, along, cat_count);
+        let (count, plot) = named_slots(chart, slots, cat_count, plot, beside);
+        let levels = outer_levels(chart, count);
+        (!levels.is_empty()).then(|| Self {
+            chart,
+            axis,
+            levels,
+            plot,
+            count,
+            slots,
+            extent: level_extent(chart, count),
+            turned: category_reversed(chart),
+            beside,
+        })
     }
-    let step = chart.level_step(axis);
-    let text = axis_text(chart, Some(axis))?;
-    let size = text.size;
-    let line = divider_line(chart, axis)?;
-    // The first category is the bottom row unless the axis runs top down.
-    let extent = level_extent(chart, count);
-    let at = |boundary: usize| {
-        let along = slots.start(boundary.min(extent));
-        if top_down { y + along } else { y + h - along }
-    };
-    let mut out = Vec::new();
-    let (spans, drawn) = divider_spans(
-        &levels,
-        count,
-        extent,
-        leaf_dividers(axis),
-        tick_mark_skip(axis),
-    );
-    let full = 1 + levels.len();
-    let mut divider = |boundary: usize, from: usize, to: usize| -> Result<(), RenderError> {
-        let line_y = at(boundary);
-        out.extend(chart.env.path_item(
-            segment(x - step * from as f64, line_y, x - step * to as f64, line_y)?,
-            None,
-            line.as_ref(),
-        )?);
-        Ok(())
-    };
-    for (boundary, from, to) in spans {
-        divider(boundary, from, to)?;
-    }
-    if count > drawn && extent == count {
-        divider(count, 0, full)?;
-    }
-    for (index, groups) in levels.iter().enumerate() {
-        // The row's middle, and the baseline a turned label of this size stands on to be
-        // centred in it.
-        let middle_x = x - step * (index as f64 + 1.5);
-        let base_x = middle_x + 0.32 * size;
-        for (at_group, (first, label)) in groups.iter().enumerate() {
-            let last = groups.get(at_group + 1).map_or(extent, |(next, _)| *next);
-            let middle_y = f64::midpoint(at(*first), at(last));
-            out.extend(chart.label(
-                &text.look,
-                &clipped_label(label),
-                (base_x, middle_y),
-                Anchor::Middle,
-                Some((-90.0, base_x, middle_y)),
-            )?);
+
+    /// Where the boundary `boundary` between two points stands along the axis, px.
+    fn at(&self, boundary: usize) -> f64 {
+        let (x, y, w, h) = self.plot;
+        // A point's boundary stands at the start of its slot.
+        let along = self.slots.start(boundary.min(self.extent));
+        match (self.beside, self.turned) {
+            (false, false) => x + along,
+            (false, true) => x + w - along,
+            (true, false) => y + h - along,
+            (true, true) => y + along,
         }
     }
-    Ok(out)
+
+    /// How far from the plot row `row` starts, px: the first is that of the axis's own names.
+    fn depth(&self, row: usize) -> Result<f64, RenderError> {
+        if row == 0 {
+            return Ok(0.0);
+        }
+        // The first row is as much higher as its names are than one line (`axis-readings`, `grouped`).
+        let higher = match self.chart.names.filter(|_| !self.beside) {
+            Some(names) => names.extent - axis_text(self.chart, Some(self.axis))?.line(),
+            None => 0.0,
+        };
+        Ok(higher.max(0.0) + self.chart.level_step(self.axis) * row as f64)
+    }
+
+    /// The dividers between the groups, those of the first row first, each a line of its own.
+    ///
+    /// PowerPoint 16.114 for Mac draws them with the line of the axis, over which the series of a line chart
+    /// stand (`testing/powerpoint-probes/chart-drawing`, `dates` slides 37 and 38).
+    pub(crate) fn dividers(&self) -> Result<Vec<Item>, RenderError> {
+        let (chart, axis, count) = (self.chart, self.axis, self.count);
+        let line = divider_line(chart, axis)?;
+        let rows = 1 + self.levels.len();
+        let (mut spans, drawn) = divider_spans(
+            &self.levels,
+            count,
+            self.extent,
+            leaf_dividers(axis),
+            tick_mark_skip(axis),
+        );
+        if count > drawn && self.extent == count {
+            spans.push((count, 0, rows));
+        }
+        let (x, y, _, h) = self.plot;
+        let mut out = Vec::new();
+        for row in 0..rows {
+            let (from, to) = (self.depth(row)?, self.depth(row + 1)?);
+            let through = |(_, first, end): &&(usize, usize, usize)| (*first..*end).contains(&row);
+            for (boundary, ..) in spans.iter().filter(through) {
+                let at = self.at(*boundary);
+                let path = if self.beside {
+                    segment(x - from, at, x - to, at)?
+                } else {
+                    segment(at, y + h + from, at, y + h + to)?
+                };
+                out.extend(chart.env.path_item(path, None, line.as_ref())?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The names of the groups, each in the middle of its own.
+    pub(crate) fn names(&self) -> Result<Vec<Item>, RenderError> {
+        let (x, y, _, h) = self.plot;
+        let text = axis_text(self.chart, Some(self.axis))?;
+        let mut out = Vec::new();
+        for (index, groups) in self.levels.iter().enumerate() {
+            let (from, to) = (self.depth(index + 1)?, self.depth(index + 2)?);
+            // The baseline a turned name of this size stands on to be centred in its row.
+            let base_x = x - f64::midpoint(from, to) + 0.32 * text.size;
+            for (at_group, (first, label)) in groups.iter().enumerate() {
+                let last = groups
+                    .get(at_group + 1)
+                    .map_or(self.extent, |(next, _)| *next);
+                let middle = f64::midpoint(self.at(*first), self.at(last));
+                let (at, turned) = if self.beside {
+                    ((base_x, middle), Some((-90.0, base_x, middle)))
+                } else {
+                    ((middle, text.below(y + h + from)), None)
+                };
+                let label = clipped_label(label);
+                let label = self
+                    .chart
+                    .label(&text.look, &label, at, Anchor::Middle, turned)?;
+                out.extend(label);
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// `names`, the names of the first `count` categories, each followed by the outer levels' names that

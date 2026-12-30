@@ -6,6 +6,8 @@
 //! 10 and 18 pt in Calibri and Arial, `c:lblOffset` 0 to 1000, each kind of tick mark and axis
 //! titles.
 
+use std::slice;
+
 use typecore_model::chart::{BarDirection, ChartAxis, ChartType};
 
 use super::axes::labels_drawn;
@@ -199,7 +201,7 @@ impl Turned {
                     .value_scale_texts(axis, true)?
                     .unwrap_or_else(|| chart.label_texts(axis, true));
                 let half = |text: Option<&String>| match text {
-                    Some(t) => Ok(chart.label_extent_of(axis, std::slice::from_ref(t))?.0 / 2.0),
+                    Some(t) => Ok(chart.label_extent_of(axis, slice::from_ref(t))?.0 / 2.0),
                     None => Ok::<f64, RenderError>(0.0),
                 };
                 bands.ends.left = half(texts.first())?;
@@ -326,13 +328,20 @@ fn level_room(
     let lines = if values || !level_names {
         1
     } else {
+        let names = chart.slot_labels();
         let slots = if points_between_categories(chart) {
-            chart.categories.len()
+            names.len()
         } else {
-            chart.categories.len().saturating_sub(1)
+            names.len().saturating_sub(1)
         };
-        let slot = (leans.level.to.x - leans.level.from.x).abs() / slots.max(1) as f64;
-        most_lines(chart, &text, &chart.categories, slot)
+        // The labels of a date axis stand as many slots apart as its steps span.
+        let labelled = names.iter().filter(|name| !name.is_empty()).count();
+        let step = match chart.dates {
+            Some(_) => names.len() as f64 / labelled.max(1) as f64,
+            None => 1.0,
+        };
+        let slot = step * (leans.level.to.x - leans.level.from.x).abs() / slots.max(1) as f64;
+        most_lines(chart, &text, &names, slot)
     };
     let gap = title_gap(flat.level_title.is_some());
     (room.labels, room.reach) = names_room(&leans.level, &text, widest, (line, lines), 0.0, gap);

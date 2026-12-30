@@ -12,9 +12,9 @@ use typecore_text::chart::TitleKind;
 
 use super::named;
 use crate::chart::common::labels::{PointFacts, PointLabel, resolve_point_label};
-use crate::chart::dates::DATES_PAST_PAGE;
+use crate::chart::dates::{DATES_PAST_PAGE, DateAxis};
 use crate::chart::frame::chart_items;
-use crate::chart::rig::{Rig, body, chart_data, runs};
+use crate::chart::rig::{Rig, body, chart_data, numbered, runs};
 use crate::chart::text::LABEL_CHARACTERS;
 use crate::text::{PAGE_CHARACTERS, TEXT_PAST_PAGE};
 
@@ -144,7 +144,7 @@ fn a_title_of_very_many_lines_is_cut_before_it_is_measured() {
 #[test]
 fn the_slots_of_a_date_axis_are_taken_from_the_page() {
     let mut c = chart_data(ChartType::Line, vec![named("One", &[1.0, 2.0], "FF0000")]);
-    c.categories = vec!["1".to_owned(), "90000".to_owned()];
+    c.category_numbers = Some(numbered("d", &[1.0, 90_000.0]));
     c.category_axis = Some(ChartAxis {
         kind: AxisKind::Date,
         base_time_unit: Some(TimeUnit::Days),
@@ -156,11 +156,12 @@ fn the_slots_of_a_date_axis_are_taken_from_the_page() {
             ..Rig::default()
         };
         rig.with(&c, |chart| {
-            let slots = chart.dated().map(|d| d.chart.categories.len());
+            let dated = chart.dated();
+            let slots = dated.map(|dated| dated.dates()[0].map(DateAxis::count));
             (slots, chart.env.sink.borrow().notes.clone())
         })
     };
-    assert_eq!(slots(None), (Some(90_000), Vec::new()));
+    assert_eq!(slots(None), (Some(Some(90_000)), Vec::new()));
     assert_eq!(slots(Some(1_000)), (None, vec![DATES_PAST_PAGE]));
     assert_eq!(slots(Some(0)), (None, vec![DATES_PAST_PAGE]));
 }

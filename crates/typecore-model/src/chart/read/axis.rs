@@ -41,6 +41,7 @@ pub(super) struct AxisView<'a> {
     pub lbl_algn: Option<&'a c::LblAlgn>,
     pub lbl_offset: Option<&'a c::LblOffset>,
     pub no_multi_lvl_lbl: Option<&'a c::Boolean>,
+    pub auto: Option<&'a c::Boolean>,
     pub base_time_unit: Option<&'a c::TimeUnit>,
     pub major_time_unit: Option<&'a c::TimeUnit>,
     pub minor_time_unit: Option<&'a c::TimeUnit>,
@@ -101,6 +102,7 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
                 tick_lbl_skip: ax.tick_lbl_skip.as_deref(),
                 tick_mark_skip: ax.tick_mark_skip.as_deref(),
                 no_multi_lvl_lbl: ax.no_multi_lvl_lbl.as_deref(),
+                auto: ax.auto.as_deref(),
                 ..common!(ax, c::CatAxChoiceChoice)
             }),
             (P::DateAx(ax), AxisKind::Date) => Some(AxisView {
@@ -110,6 +112,7 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
                 base_time_unit: ax.base_time_unit.as_deref(),
                 major_time_unit: ax.major_time_unit.as_deref(),
                 minor_time_unit: ax.minor_time_unit.as_deref(),
+                auto: ax.auto.as_deref(),
                 ..common!(ax, c::DateAxChoiceChoice)
             }),
             (P::SerAx(ax), AxisKind::Series) => Some(AxisView {
@@ -152,6 +155,7 @@ pub(super) fn axis<'a>(view: &AxisView<'a>, kind: AxisKind) -> ChartAxis<'a> {
         minor_gridlines: view.minor_gridlines.is_some(),
         major_tick_mark: tick_mark(view.major_tick_mark.and_then(|t| t.val.as_ref())),
         kind,
+        auto: flag(view.auto),
         minor_tick_mark: tick_mark(view.minor_tick_mark.and_then(|t| t.val.as_ref())),
         delete: flag(view.delete),
         tick_label_position: tick_label_position(view.tick_lbl_pos.and_then(|t| t.val.as_ref())),

@@ -77,14 +77,16 @@ pub(crate) struct PlotExtent {
 
 /// What `chart`'s series cover along the value axis, `None` for a chart that plots no value
 /// other than zero.
-pub(crate) fn plot_extent(chart: &ChartData<'_>, cat_count: usize) -> Option<PlotExtent> {
+pub(crate) fn plot_extent(chart: &Chart<'_, '_>, cat_count: usize) -> Option<PlotExtent> {
     let mode = stacking(chart);
     let mut whole = false;
     let (low, high, stack) = match mode {
         Stacking::None => {
-            let (lo, hi) = trended_extent(chart, value_extent(&chart.series), |s| {
-                category_points(&s.values, &|i| i)
-            });
+            let points = |series: &ChartSeries<'_>| {
+                category_points(&series.values, &|point| chart.category_of(point))
+            };
+            let over = |place: f64| chart.fitted_over(place);
+            let (lo, hi) = trended_extent(chart, value_extent(&chart.series), points, &over);
             let own = |_: usize, _: usize, value: f64| value;
             let (lo, hi) = barred_extent(chart, (lo, hi), &own, &|_| 1.0);
             if lo == 0.0 && hi == 0.0 {
@@ -93,7 +95,10 @@ pub(crate) fn plot_extent(chart: &ChartData<'_>, cat_count: usize) -> Option<Plo
             (lo, hi, None)
         }
         Stacking::Stacked | Stacking::Percent => {
-            let layout = stack_layout(&chart.series, cat_count, mode == Stacking::Percent);
+            // Several points of a date axis may stand in one of its slots.
+            let points = chart.series.iter().map(|series| series.values.len());
+            let points = points.max().unwrap_or(0).max(cat_count);
+            let layout = stack_layout(&chart.series, points, mode == Stacking::Percent);
             if layout.max == 0.0 && layout.min == 0.0 {
                 return None;
             }
@@ -219,6 +224,14 @@ pub(crate) struct CategorySlots {
 }
 
 impl CategorySlots {
+    /// `count` slots that share `span` alike.
+    pub(crate) fn shares(span: f64, count: usize) -> Self {
+        Self {
+            size: span / count as f64,
+            on_ticks: false,
+        }
+    }
+
     pub(crate) fn of(chart: &ChartData<'_>, span: f64, count: usize) -> Self {
         let on_ticks = !points_between_categories(chart);
         let slots = if on_ticks { count.max(2) - 1 } else { count };
@@ -366,12 +379,12 @@ impl CategoryGrid {
 /// chart is laid out in time slots: on the slot boundaries [`DateTicks`] names under
 /// `between`, on those slots' middles under `midCat`; the minor marks of an axis stating no
 /// minor unit halfway between two major ones (`crate::chart::dates`).
-pub(super) fn date_marks(
+pub(crate) fn date_marks(
     chart: &Chart<'_, '_>,
     span: f64,
     count: usize,
 ) -> Option<(Vec<f64>, Vec<f64>)> {
-    let ticks = chart.dates?;
+    let ticks = chart.dates?.ticks(chart.date_step(), chart.empty);
     let cats = CategorySlots::of(chart, span, count);
     let at = |b: &usize| {
         if cats.on_ticks {

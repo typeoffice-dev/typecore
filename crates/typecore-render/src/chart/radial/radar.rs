@@ -291,9 +291,10 @@ impl<'c, 'e> Placed<'c, 'e> {
             let Some(point) = chart.point_label_of(labels.as_ref(), self.series, i as u32) else {
                 continue;
             };
+            let category = chart.point_name(i);
             let text = point.text(&PointFacts {
                 value: self.series.values.get(i).copied().unwrap_or(0.0),
-                category: chart.categories.get(i).map(String::as_str),
+                category: category.as_deref(),
                 series_name: self.series.name.as_deref(),
                 percent: None,
                 bubble_size: None,

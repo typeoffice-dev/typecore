@@ -232,6 +232,14 @@ impl Setter<'_, '_, '_> {
         self.turned_by(turn, room, step)
     }
 
+    /// How high the highest of the level names `lines` stands, px, a line where none is drawn.
+    fn highest(&self, lines: &[Vec<NameLine>]) -> f64 {
+        lines
+            .iter()
+            .map(|lines| self.text.height_of(self.chart, lines))
+            .fold(self.text.line(), f64::max)
+    }
+
     /// The names of an axis stating that they stand level: the fewest left out that let every word
     /// stand in the slots of the names drawn, as wide as the names at the ends leave them
     /// (`turns` slides 37 to 39, `low` slides 40 to 47).
@@ -242,7 +250,7 @@ impl Setter<'_, '_, '_> {
         let widest = self.widest_word();
         let mut step = steps(widest, room.slot(room.taken), self.names.len());
         while step < self.names.len() {
-            let after = room.slot(self.level_ends(room, step));
+            let after = room.slot(self.level_ends(room, step as f64));
             if widest <= step as f64 * after {
                 break;
             }
@@ -251,9 +259,9 @@ impl Setter<'_, '_, '_> {
         self.level_at(room, step)
     }
 
-    /// Where the plot stands between level names, one drawn of every `step`.
-    fn level_ends(&self, room: &NameRoom, step: usize) -> (f64, f64) {
-        let width = step as f64 * room.slot(room.taken);
+    /// Where the plot stands between level names that have `slots` slots each.
+    fn level_ends(&self, room: &NameRoom, slots: f64) -> (f64, f64) {
+        let width = slots * room.slot(room.taken);
         self.level_reach(room, &|name| self.broken(name, width))
     }
 
@@ -274,13 +282,17 @@ impl Setter<'_, '_, '_> {
     /// Level names, one of every `step`, broken between words where the slots they stand in, as
     /// the names at the ends leave them, are narrower.
     fn level_at(&self, room: &NameRoom, step: usize) -> Names {
-        let width = step as f64 * room.slot(self.level_ends(room, step));
+        self.level_every(room, step, step as f64)
+    }
+
+    /// [`Self::level_at`] of names that have `slots` slots each.
+    fn level_every(&self, room: &NameRoom, step: usize, slots: f64) -> Names {
+        let width = slots * room.slot(self.level_ends(room, slots));
         let lines = self.every(step, |name| self.broken(name, width));
-        let most = lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
         Names {
             turn: LEVEL,
             ends: self.level_reach(room, &|name| self.broken(name, width)),
-            extent: most as f64 * self.text.line(),
+            extent: self.highest(&lines),
             lines,
             date_step: None,
         }
@@ -297,11 +309,10 @@ impl Setter<'_, '_, '_> {
         );
         let set = |name: &str| self.block(name, width, most);
         let lines = self.every(step, set);
-        let most = lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
         Names {
             turn: LEVEL,
             ends: self.level_reach(room, &set),
-            extent: most as f64 * self.text.line(),
+            extent: self.highest(&lines),
             lines,
             date_step: None,
         }

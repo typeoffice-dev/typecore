@@ -4,11 +4,13 @@
 
 use serde_json::Value;
 
-use crate::chart::rig::against::{every_slide, every_slide_or_its_numbers};
+use crate::chart::rig::against::{Compared, every_slide, every_slide_by};
 use crate::chart::rig::parts::states;
 
 mod bubbles;
+mod dates;
 mod errors;
+mod forecasts;
 mod layers;
 mod parts;
 mod scales;
@@ -50,8 +52,33 @@ fn an_automatic_axis_is_divided_as_powerpoint_divided_it() {
     let readings =
         include_str!("../../../../../testing/powerpoint-probes/chart-drawing/scales.json");
     // The data table takes its own room under the plot; the axis over it is divided as if it took none.
-    let over_a_table = |slide: &Value| states(slide).contains(&"table");
-    every_slide_or_its_numbers(readings, ADVANCES, scales::chart_part, over_a_table);
+    let compared = |slide: &Value| match states(slide).contains(&"table") {
+        true => Compared::Numbers,
+        false => Compared::Whole,
+    };
+    every_slide_by(readings, ADVANCES, scales::chart_part, compared);
+}
+
+#[test]
+fn dates_and_numbers_stand_and_are_written_as_powerpoint_drew_them() {
+    let readings =
+        include_str!("../../../../../testing/powerpoint-probes/chart-drawing/dates.json");
+    // Of a data table and a pie these slides are there for what the names say, not for where they stand.
+    let compared = |slide: &Value| {
+        let pie = slide["kind"] == "dated pie";
+        match pie || states(slide).contains(&"table") {
+            true => Compared::Texts,
+            false => Compared::Whole,
+        }
+    };
+    every_slide_by(readings, ADVANCES, dates::chart_part, compared);
+}
+
+#[test]
+fn a_line_runs_past_its_dates_as_far_as_powerpoint_drew_it() {
+    let readings =
+        include_str!("../../../../../testing/powerpoint-probes/chart-drawing/forecasts.json");
+    every_slide(readings, ADVANCES, forecasts::chart_part);
 }
 
 #[test]

@@ -37,7 +37,7 @@ from chart_parts import (  # noqa: E402
     trendline,
     words,
 )
-from one_series import LITTLE, MORE, ONE, OWN, PARTLY, WHOLE, axes_of, varied  # noqa: E402
+from one_series import DATED, LITTLE, MORE, ONE, OWN, PARTLY, WHOLE, axes_of, varied  # noqa: E402
 from probe_deck import LAYOUT_REL, Slide, relationships, slide_xml, write_deck, xfrm  # noqa: E402
 
 # The deck whose masters the slides stand on, in the repository that holds probe_deck.py.
@@ -275,6 +275,8 @@ CASES = (
     # Dates counted from either year, in the names and on the axes, names past the values, and points whose
     # shape states less than their series'.
     + [case(18, kind=f"one {kind}", names=CATEGORIES, states=states) for kind, all_states in WHOLE.items() for states in all_states]
+    # Categories that are dates, on an axis written for names or for dates, chosen by itself or not.
+    + [case(18, kind=f"one {kind}", names=CATEGORIES, states=states) for kind, all_states in DATED.items() for states in all_states]
 )
 
 

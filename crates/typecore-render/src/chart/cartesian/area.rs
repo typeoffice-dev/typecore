@@ -23,7 +23,7 @@ use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::paint::polygon;
 use crate::chart::scale::baseline_ratio;
-use crate::chart::trendline::trendlines;
+use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 
 /// An area chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -56,13 +56,6 @@ pub(crate) fn area_parts(
     if chart.series.is_empty() {
         return Ok(Vec::new());
     }
-    // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = chart.dated();
-    let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
-    let chart = dated_view.as_ref().unwrap_or(chart);
-    // The category a point belongs to and the slot it stands in.
-    let category_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
-    let slot_of = |i: usize| chart.empty.before + category_of(i);
     let cat_count = chart.slots();
     if cat_count == 0 {
         return Ok(Vec::new());
@@ -132,9 +125,10 @@ pub(crate) fn area_parts(
                 continue;
             };
             let (base_v, top_v) = plot.segment(s_idx, i, value);
+            let slot = chart.slot_of(i);
             let px = point_x(
-                x + cats.middle(slot_of(i)),
-                slot_of(i),
+                x + cats.middle(slot),
+                slot,
                 chart.empty.ends(cat_count),
                 (x, w),
             );
@@ -150,7 +144,7 @@ pub(crate) fn area_parts(
             unit: &|i| plot.unit(i),
             ..ErrorAxis::of(false, &s.values, &ends_up)
         };
-        let numbers = numbers_along(chart, s_idx, &category_of);
+        let numbers = numbers_along(chart, s_idx, &|point| chart.category_of(point));
         let along = ErrorAxis::beside(true, &numbers, &along_categories);
         let bars = error_bars(chart, (s_idx, s), &places, [&axis, &along], plot_rect)?;
         errors.extend(bars);
@@ -190,13 +184,17 @@ pub(crate) fn area_parts(
                 },
                 frame,
             )?;
-            words.extend(chart.env.mark(s_idx, Some(*i), "l", label)?);
+            words.extend(chart.mark(s_idx, Some(*i), "l", label)?);
         }
         let mut to_px = |number: f64, value: f64| (along_categories(number), up(value));
-        let fitted = category_points(&s.values, &category_of);
+        let points = category_points(&s.values, &|point| chart.category_of(point));
+        let fitted = Fitted {
+            points: &points,
+            over: &|place| chart.fitted_over(place),
+        };
         let boxes = (frame, plot_rect);
-        let trends = trendlines(chart, &s.trendlines, &fitted, boxes, &mut to_px)?;
-        words.extend(chart.env.mark(s_idx, None, "t", trends)?);
+        let trends = trendlines(chart, &s.trendlines, fitted, boxes, &mut to_px)?;
+        words.extend(chart.mark(s_idx, None, "t", trends)?);
         if !parts.series {
             continue;
         }

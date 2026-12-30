@@ -88,6 +88,7 @@ pub(super) fn series<'a>(
         look,
         value_format: format_code(values),
         point_formats: point_formats(values),
+        x_format: across.and_then(format_code),
         order: unsigned(raw.order),
         label_range,
     })

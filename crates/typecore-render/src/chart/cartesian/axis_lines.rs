@@ -4,6 +4,8 @@
 //! axis and its tick marks, each in the look of its own axis; of two value axes the one up the plot comes
 //! first (`testing/powerpoint-probes/chart-drawing`, `layers` and `scatters`).
 
+use std::iter;
+
 use typecore_draw::Item;
 
 use super::axes::{category_axis_inside, horizontal_bars, sided_value_axis, value_axis_inside};
@@ -12,7 +14,7 @@ use crate::chart::common::UNSTATED_TICK_MARK;
 use crate::chart::common::axis::{axis_line, axis_text, value_axis_marks};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::axis_sides;
-use crate::chart::levels::draws_level_rows;
+use crate::chart::levels::{LevelRows, draws_level_rows};
 use crate::chart::paint::segment;
 use crate::chart::scale::axis_is_deleted;
 use crate::chart::snap;
@@ -95,8 +97,11 @@ pub(crate) fn sided_axis_lines(
         value: value_axis_marks(&plot.scale, (x, y, h), sided_value_axis(chart, rect))?,
         // Neither an axis over rows of names nor one over a data table draws tick marks (PowerPoint
         // 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`, a table under columns on both
-        // sides of zero).
-        category: if draws_level_rows(chart) || chart.data_table.is_some() {
+        // sides of zero): the rows have dividers in their place.
+        category: if draws_level_rows(chart) {
+            let rows = LevelRows::of(chart, rect, cat_count);
+            rows.map_or_else(|| Ok(Vec::new()), |rows| rows.dividers())?
+        } else if chart.data_table.is_some() {
             Vec::new()
         } else {
             let away = match (bars, sides) {
@@ -157,7 +162,7 @@ pub(crate) fn category_tick_marks_at(
             let minor = ticks
                 .windows(2)
                 .map(|w| f64::midpoint(w[0], w[1]))
-                .chain(std::iter::once(span))
+                .chain(iter::once(span))
                 .filter(inside)
                 .collect();
             let major = marked_ticks(axis, ticks).into_iter().filter(inside);

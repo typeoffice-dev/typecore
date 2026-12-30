@@ -41,7 +41,7 @@ mod tests;
 mod text;
 mod trendline;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 
 use std::mem;
 use std::rc::Rc;
@@ -346,6 +346,7 @@ pub(crate) fn chart_env<'e>(
         ui_language: *ui_language,
         marks: None,
         places: RefCell::default(),
+        names: OnceCell::new(),
         sink: RefCell::new(Sink {
             list,
             faces,

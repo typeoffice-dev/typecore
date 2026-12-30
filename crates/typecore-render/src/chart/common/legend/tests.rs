@@ -7,10 +7,11 @@ use typecore_color::ResolvedColor;
 use typecore_draw::LineCap;
 
 use super::*;
+use crate::chart::common::blanks::settle;
 use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::parts::{numbers, text};
-use crate::chart::rig::{Drawn, Letters, Rig, paths};
+use crate::chart::rig::{Drawn, Letters, Rig, paths, runs};
 use crate::chart::scale::Rect;
 
 mod deck;
@@ -30,6 +31,8 @@ const ADVANCES: &str =
 /// halfway between two of its places may take either of, and a marker is as large as whole cells of it.
 const BOX_WITHIN: f64 = 0.05;
 const PLACE_WITHIN: f64 = 0.33;
+/// How far the circle of slices that leaves their labels room may stand from PowerPoint's, pt.
+const LABELLED_SLICES_WITHIN: f64 = 0.09;
 const KEY_WITHIN: f64 = 0.1;
 const LINE_WITHIN: f64 = 0.15;
 const BAR_WITHIN: f64 = 0.25;
@@ -198,6 +201,43 @@ impl Check {
         }
     }
 
+    /// The words `items` draws beside the legend, those of an axis and the data labels: each one PowerPoint
+    /// drew where it did, those of slices wherever they stand.
+    fn labels(&mut self, items: &[Item], slide: &Value) {
+        let Some(read) = slide["labels"].as_array() else {
+            return;
+        };
+        let [left, ..]: [f64; 4] = numbers(&slide["legend"]);
+        let place =
+            |word: &Value| [&word["x"], &word["baseline"]].map(|v| v.as_f64().expect("a place"));
+        let anywhere = one_series::sliced(slide);
+        let mut read: Vec<&Value> = read.iter().collect();
+        for run in runs(items) {
+            let at = [run.x, run.y].map(|px| px / pt_px(1.0));
+            if at[0] > left {
+                continue;
+            }
+            let is = |word: &&Value| {
+                let near = place(word)
+                    .iter()
+                    .zip(at)
+                    .all(|(read, own)| (read - own).abs() < PLACE_WITHIN);
+                text(&word["text"]) == run.text.trim_end() && (near || anywhere)
+            };
+            match read.iter().position(is) {
+                Some(nth) => drop(read.remove(nth)),
+                None => self.misses.push(format!(
+                    "the label {:?} at {at:.2?} is not PowerPoint's",
+                    run.text
+                )),
+            }
+        }
+        self.misses.extend(
+            read.iter()
+                .map(|word| format!("not drawn: the label {word}")),
+        );
+    }
+
     /// The lines, the areas and the bars `items` draws of a chart of one series, each one PowerPoint
     /// drew, and its lines in the order it drew them in.
     fn plot(&mut self, items: &[Item], slide: &Value) {
@@ -325,6 +365,7 @@ fn every_legend_stands_where_powerpoint_drew_it() {
         let rig = Rig::default();
         let space = Rig::chart_space(&chart_part(slide));
         let mut data = rig.read(&space);
+        settle(&mut data);
         data.theme_line_width = Some(THEME_LINE);
         let [_, _, w, h] = numbers(&slide["frame"]).map(pt_px);
         let second = i + 1 >= SECOND_RUN;
@@ -332,18 +373,28 @@ fn every_legend_stands_where_powerpoint_drew_it() {
             lower: if second { SECOND_RUN_LOWER } else { 0.0 },
             ..Check::default()
         };
+        rig.with_letters(&data, &faces, |chart| {
+            let items = chart_items(chart, w, h).expect("a chart");
+            check.labels(&items, slide);
+            check.plot(&items, slide);
+        });
         rig.with_text(&data, &faces, None, |chart| {
-            let layout = chart_layout(chart, w, h).expect("a layout");
+            let layout = chart.along_dates(|chart| chart_layout(chart, w, h).expect("a layout"));
             let legend = layout.legend.expect("a legend");
             if !slide["legend"].is_null() {
                 let read = numbers(&slide["legend"]);
                 check.near("the box", corners(legend.placed), read, BOX_WITHIN);
             }
+            let labelled = one_series::sliced(slide) && slide["labels"].is_array();
+            let within = if labelled {
+                LABELLED_SLICES_WITHIN
+            } else {
+                BOX_WITHIN
+            };
             let read = numbers(&slide["plot"]);
-            check.near("the plot", filled(layout.plot), read, BOX_WITHIN);
+            check.near("the plot", filled(layout.plot), read, within);
             check.words(chart, &legend, slide);
             check.keys(chart, &legend, slide);
-            check.plot(&chart_items(chart, w, h).expect("a chart"), slide);
         });
         if !check.misses.is_empty() {
             misses.push(format!("slide {}\n  {}", i + 1, check.misses.join("\n  ")));

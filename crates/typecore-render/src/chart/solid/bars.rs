@@ -75,7 +75,7 @@ pub(crate) fn bar_chart(
                 b.min(t).clamp(0.0, 1.0) * along_values,
                 b.max(t).clamp(0.0, 1.0) * along_values,
             );
-            let (c0, c1) = layout.across(c, s_idx);
+            let (c0, c1) = layout.across(chart.slot_of(c), s_idx);
             let (z0, z1) = layout.along(s_idx);
             labels.extend(series_labels.point(
                 chart,

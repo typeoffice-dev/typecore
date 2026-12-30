@@ -9,6 +9,7 @@ mod series;
 mod tokens;
 
 use std::collections::BTreeMap;
+use std::iter;
 
 use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, ResolvedColor, Rgb, styled_chart_color,
@@ -127,8 +128,7 @@ pub fn read<'a>(
             counter += 1;
         }
     }
-    let (mut categories, category_levels, category_level_count) =
-        categories(groups.iter().flat_map(|g| g.series.iter().map(|s| s.cat)));
+    let mut across = categories(groups.iter().flat_map(|g| g.series.iter().map(|s| s.cat)));
     // The chart has as many categories as its longest series has values, whatever number of names
     // its categories hold: PowerPoint 16.114 for Mac drew seven slots for five names under values
     // whose `c:ptCount` was 7 (`testing/powerpoint-probes/not-drawn`, `same-chart-point-count`),
@@ -139,8 +139,8 @@ pub fn read<'a>(
         .map(|s| s.values.len())
         .max()
         .unwrap_or(0);
-    if !categories.is_empty() && counted > 0 {
-        categories.resize(counted, String::new());
+    if counted > 0 {
+        across.hold(counted);
     }
 
     let axes = Axes::read(plot, &groups);
@@ -148,7 +148,7 @@ pub fn read<'a>(
         groups
             .iter()
             .zip(&axes.groups)
-            .flat_map(|(g, group)| std::iter::repeat_n(*group, g.series.len())),
+            .flat_map(|(g, group)| iter::repeat_n(*group, g.series.len())),
     ) {
         if axes.secondary_id.is_some() {
             s.axis_group = Some(group);
@@ -188,9 +188,10 @@ pub fn read<'a>(
         language: space.lang.as_deref().and_then(|l| l.val.clone()),
         three_d: first.three_d,
         series: all_series,
-        categories,
-        category_levels,
-        category_level_count,
+        categories: across.labels,
+        category_numbers: across.numbers,
+        category_levels: across.levels,
+        category_level_count: across.count,
         bar_direction: matches!(kind, ChartType::Bar).then(|| {
             bar_direction(first.bar_dir.and_then(|d| d.val.as_ref())).unwrap_or(BarDirection::Col)
         }),

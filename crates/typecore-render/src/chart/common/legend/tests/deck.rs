@@ -221,7 +221,7 @@ pub(super) fn chart_part(slide: &Value) -> String {
             )
         },
     );
-    let axis = |kind: &str, id: u8, side: &str, most: u8, format: &str| {
+    let axis = |kind: &str, id: u8, side: &str, most: u8| {
         let other = 3 - id;
         let scaling = if kind == "catAx" {
             "<c:scaling/>".to_owned()
@@ -229,12 +229,19 @@ pub(super) fn chart_part(slide: &Value) -> String {
             format!(r#"<c:scaling><c:max val="{most}"/><c:min val="0"/></c:scaling>"#)
         };
         format!(
-            r#"<c:{kind}><c:axId val="{id}"/>{scaling}<c:delete val="1"/><c:axPos val="{side}"/>{format}<c:crossAx val="{other}"/><c:crossBetween val="between"/></c:{kind}>"#
+            r#"<c:{kind}><c:axId val="{id}"/>{scaling}<c:delete val="1"/><c:axPos val="{side}"/><c:crossAx val="{other}"/><c:crossBetween val="between"/></c:{kind}>"#
         )
     };
     let across = match text(&slide["kind"]) {
-        "scatter" | "bubble" | "one scatter" | "one bubble" => axis("valAx", 1, "b", 5, ""),
-        _ => axis("catAx", 1, "b", 5, one_series::axis_format(slide)),
+        "scatter" | "bubble" => axis("valAx", 1, "b", 5),
+        one if one.starts_with("one ") => one_series::axis(slide),
+        _ => axis("catAx", 1, "b", 5),
+    };
+    // A chart of slices has no axes.
+    let (across, up) = if one_series::sliced(slide) {
+        (String::new(), String::new())
+    } else {
+        (across, axis("valAx", 2, "l", 40))
     };
     let states = slide["states"].as_array();
     let left_out = if states.is_some_and(|states| states.iter().any(|s| text(s) == "left out")) {
@@ -259,7 +266,6 @@ pub(super) fn chart_part(slide: &Value) -> String {
         r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{system}<c:lang val="ko-KR"/><c:chart>{title}<c:plotArea><c:layout/>{charts}{across}{up}</c:plotArea><c:legend><c:legendPos val="{side}"/>{left_out}{layout}<c:overlay val="0"/><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="{size}"><a:latin typeface="{face}"/>{ea}</a:defRPr></a:pPr></a:p></c:txPr></c:legend><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>"#,
         charts = charts(slide),
         system = one_series::date_system(slide),
-        up = axis("valAx", 2, "l", 40, ""),
         side = text(&slide["pos"]),
         size = slide["size"].as_f64().expect("a size") * 100.0,
         face = text(&slide["face"]),

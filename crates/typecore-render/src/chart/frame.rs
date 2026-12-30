@@ -11,7 +11,6 @@ use typecore_text::drawn::label::Anchor;
 use crate::chart::cartesian::area::area_chart;
 use crate::chart::cartesian::bar::bar_chart;
 use crate::chart::cartesian::bubble::bubble_chart;
-use crate::chart::cartesian::grid::CategorySlots;
 use crate::chart::cartesian::line::line_chart;
 use crate::chart::cartesian::scatter::scatter_chart;
 use crate::chart::combo::combo_chart;
@@ -47,8 +46,8 @@ fn space_corner(chart: &ChartData<'_>) -> f64 {
 }
 
 /// `chart` as the plot draws it where a data table holds the category axis's labels and
-/// levels: the axis keeps its line and loses its tick marks, its labels and its outer
-/// levels.
+/// levels, which it does not of a date axis: the axis keeps its line and loses its tick marks, its labels and its
+/// outer levels.
 fn without_axis_labels<'e>(chart: &ChartData<'e>) -> ChartData<'e> {
     let mut plot = chart.clone();
     plot.data_table = None;
@@ -183,7 +182,7 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         out.extend(space(fill.as_ref(), None)?);
     }
     if !solid::unseen(chart) {
-        let held = held_items(chart, (w, h))?;
+        let held = chart.along_dates(|chart| held_items(chart, (w, h)))?;
         out.extend(chart.within_frame(held, (w, h))?);
     }
     if border.is_some() {
@@ -222,9 +221,10 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
     }
 
     // `c:dTable` holds the category labels and the levels of the axis, which the plot then
-    // leaves undrawn.
+    // leaves undrawn; a date axis keeps its own over the table.
     let in_table = table_room(chart)?.is_some();
-    let table_free = in_table.then(|| without_axis_labels(chart));
+    let holds_labels = in_table && chart.dates.is_none();
+    let table_free = holds_labels.then(|| without_axis_labels(chart));
     let table_free_view = table_free.as_ref().map(|data| chart.with_data(data));
     let plot_chart = table_free_view
         .as_ref()
@@ -259,14 +259,8 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
 
     if plot.w > 0.0 && plot.h > 0.0 {
         if let (Some(table), true) = (&chart.data_table, in_table) {
-            let count = chart.slots();
-            out.extend(data_table(
-                chart,
-                table,
-                plot_rect,
-                count,
-                CategorySlots::of(chart, plot.w, count),
-            )?);
+            let top = plot.y + plot.h + layout.table_drop;
+            out.extend(data_table(chart, table, (plot.x, plot.w), top)?);
         }
         // Each title sits by its own axis: a horizontal bar chart draws its category axis
         // up the left side and its value axis along the bottom.

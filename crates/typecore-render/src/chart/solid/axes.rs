@@ -13,12 +13,12 @@ use super::sides::Edge;
 use super::space::Space;
 use crate::chart::cartesian::axes::{category_labels_drawn, category_reversed};
 use crate::chart::cartesian::axis_lines::category_tick_marks_at;
-use crate::chart::cartesian::grid::CategorySlots;
+use crate::chart::cartesian::grid::{CategorySlots, date_marks};
 use crate::chart::cartesian::names::set_category_names;
 use crate::chart::common::axis::{
     Stand, axis_line, axis_text, value_axis_labels, value_axis_marks, value_axis_options,
 };
-use crate::chart::common::values::{axis_code, value_text};
+use crate::chart::common::values::{axis_code, cell_text};
 use crate::chart::common::{UNSTATED_TICK_MARK, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::paint::segment;
@@ -60,11 +60,11 @@ pub(super) fn axes(chart: &Chart<'_, '_>, box3d: &Plot3d) -> Result<Vec<Item>, R
         out.extend(if front && !box3d.horizontal && under {
             front_names(chart, box3d, place)?
         } else {
-            let names: Vec<String> = (0..box3d.cat_count)
-                .map(|c| chart.categories.get(c).cloned().unwrap_or_default())
-                .collect();
+            let names = chart.slot_labels();
             let axis = chart.category_axis.as_ref();
-            let marks = if box3d.points_on_ticks {
+            let marks = if let Some((marks, _)) = date_marks(chart, 1.0, box3d.cat_count) {
+                at_days(chart, marks, &names)
+            } else if box3d.points_on_ticks {
                 at_points(&names)
             } else {
                 in_slots(axis, &names)
@@ -207,6 +207,21 @@ fn at_points(names: &[String]) -> Marks<'_> {
     }
 }
 
+/// The labels `names` of the slots of a date axis in their middles along the edge, and `marks` where its steps end.
+fn at_days<'n>(chart: &Chart<'_, '_>, marks: Vec<f64>, names: &'n [String]) -> Marks<'n> {
+    let slots = CategorySlots::of(chart, 1.0, names.len());
+    let apart = marks.windows(2).map(|pair| pair[1] - pair[0]);
+    let numbered = names.iter().enumerate();
+    Marks {
+        slot: apart.fold(1.0, f64::min),
+        marks,
+        labels: numbered
+            .filter(|(_, name)| !name.is_empty())
+            .map(|(slot, name)| (slots.middle(slot), name.as_str()))
+            .collect(),
+    }
+}
+
 /// The marks and labels of the value axis along an edge, by `scale`.
 fn value_axis(
     chart: &Chart<'_, '_>,
@@ -223,7 +238,7 @@ fn value_axis(
     let ticks: Vec<(f64, String)> = scale
         .ticks
         .iter()
-        .map(|&tick| (scale.ratio(tick), value_text(tick / divisor, format)))
+        .map(|&tick| (scale.ratio(tick), cell_text(chart, tick / divisor, format)))
         .filter(|(ratio, _)| (-0.001..=1.001).contains(ratio))
         .collect();
     let labelled = tick_label_position(axis) != Some(TickLabelPosition::None);

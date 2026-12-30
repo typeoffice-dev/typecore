@@ -43,12 +43,26 @@ impl AxisText {
         high.zip(baselines).collect()
     }
 
+    /// How high `lines`, the lines of one level name, stand together, px: a name with East Asian words as high
+    /// as the lines of the faces it is drawn in.
+    pub(crate) fn height_of(&self, chart: &Chart<'_, '_>, lines: &[NameLine]) -> f64 {
+        match face_lines(chart, (&self.look, self.metrics), lines) {
+            Some(faces) => faces.iter().map(|face| face.line * self.size).sum(),
+            None => lines.len() as f64 * self.line(),
+        }
+    }
+
     /// The lines of one name, turned by `turn`, at the foot or the top of a plot, its category's
     /// slot `slot` px wide around `cx`.
     ///
     /// The box of level lines starts two thirds of the ascent from the axis, each line aligned in
     /// the slot. A turned name's box starts there too: the end nearer the axis stands on the tick,
     /// upright ones their middle, their lines beside one another and centred in their box.
+    ///
+    /// Under the axis the lines of a level name with East Asian words are as high as those of their faces:
+    /// PowerPoint 16.114 for Mac stood Korean names of 18 pt 34.5 pt under the axis of a chart in Calibri and
+    /// kept 9.15 pt more room for them than for Latin ones
+    /// (`testing/powerpoint-probes/chart-drawing`, `dates` slide 65).
     pub(crate) fn set_along(
         &self,
         chart: &Chart<'_, '_>,
@@ -60,7 +74,15 @@ impl AxisText {
         if turn.abs() < f64::EPSILON {
             let (x, anchor) = self.in_slot(cx, slot);
             let first = match stand {
-                Stand::Under(axis_y) => self.below(axis_y),
+                Stand::Under(axis_y) => {
+                    if let Some(faces) = face_lines(chart, (&self.look, self.metrics), lines) {
+                        let top = self.below(axis_y) - self.ascent();
+                        let baselines = self.text_line().on_whole_points(&faces);
+                        let baselines = baselines.iter().map(|baseline| top + baseline);
+                        return self.lines_on(chart, lines, (x, baselines), anchor, None);
+                    }
+                    self.below(axis_y)
+                }
                 Stand::Over(axis_y) => {
                     self.above(axis_y) - count.saturating_sub(1) as f64 * self.line()
                 }
@@ -150,10 +172,22 @@ impl AxisText {
         anchor: Anchor,
         turn: Option<(f64, f64, f64)>,
     ) -> Result<Vec<Item>, RenderError> {
+        let baselines = (0..lines.len()).map(|at| first + at as f64 * self.line());
+        self.lines_on(chart, lines, (x, baselines), anchor, turn)
+    }
+
+    /// `lines` each on its baseline of `baselines`, all turned about one point.
+    fn lines_on(
+        &self,
+        chart: &Chart<'_, '_>,
+        lines: &[NameLine],
+        (x, baselines): (f64, impl Iterator<Item = f64>),
+        anchor: Anchor,
+        turn: Option<(f64, f64, f64)>,
+    ) -> Result<Vec<Item>, RenderError> {
         let widest = self.widest_of(chart, lines);
         let mut out = Vec::new();
-        for (at, line) in lines.iter().enumerate() {
-            let baseline = first + at as f64 * self.line();
+        for (line, baseline) in lines.iter().zip(baselines) {
             out.extend(self.one_line(chart, (line, widest), (x, baseline), anchor, turn)?);
         }
         Ok(out)

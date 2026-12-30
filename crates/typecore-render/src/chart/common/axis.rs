@@ -1,6 +1,8 @@
 //! An axis's tick labels, tick marks and gridlines, and the lines a chart states no
 //! outline for.
 
+use std::ptr;
+
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Item, Path};
 use typecore_model::chart::{ChartAxis, ChartType, TickLabelPosition, TickMark};
@@ -9,7 +11,7 @@ use typecore_text::drawn::label::Anchor;
 pub(crate) use self::names::{AxisText, Stand, axis_text};
 pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
 pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
-use super::values::{axis_code, value_text};
+use super::values::{axis_code, cell_text};
 use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::{AxisSides, labels_along_side};
@@ -303,7 +305,7 @@ pub(crate) fn value_axis_grid(
     let primary = opts
         .axis
         .zip(chart.data.value_axis.as_ref())
-        .is_some_and(|(a, v)| std::ptr::eq(a, v));
+        .is_some_and(|(a, v)| ptr::eq(a, v));
     let crossing = chart.data.category_axis.as_ref();
     let axis_value = if primary {
         baseline_value(scale, crossing)
@@ -419,7 +421,7 @@ pub(crate) fn value_axis_labels(
     let labels: Vec<(usize, String, f64)> = on_the_axis(scale, &scale.ticks)
         .map(|(index, tick, ratio)| {
             let at = standing.along(ratio).0;
-            (index, value_text(tick / divisor, code), at)
+            (index, cell_text(chart, tick / divisor, code), at)
         })
         .collect();
     let stated = axis.and_then(|a| a.tick_label_skip);

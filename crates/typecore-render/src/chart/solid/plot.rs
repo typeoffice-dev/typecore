@@ -81,20 +81,27 @@ impl Plot3d {
         plot: (f64, f64, f64, f64),
         room: f64,
     ) -> Result<Option<Self>, RenderError> {
-        let cat_count = category_count(chart);
+        let cat_count = chart.slots();
         let rows = in_rows(chart);
         if chart.series.is_empty() || cat_count == 0 || plot.2 <= 0.0 || plot.3 <= 0.0 {
             return Ok(None);
         }
         let view = View::of(chart);
         let horizontal = chart.bar_direction == Some(BarDirection::Bar);
-        let counts = rows.then_some((chart.series.len(), cat_count));
+        let categories = category_count(chart).max(1);
+        let counts = rows.then_some((chart.series.len(), categories));
         let (w, h) = box_size(&view, plot, horizontal, counts);
         let (along_values, along_categories) = if horizontal { (w, h) } else { (h, w) };
         let Some(scale) = plot_scale(chart, cat_count, horizontal)? else {
             return Ok(None);
         };
-        let layout = Layout::of(chart, &view, along_categories, cat_count, rows);
+        let layout = Layout::of(
+            chart,
+            &view,
+            along_categories,
+            (cat_count, categories),
+            rows,
+        );
         let walls = Walls::of(chart, &view, h);
         let size = (w, h, layout.depth);
         let space = Space::fit(&view, plot, size, walls.bounds(size), pt_px(room));
@@ -345,8 +352,19 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    /// The layout of `cat_count` categories along `extent` of a box.
-    fn of(chart: &Chart<'_, '_>, view: &View, extent: f64, cat_count: usize, rows: bool) -> Self {
+    /// The layout of `categories` along `extent` of a box divided into `slots`.
+    ///
+    /// A date axis may have more slots than categories, whose bars are as wide as the slots leave them. The box is
+    /// as deep as that of the categories side by side: PowerPoint 16.114 for Mac drew columns and a line over four
+    /// of nine days in boxes as deep as those of four categories (`testing/powerpoint-probes/chart-drawing`,
+    /// `dates`).
+    fn of(
+        chart: &Chart<'_, '_>,
+        view: &View,
+        extent: f64,
+        (slots, categories): (usize, usize),
+        rows: bool,
+    ) -> Self {
         let series = chart.series.len();
         let gap = chart.gap_width.unwrap_or(GAP_WIDTH).max(0.0) / 100.0;
         let gap_depth = chart.gap_depth.unwrap_or(GAP_DEPTH).max(0.0) / 100.0;
@@ -354,17 +372,19 @@ impl Layout {
             chart.grouping,
             Some(ChartGrouping::Stacked | ChartGrouping::PercentStacked)
         );
-        let slot = extent / cat_count as f64;
+        let slot = extent / slots as f64;
         let across = if rows || stacked { 1.0 } else { series as f64 };
         let bar = slot / (across + gap);
+        let wide = extent / categories as f64;
         // A row is as deep as its category is wide, whatever the two gaps are, and `c:gapDepth`
         // leaves the bar its share in the row's middle (`rows` slides 10 to 15); a box of one
         // row is as deep as its bars and their gap.
         let percent = view.depth_percent / 100.0;
         let (row, bar_depth) = if rows {
-            (slot * percent, slot * percent / (1.0 + gap_depth))
+            (wide * percent, wide * percent / (1.0 + gap_depth))
         } else {
-            (bar * percent * (1.0 + gap_depth), bar * percent)
+            let deep = wide / (across + gap) * percent;
+            (deep * (1.0 + gap_depth), deep)
         };
         let depth = row * if rows { series as f64 } else { 1.0 };
         Self {

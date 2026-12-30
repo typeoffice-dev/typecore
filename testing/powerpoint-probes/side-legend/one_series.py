@@ -92,6 +92,28 @@ WHOLE = {
     "pair of columns": (("alone", "more names", "longer second"),),
     "bar": (("three levels across",), ("late level across",)),
 }
+# What the axis and the numbers of the categories state, where those may be dates.
+FIRST = ("first dates",)
+SHOWN = ("axis labels", *FIRST)
+AS_DATES = ("date axis", *FIRST)
+DATED = {
+    "column": (("dates across",), ("dates across", "axis labels"), ("dates across", *SHOWN), ("dates across", "axis labels", "second dates"))
+    + (("days across", "date axis"), ("days across", *AS_DATES), ("days across", "date axis", "second dates"))
+    + (("days across", "date axis", "more names"), ("dates across", "name labels"))
+    + tuple(("gapped days across", *SHOWN, *more) for more in ((), ("auto off",), ("no auto",), ("time code",)))
+    + (("gapped days across", *AS_DATES), ("gapped days across", *AS_DATES, "auto off"))
+    + (("mid months across", *SHOWN), ("mid months across", *SHOWN, "auto off"), ("mid months across", *AS_DATES))
+    + (("mid months across", *AS_DATES, "months"), ("mid months across", *AS_DATES, "months", "auto off"))
+    + tuple(("mid months across", *FIRST, "name labels", *more) for more in ((), ("auto off",), ("date axis", "months")))
+    + (("dates across", "axis labels", "auto off"), ("dates across", *SHOWN, "gap across"))
+    + (("numbers across", "axis labels"), ("numbers across", "axis labels", "axis dates"), ("numbers across", "date axis"))
+    + (("numbers across", "date axis", "auto off"), ("date axis",), ("date axis", "auto off")),
+    "line": (("gapped days across", *SHOWN), ("gapped days across", *SHOWN, "auto off")),
+    "radar": (("gapped days across", *SHOWN),),
+    "pie": (("mid months across", *FIRST), ("mid months across", *FIRST, "name labels")),
+    "scatter": (("dates across", "axis labels"), ("mid months across", *FIRST)),
+    "bar": (("mid months across", *SHOWN),),
+}
 
 
 # The element of a chart of one series, what it states before the series and what after it.
@@ -126,8 +148,17 @@ CHARTS = {
 CROSSED = ("scatter", "bubble")
 SLICED = ("pie", "doughnut", "pair of rings", "pie of a pie", "solid pie")
 ACROSS = (1, 2.5, 3.2, 4.8)
-# The first days of January to April 2024, as the numbers a sheet holds them as.
+# The first days of January to April 2024, as the numbers a sheet holds them as, the fifteenth ones, and
+# days in a row and apart, by state.
 MONTHS = (45292, 45323, 45352, 45383)
+COUNTED = {
+    "dates across": MONTHS,
+    "mid months across": (45306, 45337, 45366, 45397),
+    "days across": tuple(range(45292, 45298)),
+    "gapped days across": (45292, 45293, 45296, 45300),
+    "numbers across": (1, 2, 5, 9),
+}
+CODE = "d\\ mmm\\ yyyy"
 # The names over the categories, each with the category its group begins at, by level.
 YEARS, PLANS, LATE = ((0, "2024"), (2, "2025")), ((0, "Plan"), (3, "Forecast")), ((2, "2025"),)
 LEVELS = {"levels across": (YEARS,), "three levels across": (YEARS, PLANS), "late level across": (LATE,)}
@@ -181,6 +212,9 @@ def varied(kind, categories, states):
             own += f'<c:dPt><c:idx val="{place}"/>{inverted}{mark}<c:bubble3D val="0"/>{apart}{drawn}</c:dPt>'
     if "trend" in states:
         own += trendline()
+    if "name labels" in states:
+        shown = "".join(f'<c:show{part} val="{int(part == "CatName")}"/>' for part in ("LegendKey", "Val", "CatName", "SerName", "Percent", "BubbleSize"))
+        own += f"<c:dLbls>{shown}</c:dLbls>"
     if "errors" in states:
         own += '<c:errBars><c:errBarType val="both"/><c:errValType val="fixedVal"/><c:noEndCap val="1"/><c:val val="3"/></c:errBars>'
     values = [VALUES[0][i % 4] for i in range(4 if len(categories) < 5 else len(categories))]
@@ -189,13 +223,13 @@ def varied(kind, categories, states):
     if "fewer names" in states:
         categories = categories[:3]
     crossed = kind in CROSSED
-    dated = "dates across" in states
-    counted = crossed or dated or "decimals across" in states
-    across = numbers("Sheet1!$A$2:$A$5", MONTHS if dated else ACROSS) if counted else words(f"Sheet1!$A$2:$A${len(categories) + 1}", categories)
+    days = next((COUNTED[state][: max(4, len(categories))] for state in states if state in COUNTED), ())
+    counted = crossed or days or "decimals across" in states
+    across = numbers(f"Sheet1!$A$2:$A${len(days or ACROSS) + 1}", days or ACROSS) if counted else words(f"Sheet1!$A$2:$A${len(categories) + 1}", categories)
     if "decimals across" in states:
         across = across.replace("General", "0.00")
-    if dated:
-        across = across.replace("General", "d\\ mmm\\ yyyy")
+    if days and "numbers across" not in states:
+        across = across.replace("General", "h:mm" if "time code" in states else CODE)
     for levels in (LEVELS[state] for state in states if state in LEVELS):
         held = "".join(
             f'<c:lvl>{"".join(f"""<c:pt idx="{i}"><c:v>{name}</c:v></c:pt>""" for i, name in level)}</c:lvl>'
@@ -205,7 +239,7 @@ def varied(kind, categories, states):
     if "words across" in states:
         across = words("Sheet1!$A$2:$A$5", categories)
     if "gap across" in states:
-        across = across.replace(f'<c:pt idx="2"><c:v>{ACROSS[2]}</c:v></c:pt>', "")
+        across = across.replace(f'<c:pt idx="2"><c:v>{(days or ACROSS)[2]}</c:v></c:pt>', "")
     place = "xVal" if crossed else "cat"
     name = "" if "nameless" in states else f"<c:{place}>{across}</c:{place}>"
     data = numbers(f"Sheet1!$B$2:$B${len(values) + 1}", values)
@@ -232,9 +266,27 @@ def varied(kind, categories, states):
 def axes_of(kind, states=()):
     """The axes a chart one kind of one series stands on, the one of its categories in a format of its own
     where `states` names it."""
+    first = '<c:axPos val="b"/>'
     if "axis format" in states:
-        first = '<c:axPos val="b"/>'
         return axes_of(kind).replace(first, f'{first}<c:numFmt formatCode="0.0" sourceLinked="0"/>', 1)
+    if "date axis" in states or "axis labels" in states or "auto off" in states:
+        shown = axes_of(kind)
+        if "date axis" in states or "axis labels" in states:
+            shown = shown.replace('<c:delete val="1"/>', '<c:delete val="0"/>', 1)
+        if "auto off" in states or "no auto" in states:
+            shown = shown.replace('<c:auto val="1"/>', '<c:auto val="0"/>' if "auto off" in states else "", 1)
+        if kind in CROSSED:
+            between = '<c:crossBetween val="between"/>'
+            shown = shown.replace('<c:max val="5"/><c:min val="0"/>', f'<c:max val="{MONTHS[-1]}"/><c:min val="{MONTHS[0]}"/>')
+            shown = shown.replace(between, f'{between}<c:majorUnit val="{MONTHS[-1] - MONTHS[0]}"/>', 1)
+        else:
+            code = f'formatCode="{CODE}" sourceLinked="0"' if "axis dates" in states else 'formatCode="General" sourceLinked="1"'
+            side = '<c:axPos val="l"/>' if kind == "bar" else first
+            shown = shown.replace(side, f"{side}<c:numFmt {code}/>", 1)
+        if "date axis" in states:
+            unit = "months" if "months" in states else "days"
+            shown = shown.replace("c:catAx>", "c:dateAx>").replace('<c:lblAlgn val="ctr"/>', "").replace('<c:noMultiLvlLbl val="0"/>', f'<c:baseTimeUnit val="{unit}"/>')
+        return shown
     if kind in SLICED:
         return ""
     if kind in CROSSED:

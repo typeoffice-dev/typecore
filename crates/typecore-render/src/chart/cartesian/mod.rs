@@ -29,7 +29,7 @@ use super::common::labels::PointFacts;
 use super::context::Chart;
 use super::label_place::Host;
 use super::scale::{AutoRange, LABEL_DIGITS, Padding, ScaleLabel};
-use super::trendline::trendline_extent;
+use super::trendline::{Fitted, trendline_extent};
 use crate::error::RenderError;
 
 /// Which parts of a cartesian plot a renderer draws: the gridlines, the axis lines and tick
@@ -166,17 +166,26 @@ pub(crate) fn category_count(chart: &ChartData<'_>) -> usize {
 }
 
 /// `extent` widened to the values the series' trendlines reach. `points` turns a series
-/// into the points its trendlines are fitted to.
+/// into the points its trendlines are fitted to, and `over` a place along the axis into the number the fit is made
+/// over ([`Fitted::over`]).
 pub(crate) fn trended_extent(
     chart: &ChartData<'_>,
     extent: (f64, f64),
     points: impl Fn(&ChartSeries<'_>) -> Vec<(f64, f64)>,
+    over: &dyn Fn(f64) -> f64,
 ) -> (f64, f64) {
     chart
         .series
         .iter()
         .filter(|s| !s.trendlines.is_empty())
-        .filter_map(|s| trendline_extent(&s.trendlines, &points(s)))
+        .filter_map(|s| {
+            let points = points(s);
+            let fitted = Fitted {
+                points: &points,
+                over,
+            };
+            trendline_extent(&s.trendlines, fitted)
+        })
         .fold(extent, |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
 }
 
@@ -195,10 +204,10 @@ pub(crate) fn category_label(
     let Some(point) = chart.point_label_of(labels, series, index as u32) else {
         return Ok(Vec::new());
     };
-    let category = chart.categories.get(index).map(String::as_str);
+    let category = chart.point_name(index);
     let text = point.text(&PointFacts {
         value,
-        category,
+        category: category.as_deref(),
         series_name: series.name.as_deref(),
         percent: None,
         bubble_size: None,

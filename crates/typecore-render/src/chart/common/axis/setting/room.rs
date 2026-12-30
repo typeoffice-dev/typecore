@@ -16,6 +16,8 @@ pub(crate) struct NameRoom {
     pub across: f64,
     /// The slots the axis is divided into.
     pub slots: usize,
+    /// How many of them a name has to stand in: those of a step of a date axis, else one.
+    pub named: f64,
     /// The names stand on the ends of the slots, not in their middles.
     pub on_ticks: bool,
     /// The axis runs from the right.
@@ -49,7 +51,9 @@ impl NameRoom {
     /// `reach` beyond the middles of the first and the last slot.
     ///
     /// The slot is reckoned as if the axis ran through the whole room; where turned names run from
-    /// the right, it is added in place of being taken off (`region` slides 28 and 29).
+    /// the right, it is added in place of being taken off (`region` slides 28 and 29). Dates that stand level
+    /// have the slots of a step: the plot took no room for one that reached past it, up to 0.91 pt from the
+    /// frame's edge (`testing/powerpoint-probes/side-legend` slide 583, `chart-drawing`, `dates` slide 53).
     pub(super) fn ends(&self, reach: (f64, f64), turned: bool) -> (f64, f64) {
         if self.fixed {
             return self.taken;
@@ -57,7 +61,7 @@ impl NameRoom {
         let half = if self.on_ticks {
             0.0
         } else {
-            self.along / (2.0 * self.slots.max(1) as f64)
+            self.named * self.along / (2.0 * self.slots.max(1) as f64)
         };
         let half = if self.reversed && turned { -half } else { half };
         let end = |taken: f64, reach: f64| {

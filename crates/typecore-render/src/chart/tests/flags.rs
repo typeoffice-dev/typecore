@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use typecore_draw::{Item, Paint};
 use typecore_model::chart::{AxisKind, ChartAxis, ChartType, TimeUnit};
 
-use crate::chart::dates::dated_chart;
-use crate::chart::rig::{Rig, chart_data, near, paths, runs, runs_of, series, stroked};
+use crate::chart::cartesian::EmptySlots;
+use crate::chart::dates::DatedChart;
+use crate::chart::rig::{Rig, chart_data, near, numbered, paths, runs, runs_of, series, stroked};
 use crate::test_support::xml;
 use crate::ui_language::UiLanguage;
 
@@ -395,7 +396,7 @@ fn a_patterned_chart_line_is_drawn_with_its_pattern() {
 fn a_date_axis_at_the_slot_cap_marks_in_linear_time() {
     let slots = 99_999_u32;
     let mut c = chart_data(ChartType::Line, vec![series(&[1.0, 2.0], "4060E0")]);
-    c.categories = vec!["45000".to_owned(), (45_000 + slots - 1).to_string()];
+    c.category_numbers = Some(numbered("d", &[45_000.0, f64::from(45_000 + slots - 1)]));
     c.category_axis = Some(ChartAxis {
         kind: AxisKind::Date,
         base_time_unit: Some(TimeUnit::Days),
@@ -406,10 +407,12 @@ fn a_date_axis_at_the_slot_cap_marks_in_linear_time() {
         ..ChartAxis::default()
     });
     let started = Instant::now();
-    let dated = dated_chart(&c, None).expect("a date axis");
+    let dated = DatedChart::of(&c).expect("a date axis");
+    let dates = dated.dates()[0].expect("a date axis");
+    let ticks = dates.ticks(None, EmptySlots::default());
     let took = started.elapsed();
-    assert_eq!(dated.ticks.major.len(), slots as usize + 1);
-    assert_eq!(dated.ticks.minor.as_deref().map(<[usize]>::len), Some(0));
+    assert_eq!(ticks.major.len(), slots as usize + 1);
+    assert_eq!(ticks.minor.as_deref().map(<[usize]>::len), Some(0));
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
 

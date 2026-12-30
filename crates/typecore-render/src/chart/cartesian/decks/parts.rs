@@ -381,6 +381,6 @@ pub(super) fn chart_space(slide: &Value, plots: &str, axes: &str) -> String {
     });
     let view = turned_box(&states);
     format!(
-        r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>{title}{view}<c:plotArea>{place}{plots}{axes}{table}</c:plotArea>{legend}<c:dispBlanksAs val="{blanks}"/></c:chart>{text}</c:chartSpace>"#
+        r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:date1904 val="0"/><c:chart>{title}{view}<c:plotArea>{place}{plots}{axes}{table}</c:plotArea>{legend}<c:dispBlanksAs val="{blanks}"/></c:chart>{text}</c:chartSpace>"#
     )
 }

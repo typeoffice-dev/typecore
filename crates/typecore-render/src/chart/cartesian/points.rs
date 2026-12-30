@@ -7,6 +7,7 @@ use super::grid::PlotScale;
 use crate::chart::combo::kind_of;
 use crate::chart::common::blanks::held;
 use crate::chart::common::values::bar_slots;
+use crate::chart::context::Chart;
 use crate::chart::snap;
 
 /// A category series' values as the points its trendlines are fitted to: category numbers
@@ -63,9 +64,8 @@ pub(crate) fn numbers_along(
 /// has none, used by the lines and bars a chart draws between them. The first and the last category stand in
 /// the slots `ends` ([`point_x`]).
 pub(crate) fn plotted_points(
-    chart: &ChartData<'_>,
+    chart: &Chart<'_, '_>,
     plot: &PlotScale,
-    slot_of: &dyn Fn(usize) -> usize,
     (divisor, ends): (f64, (usize, usize)),
     (x, y, w, h): (f64, f64, f64, f64),
 ) -> Vec<Vec<Option<(f64, f64)>>> {
@@ -80,13 +80,10 @@ pub(crate) fn plotted_points(
                 .map(|(i, slot)| {
                     let value = (*slot)?;
                     let (_, top) = plot.segment(s_idx, i, value);
+                    let slot = chart.slot_of(i);
+                    let raw = x + (slot as f64 / divisor) * w;
                     Some((
-                        point_x(
-                            x + (slot_of(i) as f64 / divisor) * w,
-                            slot_of(i),
-                            ends,
-                            (x, w),
-                        ),
+                        point_x(raw, slot, ends, (x, w)),
                         y + h - plot.scale.ratio(top) * h,
                     ))
                 })

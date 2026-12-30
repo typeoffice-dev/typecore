@@ -6,7 +6,7 @@ use typecore_model::chart::{
     ChartData, ChartTrendline, ChartTrendlineLabel, NumberFormat, TrendlineType,
 };
 
-use super::{MAX_TRENDLINES, trendline_extent, trendlines};
+use super::{Fitted, MAX_TRENDLINES, trendline_extent, trendlines};
 use crate::chart::rig::{Drawn, Rig, body, line, near, paths, runs};
 
 const FRAME: (f64, f64) = (400.0, 300.0);
@@ -32,7 +32,8 @@ fn categories(values: &[f64]) -> Vec<(f64, f64)> {
 /// `tls` drawn over `points`, ten px a category, the value as y.
 fn render(tls: &[ChartTrendline<'_>], points: &[(f64, f64)]) -> Vec<Item> {
     Rig::default().with_fonts(&ChartData::default(), |chart| {
-        trendlines(chart, tls, points, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+        let fitted = Fitted::along(points);
+        trendlines(chart, tls, fitted, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
     })
 }
 
@@ -75,7 +76,8 @@ fn a_trendline_leaves_what_it_does_not_state_to_the_charts_unstated_lines() {
         };
         let items = Rig::default().with(&chart, |chart| {
             let points = categories(&[1.0, 2.0, 3.0]);
-            trendlines(chart, &tls, &points, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+            let fitted = Fitted::along(&points);
+            trendlines(chart, &tls, fitted, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
         });
         paths(&items)
     };
@@ -255,8 +257,47 @@ fn the_extent_reaches_where_the_curve_does() {
         trendline_type: TrendlineType::Log,
         ..ChartTrendline::default()
     }];
-    let (lo, hi) = trendline_extent(&tls, &categories(&values)).expect("an extent");
+    let points = categories(&values);
+    let (lo, hi) = trendline_extent(&tls, Fitted::along(&points)).expect("an extent");
     assert!(near(lo, -3.3246, 1e-3), "{lo}");
     assert!(near(hi, 18.558, 1e-2), "{hi}");
-    assert!(trendline_extent(&[], &categories(&values)).is_none());
+    assert!(trendline_extent(&[], Fitted::along(&points)).is_none());
+}
+
+/// Places 1 to 3 fitted over 1, 32 and 60, the first days of three months: a straight line in those numbers
+/// joins the values 10, 41 and 69 exactly and ends at the number a half of the fourth month comes to, while
+/// the equation names the numbers it was fitted over.
+#[test]
+fn a_fit_is_made_over_the_numbers_the_places_stand_for() {
+    let starts = [1.0, 32.0, 60.0, 91.0, 121.0];
+    let over = |place: f64| {
+        let slot = place.floor() as usize - 1;
+        starts[slot] + (place - place.floor()) * (starts[slot + 1] - starts[slot])
+    };
+    let tls = [ChartTrendline {
+        forward: Some(0.5),
+        display_equation: Some(true),
+        ..linear()
+    }];
+    let points = [(1.0, 10.0), (2.0, 41.0), (3.0, 69.0)];
+    let fitted = Fitted {
+        points: &points,
+        over: &over,
+    };
+    let items = Rig::default().with_fonts(&ChartData::default(), |chart| {
+        trendlines(chart, &tls, fitted, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")
+    });
+    let line = &paths(&items)[0];
+    let ends = [line.points[0], line.points[1]];
+    let expected = [(10.0, 10.0), (35.0, 9.0 + 75.5)];
+    for (end, expected) in ends.iter().zip(expected) {
+        assert!(near(end.0, expected.0, 1e-9), "{ends:?}");
+        assert!(near(end.1, expected.1, 1e-9), "{ends:?}");
+    }
+    assert!(texts(&items).concat().contains("y = 1x + 9"), "{items:?}");
+    let (low, high) = trendline_extent(&tls, fitted).expect("an extent");
+    assert!(
+        near(low, 10.0, 1e-9) && near(high, 84.5, 1e-9),
+        "{low} {high}"
+    );
 }

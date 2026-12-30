@@ -7,15 +7,18 @@
 //! 2 periods, out in ten slots, the last two unlabelled. PowerPoint 16.114 laid four categories out so
 //! (`testing/powerpoint-probes/chart-drawing`, `layers` and `errors`): what ended at 4.3 or 4.5, half way to
 //! a fifth category, in four slots, at 4.6 or 5.5 in five and at 5.6 in six; what began at 0.4 in no slot
-//! more, at -0.5 or -0.6 in one before the first and at -1 in two.
+//! more, at -0.5 or -0.6 in one before the first and at -1 in two. Along a date axis the slots count from that
+//! of the first day in the unit the axis counts, and the empty ones are named by their days (`forecasts`).
+
+use std::borrow::Cow;
 
 use typecore_model::chart::{ChartData, ChartType, MAX_FORECAST_CATEGORIES};
 
 use super::axes::horizontal_bars;
-use super::category_count;
 use super::points::{category_points, numbers_along};
 use crate::chart::combo::kind_of;
 use crate::chart::context::Chart;
+use crate::chart::dates::{DateAxis, category_of, held_slots, pair_index};
 use crate::chart::error_bars::{ErrorAxis, reach};
 use crate::chart::trendline::run_across;
 
@@ -32,31 +35,38 @@ impl EmptySlots {
         (self.before, count.saturating_sub(1 + self.after))
     }
 
-    /// Those of the category axis of `chart`, of a combination chart the axis all its charts share.
-    pub(crate) fn of(chart: &ChartData<'_>) -> Self {
-        let last = category_count(chart) as f64;
-        let (mut low, mut high) = (1.0_f64, last);
+    /// Those of the category axes of `chart`, of a combination chart as many before and after for each pair of axes.
+    /// The series of the first pair stand along the first of `dates`, those of the second along the second, where
+    /// those are date axes.
+    pub(crate) fn of(chart: &ChartData<'_>, dates: [Option<&DateAxis>; 2]) -> Self {
+        // The first and the last number, that one counted from the last category.
+        let (mut low, mut past) = (1.0_f64, 0.0_f64);
         for (index, series) in chart.series.iter().enumerate() {
-            let (kind, _) = kind_of(chart, series);
+            let (kind, pair) = kind_of(chart, series);
             if matches!(kind, ChartType::Scatter | ChartType::Bubble) {
                 continue;
             }
+            let dates = dates[pair_index(pair)];
+            let last = held_slots(chart, dates) as f64;
+            let category_of = |point| category_of(dates, point);
+            let mut high = last;
             if !series.trendlines.is_empty() {
-                let points = category_points(&series.values, &|i| i);
+                let points = category_points(&series.values, &category_of);
                 let run = run_across(&series.trendlines, &points);
                 (low, high) = widened((low, high), run);
             }
             if !series.error_bars.is_empty() {
-                let numbers = numbers_along(chart, index, &|i| i);
+                let numbers = numbers_along(chart, index, &category_of);
                 let axis = ErrorAxis::beside(!horizontal_bars(chart), &numbers, &|number| number);
                 (low, high) = widened((low, high), reach(series, &axis));
             }
+            past = past.max(high - last);
         }
         let most = MAX_FORECAST_CATEGORIES as f64;
         let slots = |past: f64| past.clamp(0.0, most) as usize;
         Self {
             before: slots(1.0 - low.ceil()),
-            after: slots((high - 0.5).ceil() - last),
+            after: slots((past - 0.5).ceil()),
         }
     }
 
@@ -69,7 +79,28 @@ impl EmptySlots {
 impl Chart<'_, '_> {
     /// How many slots its category axis has, the empty ones among them.
     pub(crate) fn slots(&self) -> usize {
-        category_count(self) + self.empty.both()
+        held_slots(self, self.dates) + self.empty.both()
+    }
+
+    /// The slot the point `point` of a series stands in, the empty ones before the first category counted.
+    pub(crate) fn slot_of(&self, point: usize) -> usize {
+        self.empty.before + self.category_of(point)
+    }
+
+    /// The labels of its category axis, one for each of its slots: the names of the categories, none in an empty
+    /// slot, or the days a date axis writes at the step the layout chose, none in the slots between.
+    pub(crate) fn slot_labels(&self) -> Cow<'_, [String]> {
+        if let Some(dates) = self.dates {
+            return Cow::Owned(dates.labels(self.date_step(), self.empty));
+        }
+        let count = self.slots();
+        if self.categories.len() == count {
+            return Cow::Borrowed(&self.categories);
+        }
+        let mut labels = vec![String::new(); self.empty.before];
+        labels.extend_from_slice(&self.categories);
+        labels.resize(count, String::new());
+        Cow::Owned(labels)
     }
 }
 
@@ -96,7 +127,7 @@ mod tests {
             }],
             ..ChartData::default()
         };
-        let empty = EmptySlots::of(&chart);
+        let empty = EmptySlots::of(&chart, [None; 2]);
         (empty.before, empty.after)
     }
 

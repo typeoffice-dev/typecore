@@ -151,8 +151,7 @@ impl Chart<'_, '_> {
         if self.env.marks.is_none() {
             return Ok(items);
         }
-        self.env
-            .mark(series, category, suffix, within(items, held)?)
+        self.mark(series, category, suffix, within(items, held)?)
     }
 }
 

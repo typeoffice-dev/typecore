@@ -53,7 +53,7 @@ pub(crate) fn line_or_area_chart(
             .map(|(c, v)| {
                 let (base, top) = box3d.scale.segment(s_idx, c, (*v)?);
                 Some((
-                    box3d.point_across(c),
+                    box3d.point_across(chart.slot_of(c)),
                     box3d.ratio(base) * h,
                     box3d.ratio(top) * h,
                 ))

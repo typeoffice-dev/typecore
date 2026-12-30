@@ -1,6 +1,9 @@
 //! The room an axis's titles, labels, levels and display-unit label take, measured before
 //! the plot is drawn.
 
+use std::borrow::Cow;
+use std::ptr;
+
 use typecore_draw::Item;
 use typecore_font::text_measurer::FaceLine;
 use typecore_model::chart::{
@@ -16,17 +19,18 @@ use crate::chart::common::breaks::NameLine;
 use crate::chart::common::labels::resolve_series_data_labels;
 use crate::chart::common::line::face_lines;
 use crate::chart::common::unit_divisor;
-use crate::chart::common::values::{axis_code, value_text};
+use crate::chart::common::values::{axis_code, cell_text};
 use crate::chart::context::Chart;
-use crate::chart::layout_metrics::{TITLE_PAD_X, TITLE_PAD_Y};
+use crate::chart::layout_metrics::{BOTTOM_LABEL_ASCENT_SHARE, TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::scale::{Rect, axis_is_deleted, tick_label_position};
 use crate::chart::text::{UnitLabel, whole_points};
 use crate::error::RenderError;
 
 /// What a horizontal bar chart's level rows take beyond their steps.
 pub(crate) const LEVEL_SIDE_GAP: f64 = 2.9;
-/// Between the label rows of a multi-level axis beyond a line of text.
-const LEVEL_STEP_PADDING: f64 = 9.4595;
+/// Between the label rows of a multi-level axis beyond a line of text and the share of its ascent that stands
+/// over it ([`BOTTOM_LABEL_ASCENT_SHARE`]).
+const LEVEL_STEP_PADDING: f64 = 1.0;
 /// What a flattened level's line is short of a line of text.
 pub(super) const FLATTENED_LINE_TRIM: f64 = 1.0;
 /// What a second category axis's distance holds beyond one level step.
@@ -72,7 +76,7 @@ impl Chart<'_, '_> {
     ) -> Vec<String> {
         let format = axis_code(self, Some(axis));
         if !is_value {
-            return self.categories.clone();
+            return self.slot_labels().into_owned();
         }
         let values = || {
             self.series
@@ -93,8 +97,8 @@ impl Chart<'_, '_> {
         // `c:dispUnits` divides what the labels say.
         let divisor = unit_divisor(Some(axis));
         vec![
-            value_text(top / divisor, format),
-            value_text(min / divisor, format),
+            cell_text(self, top / divisor, format),
+            cell_text(self, min / divisor, format),
         ]
     }
 
@@ -172,7 +176,7 @@ impl Chart<'_, '_> {
         horizontal: bool,
         divisor: f64,
     ) -> Result<Option<Vec<String>>, RenderError> {
-        let is = |held: Option<&ChartAxis<'_>>| held.is_some_and(|held| std::ptr::eq(held, axis));
+        let is = |held: Option<&ChartAxis<'_>>| held.is_some_and(|held| ptr::eq(held, axis));
         let up = is(self.value_axis.as_ref());
         let pair = if up {
             AxisGroup::Primary
@@ -198,7 +202,7 @@ impl Chart<'_, '_> {
             scale
                 .ticks
                 .iter()
-                .map(|t| value_text(t / divisor, format))
+                .map(|t| cell_text(self, t / divisor, format))
                 .collect(),
         ))
     }
@@ -227,11 +231,14 @@ impl Chart<'_, '_> {
     }
 
     /// The distance between the label rows of a multi-level category axis: a line of its
-    /// label text and 9.46 px (25.7355 px under 10 pt Calibri, `chart-combo.pptx` slides 11
-    /// and 12: the rows' lines stood 25.736 and 25.735 px apart, the lowest 6.667 px above
-    /// the frame's foot).
+    /// label text, two thirds of its ascent over it and a pixel (25.7355 px under 10 pt Calibri,
+    /// `chart-combo.pptx` slides 11 and 12: the rows' lines stood 25.736 and 25.735 px apart, the
+    /// lowest 6.667 px above the frame's foot; 45.53 px under 18 pt,
+    /// `testing/powerpoint-probes/chart-drawing`, `dates` slides 37 and 38).
     pub(crate) fn level_step(&self, axis: &ChartAxis<'_>) -> f64 {
-        self.body_line_height(axis.text_properties) + LEVEL_STEP_PADDING
+        let body = axis.text_properties;
+        let ascent = self.body_metrics(body).ascent * self.body_size_px(body);
+        self.body_line_height(body) + BOTTOM_LABEL_ASCENT_SHARE * ascent + LEVEL_STEP_PADDING
     }
 
     /// The distance from a chart's category axis to the second pair's, when that is drawn
@@ -265,10 +272,11 @@ impl Chart<'_, '_> {
                 None => 0.0,
             })
         };
-        let (first, last) = (
-            half(self.categories.first())?,
-            half(self.categories.last())?,
-        );
+        let names = match self.dates {
+            Some(_) => self.slot_labels(),
+            None => Cow::Borrowed(self.categories.as_slice()),
+        };
+        let (first, last) = (half(names.first())?, half(names.last())?);
         // A category axis running `maxMin` puts its first category on the right.
         Ok(if axis.reverse_order == Some(true) {
             (last, first)

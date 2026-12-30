@@ -5,7 +5,8 @@
 //! each outer level of a multi-level axis adds a header row under it, and
 //! each series a row of its own, led by its name and (under
 //! `<c:showKeys>`) its legend key in a column left of the plot, so the
-//! plot starts where that column ends.
+//! plot starts where that column ends. A date axis keeps its labels, and
+//! the table under them has a column for each point, all of one width.
 //!
 //! Measured in PowerPoint 16.113 for Mac on
 //! `SlideGlance/slideglance:testing/corpus/decks/probes/chart-combo.pptx` slides 17 to 24 and 31
@@ -23,6 +24,11 @@
 //!   a line series' longer key adds 1.31 times the size to that;
 //! - text is black unless `<c:txPr>` says otherwise, centred in its cell;
 //!   a series name starts after its key and stands left.
+//!
+//! In PowerPoint 16.114 the table of a chart over a date axis, in text of 18 pt, stood
+//! [`UNDER_LABELS`] under the labels' own band and ended at the chart's
+//! inset on the left and at the foot, its header row a line of text high
+//! (`testing/powerpoint-probes/chart-drawing`, `dates`).
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Item;
@@ -53,6 +59,9 @@ pub(crate) const TABLE_MARGIN: f64 = INSET / 2.0;
 /// the foot stood 5 pt (6.667 px) above the frame's foot at 8 to 24 pt
 /// text (`chart-combo.pptx` slides 17 to 24 and 31 to 37).
 pub(crate) const TABLE_FOOT_MARGIN: f64 = INSET - 20.0 / 3.0;
+
+/// How far under the band the labels of a date axis take a table stands, 12 pt.
+pub(crate) const UNDER_LABELS: f64 = 16.0;
 
 /// The most category columns a table draws, and the most series rows: a
 /// table wider or taller than this has cells narrower than a character or
@@ -170,9 +179,14 @@ pub(crate) fn table_metrics(
         pad += LINE_KEY_SHARE * size;
     }
     let line = chart.body_line_height(props);
+    let padding = if chart.dates.is_some() {
+        0.0
+    } else {
+        HEADER_ROW_PADDING
+    };
     Ok(TableMetrics {
         size,
-        header_row: line + HEADER_ROW_PADDING,
+        header_row: line + padding,
         row: line + ROW_PADDING,
         key: widest + pad,
         header_rows: 1 + if draws_level_rows(chart) {
@@ -204,24 +218,33 @@ pub(crate) fn table_room(chart: &Chart<'_, '_>) -> Result<Option<TableMetrics>, 
     table_metrics(chart, table).map(Some)
 }
 
-/// Draw `chart`'s `c:dTable` under the plot `(x, y, w, h)`, its columns the `count` category
-/// `slots` of the plot, the empty ones a trendline or error bars take past the categories among them
-/// (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`).
+/// Draw `chart`'s `c:dTable` from `top` down under a plot that starts at `x` and is `w` wide. Its columns are the
+/// category slots of the plot, the empty ones a trendline or error bars take past the categories among them
+/// (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`), and over a date axis its points.
 #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 pub(crate) fn data_table(
     chart: &Chart<'_, '_>,
     table: &ChartDataTable<'_>,
-    plot: (f64, f64, f64, f64),
-    count: usize,
-    slots: CategorySlots,
+    (x, w): (f64, f64),
+    top: f64,
 ) -> Result<Vec<Item>, RenderError> {
-    let (x, y, w, h) = plot;
+    // The slot of the first category.
+    let (count, first_slot, slots) = match chart.dates {
+        Some(dates) => {
+            let points = dates.points();
+            (points, 0, CategorySlots::shares(w, points))
+        }
+        None => {
+            let count = chart.slots();
+            let slots = CategorySlots::of(chart, w, count);
+            (count, chart.empty.before, slots)
+        }
+    };
     if chart.series.is_empty() || count == 0 {
         return Ok(Vec::new());
     }
     let m = table_metrics(chart, table)?;
     let columns = count.min(MAX_TABLE_COLUMNS);
-    let top = y + h;
     let left = x - m.key;
     let right = x + w;
     let bottom = top + m.height();
@@ -237,8 +260,6 @@ pub(crate) fn data_table(
         unstated_line_px(chart),
     );
     let boundary = |i: usize| (x + slots.start(i.min(count))).clamp(x, right);
-    // The slot of the first category.
-    let first_slot = chart.empty.before;
     let levels = if draws_level_rows(chart) {
         outer_levels(chart, count - first_slot)
     } else {
@@ -298,8 +319,9 @@ pub(crate) fn data_table(
 
     let baseline = |row: usize| top + m.at(row) + m.height_of(row) / 2.0 + baseline_drop(m.size);
     // The categories, and each outer level's groups, across the header.
+    let names = chart.column_names();
     for c in first_slot..columns {
-        let label = chart.categories.get(c - first_slot);
+        let label = names.get(c - first_slot);
         let label = label.map_or("", String::as_str);
         if label.is_empty() {
             continue;

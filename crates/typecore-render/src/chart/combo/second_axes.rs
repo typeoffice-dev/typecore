@@ -1,7 +1,7 @@
 //! The axes of a combination chart's second pair.
 
 use typecore_draw::Item;
-use typecore_model::chart::{ChartAxis, ChartData};
+use typecore_model::chart::{AxisGroup, ChartAxis, ChartData};
 use typecore_text::drawn::label::Anchor;
 
 use crate::chart::cartesian::axis_lines::category_tick_marks;
@@ -11,6 +11,7 @@ use crate::chart::common::axis::{
     value_axis_labels, value_axis_marks,
 };
 use crate::chart::context::Chart;
+use crate::chart::dates::cells::name_categories;
 use crate::chart::layout::SecondAxisPlace;
 use crate::chart::paint::segment;
 use crate::chart::scale::{AxisScale, axis_is_deleted, draws_nth};
@@ -92,12 +93,12 @@ pub(super) fn second_value_axis(
 /// `c:axPos` said, as the value axis it crosses crosses at zero (`chart-combo.pptx` slide
 /// 3), and 16.114 the same, drawing its line and tick marks after the second value axis's
 /// and before the first pair's (`testing/powerpoint-probes/chart-plot-area`, `second-cat`).
+/// `sub` is the first chart of the pair, whose category axis it is.
 pub(super) fn second_category_axis<'e>(
     chart: &Chart<'_, 'e>,
     sub: &ChartData<'e>,
     axis: &ChartAxis<'_>,
     (x, y, w, h): (f64, f64, f64, f64),
-    cat_count: usize,
 ) -> Result<SecondAxis, RenderError> {
     let band = chart.second_axis_step(axis);
     let line_y = y + h + band;
@@ -108,7 +109,10 @@ pub(super) fn second_category_axis<'e>(
         .path_item(segment(x, line_y, x + w, line_y)?, None, line.as_ref())?
         .into_iter()
         .collect();
-    let sub_view = chart.with_data(sub);
+    let mut named = sub.clone();
+    name_categories(&mut named);
+    let sub_view = chart.with_data(&named).of_pair(AxisGroup::Secondary);
+    let cat_count = sub_view.slots();
     marks.extend(category_tick_marks(
         &sub_view,
         (x, y + band, w, h),
@@ -118,15 +122,15 @@ pub(super) fn second_category_axis<'e>(
     let mut labels = Vec::new();
     let slots = CategorySlots::of(sub, w, cat_count);
     let text = axis_text(chart, Some(axis))?;
-    for c in 0..cat_count {
-        if !draws_nth(c, axis.tick_label_skip) {
+    // The labels of a date axis are already the ones its steps reach.
+    let skip = axis.tick_label_skip.filter(|_| sub_view.dates.is_none());
+    for (c, label) in sub_view.slot_labels().iter().enumerate() {
+        if label.is_empty() || !draws_nth(c, skip) {
             continue;
         }
-        let named = c.checked_sub(chart.empty.before);
-        let label = named.and_then(|c| chart.categories.get(c));
         labels.extend(chart.label(
             &text.look,
-            label.map_or("", String::as_str),
+            label,
             (x + slots.middle(c), text.below(line_y)),
             Anchor::Middle,
             None,

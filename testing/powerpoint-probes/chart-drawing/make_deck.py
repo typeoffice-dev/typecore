@@ -15,7 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "side-legend")]
 
 import bubbles  # noqa: E402
+import dates  # noqa: E402
 import errors  # noqa: E402
+import forecasts  # noqa: E402
 import layers  # noqa: E402
 import probe_deck  # noqa: E402
 import radars  # noqa: E402
@@ -25,7 +27,7 @@ import ties  # noqa: E402
 from chart_parts import filled  # noqa: E402
 from probe_deck import LAYOUT_REL, Slide, relationships, slide_xml, write_deck, xfrm  # noqa: E402
 
-MODULES = (radars, layers, scatters, errors, ties, bubbles, scales)
+MODULES = (radars, layers, scatters, errors, ties, bubbles, scales, dates, forecasts)
 # The deck whose masters the slides stand on, in the repository that holds probe_deck.py.
 BASE = os.path.join(os.path.dirname(probe_deck.__file__), "..", "consistency", "decks", "05_charts.pptx")
 CHART_TYPE = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"

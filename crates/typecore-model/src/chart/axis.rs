@@ -20,6 +20,9 @@ pub struct ChartAxis<'a> {
     pub major_tick_mark: Option<TickMark>,
     /// The element the axis was written as.
     pub kind: AxisKind,
+    /// `c:auto` of a category or a date axis: whether the cells of its categories decide which of the two
+    /// it is.
+    pub auto: Option<bool>,
     pub minor_tick_mark: Option<TickMark>,
     pub delete: Option<bool>,
     pub tick_label_position: Option<TickLabelPosition>,

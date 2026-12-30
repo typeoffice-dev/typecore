@@ -2,14 +2,14 @@
 //! against, the measurer its text is laid out by, and where its text, pictures and notes
 //! go.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::ops::Deref;
 use std::rc::Rc;
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, DisplayList, Group, Item, NodeKey};
 use typecore_font::TextMeasurer;
-use typecore_model::chart::ChartData;
+use typecore_model::chart::{AxisGroup, ChartData};
 use typecore_model::linked::LinkedSource;
 use typecore_model::relationship::Relationship;
 use typecore_model::resolve::{DrawingDefaults, Palette, Theme};
@@ -20,7 +20,7 @@ use typecore_text::drawn::{label::Anchor, label::place};
 
 use super::cartesian::EmptySlots;
 use super::common::axis::Names;
-use super::dates::{DateStep, DateTicks};
+use super::dates::{DateAxis, DateStep, DatedChart};
 use super::scale::ScaleRoom;
 use super::style::StyleLook;
 use crate::element_style::TextAt;
@@ -94,6 +94,8 @@ pub(crate) struct Env<'e> {
     /// The places in the chart's plot order of the series a combination chart's sub-chart
     /// holds, while that sub-chart is drawn; empty when the series drawn are the chart's own.
     pub places: RefCell<Vec<usize>>,
+    /// The names of the chart's points ([`Chart::point_name`]), written the first time one is asked for.
+    pub names: OnceCell<Vec<String>>,
     pub sink: RefCell<Sink<'e>>,
 }
 
@@ -158,9 +160,14 @@ impl<'e> Env<'e> {
 #[derive(Clone, Copy)]
 pub(crate) struct Chart<'d, 'e> {
     pub data: &'d ChartData<'e>,
+    /// The chart as the document states it, its points in their order there.
+    pub stated: &'d ChartData<'e>,
     pub env: &'d Env<'e>,
-    /// The slot boundaries of a date axis's marks, where the data is laid out in time slots.
-    pub dates: Option<&'d DateTicks>,
+    /// The date axis its series stand along, those of the first pair of axes until it is drawn as one of the second
+    /// ([`Chart::of_pair`]).
+    pub dates: Option<&'d DateAxis>,
+    /// The date axis the series of the second pair of axes stand along.
+    second_dates: Option<&'d DateAxis>,
     /// The names of the category axis as the layout set them; `None` for a chart that draws none.
     pub names: Option<&'d Names>,
     /// The empty slots of its category axis, for a chart of a combination those of the axis all its charts
@@ -175,47 +182,54 @@ impl<'d, 'e> Chart<'d, 'e> {
     pub(crate) fn of(data: &'d ChartData<'e>, env: &'d Env<'e>) -> Self {
         Self {
             data,
+            stated: data,
             env,
             dates: None,
+            second_dates: None,
             names: None,
-            empty: EmptySlots::of(data),
+            empty: EmptySlots::of(data, [None; 2]),
             scales: ScaleRoom::UNBOUNDED,
         }
     }
 
-    /// The same environment over other data: a date axis lays a chart out in time slots,
-    /// a data table takes the category labels off the plot.
+    /// The same environment over other data: a combination draws each of its charts, a data table takes the
+    /// category labels off the plot.
     pub(crate) fn with_data<'x>(&self, data: &'x ChartData<'e>) -> Chart<'x, 'e>
     where
         'd: 'x,
     {
-        Chart {
-            data,
-            env: self.env,
-            dates: self.dates,
-            names: self.names,
-            empty: self.empty,
-            scales: self.scales,
-        }
+        Chart { data, ..*self }
     }
 
-    /// The same environment over a chart laid out in time slots, whose category axis's
-    /// marks stand on `dates`.
-    pub(crate) fn with_dates<'x>(
-        &self,
-        data: &'x ChartData<'e>,
-        dates: &'x DateTicks,
-    ) -> Chart<'x, 'e>
+    /// The chart laid out along its date axes as `dated` has it.
+    pub(crate) fn with_dates<'x>(&self, dated: &'x DatedChart<'e>) -> Chart<'x, 'e>
     where
         'd: 'x,
     {
+        let [dates, second_dates] = dated.dates();
         Chart {
-            data,
-            env: self.env,
-            dates: Some(dates),
-            names: self.names,
-            empty: self.empty,
-            scales: self.scales,
+            data: &dated.chart,
+            dates,
+            second_dates,
+            empty: EmptySlots::of(&dated.chart, [dates, second_dates]),
+            ..*self
+        }
+    }
+
+    /// The chart with the series of `pair` to draw, along the category axis they stand along.
+    pub(crate) fn of_pair(&self, pair: AxisGroup) -> Self {
+        if pair == AxisGroup::Primary {
+            return *self;
+        }
+        // The names are those of the first pair's axis, and stand for the second's where its slots are the same.
+        let same = match (self.dates, self.second_dates) {
+            (Some(first), Some(second)) => first.has_slots_of(second),
+            (first, second) => first.is_none() && second.is_none(),
+        };
+        Self {
+            dates: self.second_dates,
+            names: self.names.filter(|_| same),
+            ..*self
         }
     }
 
@@ -229,19 +243,25 @@ impl<'d, 'e> Chart<'d, 'e> {
     where
         'd: 'x,
     {
-        Chart {
-            data: self.data,
-            env: self.env,
-            dates: self.dates,
-            names,
-            empty: self.empty,
-            scales: self.scales,
-        }
+        Chart { names, ..*self }
     }
 
     /// The same chart with automatic scales chosen by `scales`.
     pub(crate) fn with_scales(&self, scales: ScaleRoom) -> Self {
         Self { scales, ..*self }
+    }
+
+    /// `items`, the part `suffix` of the point `point` of the series numbered `series` ([`Env::mark`]), keyed by the
+    /// place the point has in the document.
+    pub(crate) fn mark(
+        &self,
+        series: usize,
+        point: Option<usize>,
+        suffix: &str,
+        items: Vec<Item>,
+    ) -> Result<Vec<Item>, RenderError> {
+        let point = point.map(|point| self.stated_place(point));
+        self.env.mark(series, point, suffix, items)
     }
 
     /// The measurer the chart's text is laid out by.
@@ -337,7 +357,7 @@ impl Env<'_> {
             block_top,
             notes,
             equations,
-            equation_font: std::cell::OnceCell::new(),
+            equation_font: OnceCell::new(),
             fills: RunFills::NONE,
             links: None,
             recolour: None,

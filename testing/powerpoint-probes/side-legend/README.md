@@ -3,7 +3,7 @@
 Settles how a chart's legend lays its entries out, how large its box is, what the plot area gives up
 for it, how its keys draw the series, and what the lines of a chart take where they state only a part
 of their look. One chart a slide over the masters of the builder's
-`testing/consistency/decks/05_charts.pptx`, 565 slides: the plot area is filled magenta and the legend's
+`testing/consistency/decks/05_charts.pptx`, 604 slides: the plot area is filled magenta and the legend's
 box violet, the axes are deleted, so a slide reads back from the PDF.
 
 ```bash
@@ -15,8 +15,9 @@ python3 -I advances.py readings.json <folder of PowerPoint's own fonts> advances
 `make_deck.py` writes the deck and `side-legend.json`, what each slide states. PowerPoint exports it as
 a PDF, whole or in parts (`make_deck.py <work-dir> <first case>` writes the cases from one on), and
 `read.py` (PyMuPDF) writes `readings.json`: per slide what it states, the plot area, the legend's box,
-its keys and the lines of its names, in pt from the chart frame's top left. `advances.py` writes how far
-the letters of the names advance in the faces they are drawn in.
+its keys, the lines of its names and, where the slide draws any, the labels of the axes and of the points,
+in pt from the chart frame's top left. `advances.py` writes how far the letters of the names advance in the
+faces they are drawn in.
 `crates/typecore-render/src/chart/common/legend/tests.rs` lays every slide out again and compares it
 with these readings.
 
@@ -36,6 +37,7 @@ with these readings.
 | 490 to 521 | points that state a fill, a line, a marker or nothing of their own, error bars, a dash alone, two series |
 | 522 to 533 | names of numbers in a format, of words and with a gap; a point's line where the series' is hidden; a point of an empty look, past the last value or pulled out |
 | 534 to 565 | names under groups of one and two levels, in a format of the axis, of dates counted from either year and more of them than values; points whose shape or marker states a part of what their series does, nothing or no fill, in every kind of chart |
+| 566 to 604 | names that are dates or numbers, days beside one another, days apart and days in the middle of months, counted from either year, on axes that find their own kind or are stated, with the labels of the axis or data labels that name the points; lines, bars, radar, pie and scatter charts |
 
 Slides 1 to 533 were drawn in one run of the program and the later ones in another, which stood the
 Latin words of every chart, tick labels among them, lower in their rows: in Calibri 0.62 pt at 18 pt, 2.7
@@ -93,6 +95,12 @@ single line of the legend's Latin face at its size (its win ascent and descent),
   name of several levels after the names of the groups it stands in, the outermost first ("2024 Q1"), with
   nothing where the cells are fewer or hold nothing, and 1, 2, 3 where there are none. Names past the values
   of the longest series are used neither here nor in the plot. A key is drawn as the plot draws the point.
+- **Entries of dates**: on an axis of dates a point is named by the first day of its slot, so days in the
+  middle of months by the first of each where the axis runs by months, and the points are listed in the order of
+  their days. A point without a date is left out, yet there are as many entries as values: those left over
+  repeat the last name beside keys in the colours that follow. In a pie, a radar and a scatter chart and on a
+  category axis every point has its own day. Where the chart does not state `c:date1904`, serial 0 is the
+  first of January 1904.
 - **Lines and markers of points**, in line, scatter and radar charts: a fill the series or a point states
   colours neither. Where the points vary, the marker of the *n*th is the one of the *n*th of as many series,
   and every segment is a line of its own, its dashes begun anew, in the colour of the point it ends at or

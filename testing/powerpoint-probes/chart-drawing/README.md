@@ -14,6 +14,8 @@ and writes their chart parts:
 | `ties` | 10 | where a position half way between two lines of the grid goes |
 | `bubbles` | 73 | how large the bubbles of a chart are, and where their borders and labels stand |
 | `scales` | 1700 | into how many intervals an axis that finds its own unit is divided, and what the axes of bubbles leave free |
+| `dates` | 77 | which categories are dates, where their points stand and how dates and numbers are written |
+| `forecasts` | 19 | how far trendlines and error bars reach past dates |
 
 ```bash
 PYTHONPATH=<folder of probe_deck.py> python3 make_deck.py <work-dir> [<module>[:<first case>] ...]
@@ -34,8 +36,8 @@ point of a line to 0.12 and the origin of a run of text on a grid of 0.24 pt. Th
 face a little over the middle of their room, by a share of the size in one run and by the same few hundredths of
 a point at every size in another; the rules follow the first, and the comparison allows for the second. It
 measures text in parts of 1/200 pt: a letter advances the nearest of them, and the ascent and the descent of a
-line are the ones under them. The comparison measures the letters so: of 2853 plot areas 2779 then stand where
-PowerPoint put them to the hundredth of a point that the PDF states, 69 up to 0.017 from there, and five webs of
+line are the ones under them. The comparison measures the letters so: of 2941 plot areas 2865 then stand where
+PowerPoint put them to the hundredth of a point that the PDF states, 71 up to 0.017 from there, and five webs of
 radar charts up to 0.12.
 
 ## Radar charts
@@ -335,6 +337,62 @@ just so many intervals, 2 into half and 0.5 into twice as many. All lengths are 
   on the side they run to their length times cos *t*, on the other their line times cos *t*. Read at 30 and 45 degrees
   either way on the right, at 45 on the left (`layers`).
 
+## Dates and numbers along an axis
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 18 | days in order, out of it, twice, a year apart, months out of order and numbers from 1 in a code of dates; columns, lines and areas |
+| 19 to 25 | a point without a date, two series |
+| 26 to 32 | the code of the cells and the one of the axis, linked to them or not; numbers |
+| 33 to 36 | a data table under dates and under numbers |
+| 37 to 45 | data labels that name categories of two levels, dates and numbers, a point with a code of its own; pies |
+| 46 to 48 | the code of the values |
+| 49 to 54 | `c:auto` 0, an axis that runs `maxMin`, points on the ticks, a unit of three days, numbers held as words |
+| 55 to 70 | thirteen codes of dates, times and numbers, days with hours |
+| 71 to 77 | bars, solid columns and lines, a stock chart, columns with a line over one pair of axes and over two |
+
+- **Which categories are dates**: numbers, where the axis finds its own kind (`c:auto` on or left out, whether it is
+  written `c:catAx` or `c:dateAx`) and the code of their cells writes a date, or where it is a `c:dateAx` with
+  `c:auto` 0. A code writes a date that holds `y`, `d`, `aaa` or `aaaa`, or `m` as a month, in any of its sections,
+  outside of quotes, escapes and brackets: `[$-409]d\-mmm;@` and `General;d`, but not `h:mm`, `mm:ss` or `0 "d"`. The
+  code the axis states does not count. Numbers held as words are no dates, whatever the axis is, and a radar chart
+  has none (`side-legend` slide 599).
+- **Where points stand**: at their days, hours dropped, drawn and joined in the order of the days, those of one day in
+  the order of the file. A point without a date is left out, and a line runs on over it. Colours that vary go by the
+  place among the points that stay. With `c:auto` 0 on a `c:catAx` each point has a slot, in the order of the file.
+- **How the axis writes them**: in the code of the cells where it is linked to them or states none, else in its own.
+  A slot is named by its first day at midnight. A category axis writes numbers by the same codes.
+- **How points are named**, in data labels and legends: on an axis of dates by the first day of their slot, else by
+  their own number, in the code of the point or else of the cells. Under groups: "2024 Q1", the outermost first.
+- **Values**: an axis linked to the cells, or stating no code, writes the code of the values.
+- **Labels every so many slots**: the step is the least whose upright labels stand 1.21 lines apart. They stand level,
+  broken into lines as wide as the step, where the widest word is at most the step / 1.21 wide; else they lean, else
+  they stand upright. Between the ticks the first and the last level one may reach half of a step past the middle of
+  its slot before the plot makes room for it (`side-legend` slide 583); on the ticks the plot keeps half of each
+  free. In a bar chart every label is one line, and the step the least that holds as many lines, 1.21 apart, as the
+  label would break into along a foot of such slots.
+- **Words of an East Asian face** under an axis stand on the lines of the faces they are drawn in, as in a legend: 2/3 of
+  the ascent of the axis' face under the axis, then 1.3 lines of the East Asian face, the baseline a whole number of
+  points under that line's top (slide 65).
+- **Rows of groups**: each 0.75 pt, 2/3 of the ascent and a line high. Their dividers are drawn with the axis, before
+  the series of a line chart, a line of its own for every row, that of the innermost row first.
+- **A data table** under an axis of dates holds the points in equal columns, named in the code of the cells whatever
+  the axis states; the labels of the axis stay over it, and it begins 12 under their band. Under a category axis its
+  names are in the code of the axis.
+- **Solid charts**: the front is as wide as the slots, the box as deep as that of as many categories side by side as
+  there are points. Every day is labelled where the names lie along a front that faces the page.
+
+| Slides of `forecasts` | What varies |
+| --- | --- |
+| 1 to 10 | a trendline forward 0.4, 0.6 and 2 and backward 1 and 0.6, over days and over months |
+| 11 to 16 | error bars along the axis by a number, by shares and by deviations, over days and over months |
+| 17 to 19 | points on the ticks, columns, forward 40 over months the axis finds itself |
+
+- **What counts**: on an axis of dates the periods of a trendline and the amounts of error bars along it are its base
+  units, the first date being 1; the slots they add are those of the law above and are labelled with their dates.
+- **What a trendline is fitted to**: the days, over months too: forward and backward run by the calendar, a part of a
+  month being as much of that month's days. The line itself is straight between its two ends.
+
 ## Positions half way between two lines of the grid
 
 A position goes to the nearest of the lines 0.24 pt apart that the page holds, one half way between two to the
@@ -349,4 +407,8 @@ of shares with a linked format of its own, a bar of no length inside the plot wi
 category axis that states where it crosses, picture fills with a line round them, the unit of an axis across whose
 labels are turned by more than 45 and less than 90 degrees, 3D charts with a title, a legend or titles of their axes,
 the plot area of 3D lines, areas and surfaces and of a 3D chart whose layout is stated, labels of display units beside
-turned labels, and titles longer than their plot along its foot and beside a second axis.
+turned labels, and titles longer than their plot along its foot and beside a second axis. Of dates: a look or a label
+of one point among days out of order, two points of one day in a stack, the second category axis over dates, a data
+table at other sizes than 18 pt or for days out of order, solid charts whose points share a day, leaning labels every
+second slot or more at the ends of the plot, trendlines that are not straight and the equations they show, and Korean
+names elsewhere than level under an axis.
