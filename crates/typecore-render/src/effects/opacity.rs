@@ -10,7 +10,7 @@ const LEAST: f64 = 0.05;
 ///
 /// The alpha of an element divided by it is the element's silhouette: 1 inside whatever is painted
 /// there, and under a fill of one opacity the share the outline covers of each pixel at its edge. A
-/// picture counts as opaque.
+/// picture counts with the opacity it is drawn at, whatever its own pixels leave clear.
 pub(super) fn faintest(items: &[Item]) -> f64 {
     least(items.iter().map(of_item)).max(LEAST)
 }
@@ -32,7 +32,7 @@ fn of_item(item: &Item) -> f64 {
             run.fill.as_ref().map(|fill| &fill.paint),
             run.stroke.as_ref().map(|stroke| &stroke.paint),
         ),
-        Item::Picture(_) => 1.0,
+        Item::Picture(picture) => picture.opacity.get(),
         Item::Group(group) if group.filter.is_some() || group.mask.is_some() => 0.0,
         Item::Group(group) => group.opacity.get() * faintest(&group.items),
         Item::Warp(warp) => faintest(&warp.source().items),
@@ -51,8 +51,12 @@ fn of_paint(paint: &Paint) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use typecore_color::{ResolvedColor, Rgb};
-    use typecore_draw::{Fill, FillRule, Group, Opacity, Path, PathItem, Rect};
+
+    use typecore_draw::{
+        DisplayList, Fill, FillRule, Group, ImageData, Opacity, Path, PathItem, Picture, Rect,
+    };
 
     use super::*;
 
@@ -76,5 +80,17 @@ mod tests {
         group.opacity = Opacity::new(0.4).expect("an opacity");
         assert!((faintest(&[Item::Group(group)]) - 0.2).abs() < 1e-9);
         assert!((faintest(&[filled(0.0)]) - LEAST).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_picture_counts_with_the_opacity_it_is_drawn_at() {
+        let dest = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut list = DisplayList::new(10.0, 10.0).expect("a list");
+        let image = ImageData::unread(Arc::from([0_u8; 4]));
+        let id = list.add_image(image).expect("an id");
+        let mut picture = Picture::new(id, dest, None).expect("a picture");
+        assert!((faintest(&[Item::Picture(picture.clone())]) - 1.0).abs() < 1e-9);
+        picture.opacity = Opacity::new(0.4).expect("an opacity");
+        assert!((faintest(&[Item::Picture(picture)]) - 0.4).abs() < 1e-9);
     }
 }

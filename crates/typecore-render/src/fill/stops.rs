@@ -6,8 +6,8 @@ use std::f64::consts::PI;
 use typecore_color::{ResolvedColor, Rgb, srgb_encode};
 use typecore_draw::{DrawError, GradientStop, Stops};
 
-use crate::spec::GradientSpec;
 use crate::spec::fill::Stop;
+use crate::spec::{GradientKind, GradientSpec};
 
 /// How many straight pieces draw the eased two-stop profile. Thirty-two keep
 /// every channel within one level of the curve.
@@ -15,10 +15,23 @@ const EASED_STEPS: u8 = 32;
 
 /// `fill`'s stops sorted by position (PowerPoint's stop list is not always
 /// sorted: a down arrow's gradient listed 23000, then 65000, then 0).
+///
+/// Of stops at one position a linear or circular fill draws each, its colour
+/// changing there without a blend. A rectangular path and any gradient of an
+/// `a:fillOverlay` draw the first alone and blend on from it (PowerPoint 16.114,
+/// `testing/powerpoint-probes/overlay-blends`).
 fn sorted(fill: &GradientSpec) -> Vec<Stop> {
     let mut sorted = fill.stops.clone();
     sorted.sort_by(|a, b| a.position.total_cmp(&b.position));
+    if fill.overlays || matches!(fill.kind, GradientKind::Rectangle | GradientKind::Shape) {
+        keep_first(&mut sorted);
+    }
     sorted
+}
+
+/// Leaves of `stops`, sorted by position, the first at each.
+pub fn keep_first(stops: &mut Vec<Stop>) {
+    stops.dedup_by(|later, first| later.position == first.position);
 }
 
 /// The stops a display list gradient draws `fill` with; `None` for a
@@ -296,5 +309,27 @@ mod tests {
             .expect("a colour");
         assert!((half - 186.0).abs() <= 4.0, "{half}");
         assert_eq!(colour_at(&gradient_of(&[]), 0.5), None);
+    }
+
+    /// Two colours at half of the run: a linear fill changes there without a blend, a rectangular
+    /// path and an overlay blend from the first of the two on.
+    #[test]
+    fn of_two_stops_at_one_place_a_rect_path_and_an_overlay_draw_the_first() {
+        let fill = gradient_of(&[
+            (0.0, grey(0)),
+            (0.5, grey(100)),
+            (0.5, grey(200)),
+            (1.0, grey(250)),
+        ]);
+        let mut rect = fill.clone();
+        rect.kind = GradientKind::Rectangle;
+        let mut overlay = fill.clone();
+        overlay.overlays = true;
+        for (fill, of) in [(&fill, 4), (&rect, 3), (&overlay, 3)] {
+            let stops = gradient_stops(fill).expect("stops").expect("some");
+            assert_eq!(levels(&stops).len(), of);
+        }
+        let at = |fill: &GradientSpec| colour_at(fill, 0.75).map(|c| c.rgb.r);
+        assert_eq!((at(&fill), at(&rect)), (Some(225), Some(175)));
     }
 }

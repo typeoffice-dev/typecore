@@ -112,13 +112,12 @@ fn paint_in(
         FillSpec::Solid(color) => Ok(Some(Paint::Solid(*color))),
         FillSpec::Gradient(g) => {
             let upright = placement.frame().filter(|_| !g.rotate_with_shape);
-            Ok(match (g.tile_rect, upright) {
-                (Some(tile), _) if g.kind == GradientKind::Linear => {
+            Ok(match (g.tile_rect.as_deref(), upright) {
+                (Some(&tile), _) if g.kind == GradientKind::Linear => {
                     gradient::reflected_linear(g, tile, upright, placement.size, bbox)?
                 }
-                (Some(_), _) => gradient::tiled_gradient(g, upright, bbox)?,
-                (None, Some((rotation, w, h))) => gradient::upright_gradient(g, rotation, w, h)?,
-                (None, None) => gradient::gradient_paint(g, bbox, placement.size)?,
+                (_, Some((rotation, w, h))) => gradient::upright_gradient(g, rotation, w, h)?,
+                (_, None) => gradient::gradient_paint(g, bbox, placement.size)?,
             })
         }
         FillSpec::Pattern(p) => Ok(Some(pattern::pattern_paint(p, placement.to_page)?)),

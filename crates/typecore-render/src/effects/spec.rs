@@ -294,9 +294,13 @@ impl Paints<'_> {
             Some(C::BlipFill(b)) => Fill::Picture(b),
             Some(C::PattFill(p)) => Fill::Pattern(p),
         };
+        let mut fill = self.fill(fill, placeholder)?;
+        if let FillSpec::Gradient(gradient) = &mut fill {
+            gradient.overlays = true;
+        }
         Ok(Some(FillOverlay {
             blend: Blend::of(f.blend.as_ref()),
-            fill: self.fill(fill, placeholder)?,
+            fill,
         }))
     }
 

@@ -631,6 +631,10 @@ fn layers(
     let apart = matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
         size: (extent.frame.w, extent.frame.h),
+        outline: match extent.outlines.as_slice() {
+            [outline] => Some(&outline.path),
+            _ => None,
+        },
         to_page,
         under: apart,
         opacity: faintest(casting.face),

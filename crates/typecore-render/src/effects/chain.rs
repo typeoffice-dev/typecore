@@ -21,8 +21,9 @@ use super::{
     preset_shadow_shape,
 };
 use crate::error::RenderError;
+use crate::fill::rect_path::shape_path_pattern;
 use crate::fill::{Notes, Placement, paint};
-use crate::spec::FillSpec;
+use crate::spec::{FillSpec, GradientKind};
 
 /// Ink a body draws past its box (half an outline, an arrowhead), in px,
 /// which a detached shadow's region keeps.
@@ -51,6 +52,8 @@ pub struct Chain {
 /// the page, and the display list a fill overlay's picture goes into.
 pub struct ChainCx<'l> {
     pub size: (f64, f64),
+    /// The element's outline in its box, where it is one path.
+    pub outline: Option<&'l Path>,
     pub to_page: Option<Affine>,
     /// Whether the filter leaves the element out of what it draws, for a list whose effects all lie
     /// under it ([`EffectList::lies_under`]).
@@ -116,6 +119,14 @@ pub fn fill_image(
                 to_page,
                 ..Placement::default()
             };
+            // A path along the shape follows the outline of the element it is laid over (PowerPoint
+            // 16.114, `testing/powerpoint-probes/overlay-blends`, `make_run_deck.py`).
+            if let (FillSpec::Gradient(gradient), Some(outline)) = (fill, cx.outline)
+                && gradient.kind == GradientKind::Shape
+                && let Some(rings) = shape_path_pattern(gradient, outline, (w, h))?
+            {
+                return Ok(Some(g.box_image(w, h, rings)?));
+            }
             let rect = Path::rect(Rect::new(0.0, 0.0, w, h))?;
             let Some(p) = paint(fill, &rect, placement, cx.list, cx.notes)? else {
                 return Ok(None);

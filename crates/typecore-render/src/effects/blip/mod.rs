@@ -381,6 +381,7 @@ pub fn filtered(
             let mut cx = BlipCx {
                 chain: ChainCx {
                     size,
+                    outline: None,
                     to_page: None,
                     under: false,
                     opacity: 1.0,

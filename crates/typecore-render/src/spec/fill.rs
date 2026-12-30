@@ -72,6 +72,12 @@ impl RelRect {
         }
     }
 
+    /// Whether the insets of each axis leave a part of the box between them, or a point or a line
+    /// where they meet.
+    fn leaves_a_part(&self) -> bool {
+        self.left + self.right <= 1.0 && self.top + self.bottom <= 1.0
+    }
+
     pub fn is_zero(&self) -> bool {
         self.left == 0.0 && self.top == 0.0 && self.right == 0.0 && self.bottom == 0.0
     }
@@ -109,7 +115,14 @@ pub struct GradientSpec {
     /// A path gradient's start, as fractions of the box; `None` for a
     /// linear gradient.
     pub center: Option<(f64, f64)>,
-    pub tile_rect: Option<RelRect>,
+    /// The part of the box a path gradient's `a:fillToRect` leaves, which holds the first stop of a
+    /// path that is no circle, and of a circle in letters; `None` where it leaves none and for a
+    /// gradient that starts at its centre.
+    pub start: Option<Box<RelRect>>,
+    /// Whether an `a:fillOverlay` paints it, which runs a circle and takes stops at one place
+    /// otherwise than a fill.
+    pub overlays: bool,
+    pub tile_rect: Option<Box<RelRect>>,
     pub flip: Mirror,
     pub rotate_with_shape: bool,
 }
@@ -308,7 +321,7 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
             color: s.color,
         })
         .collect();
-    let (kind, angle, scaled, center) = match &fill.choice {
+    let (kind, angle, scaled, center, start) = match &fill.choice {
         Some(a::GradientFillPropertiesChoiceChoice::Path(path)) => {
             let kind = match &path.path {
                 Some(a::PathShadeType::Rect) => GradientKind::Rectangle,
@@ -317,12 +330,12 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
                     GradientKind::Circle
                 }
             };
-            (
-                kind,
-                0.0,
-                false,
-                Some(path_center(path.fill_to_rect.as_deref())),
-            )
+            let stated = path.fill_to_rect.as_deref();
+            let start = stated
+                .map(RelRect::of)
+                .filter(RelRect::leaves_a_part)
+                .map(Box::new);
+            (kind, 0.0, false, Some(path_center(stated)), start)
         }
         Some(a::GradientFillPropertiesChoiceChoice::Lin(lin)) => (
             GradientKind::Linear,
@@ -331,8 +344,9 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
             // what PowerPoint 16.113 for Mac draws.
             lin.scaled.unwrap_or(false),
             None,
+            None,
         ),
-        None => (GradientKind::Linear, 0.0, false, None),
+        None => (GradientKind::Linear, 0.0, false, None, None),
     };
     GradientSpec {
         stops,
@@ -340,7 +354,9 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
         scaled,
         kind,
         center,
-        tile_rect: fill.tile_rect.as_deref().map(RelRect::of),
+        start,
+        overlays: false,
+        tile_rect: fill.tile_rect.as_deref().map(|r| Box::new(RelRect::of(r))),
         flip: Mirror::of(fill.flip.as_ref()),
         rotate_with_shape: fill.rot_with_shape.unwrap_or(true),
     }
@@ -350,9 +366,10 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
 /// the near inset's share of the two. Measured in PowerPoint (the PDF it
 /// saves states the shading's start point): insets `l=20% r=60%` start the
 /// gradient at 25% of the width, not at the 30% midpoint of the rectangle
-/// they leave, and `t=-80% b=180%` start it 80% above the box. Insets
-/// summing to nothing leave no share to take, and the gradient starts at
-/// the middle.
+/// they leave, and `t=-80% b=180%` start it 80% above the box. Two insets of
+/// nothing start it at the near side, and a path that states no `a:fillToRect`
+/// starts at the middle (PowerPoint 16.114,
+/// `testing/powerpoint-probes/overlay-blends`).
 fn path_center(rect: Option<&a::RelativeRect>) -> (f64, f64) {
     let Some(rect) = rect else {
         return (0.5, 0.5);
@@ -363,7 +380,7 @@ fn path_center(rect: Option<&a::RelativeRect>) -> (f64, f64) {
             far.map_or(0.0, |p| p.0 as f64),
         );
         let sum = near + far;
-        if sum == 0.0 { 0.5 } else { near / sum }
+        if sum == 0.0 { 0.0 } else { near / sum }
     };
     (share(rect.l, rect.r), share(rect.t, rect.b))
 }
@@ -398,4 +415,27 @@ pub fn pattern(
 pub fn states_both_colours(fill: &a::PatternFillProperties) -> bool {
     let stated = |c: Option<&a::Color>| c.and_then(SchemaColor::of).is_some();
     stated(fill.fg_clr.as_deref()) && stated(fill.bg_clr.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PowerPoint 16.114 on a box under circles (`testing/powerpoint-probes/overlay-blends`,
+    /// `make_run_deck.py`): insets of nothing on every side start at the top left corner, a path
+    /// without an `a:fillToRect` in the middle.
+    #[test]
+    fn a_path_without_insets_starts_in_the_middle_and_insets_of_nothing_at_the_corner() {
+        let rect = |l, t, r, b| a::RelativeRect {
+            l: Some(Percent(l)),
+            t: Some(Percent(t)),
+            r: Some(Percent(r)),
+            b: Some(Percent(b)),
+            ..a::RelativeRect::default()
+        };
+        assert_eq!(path_center(None), (0.5, 0.5));
+        assert_eq!(path_center(Some(&rect(0, 0, 0, 0))), (0.0, 0.0));
+        let part = path_center(Some(&rect(20_000, 50_000, 60_000, 50_000)));
+        assert_eq!(part, (0.25, 0.5));
+    }
 }

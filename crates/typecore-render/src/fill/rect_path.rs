@@ -1,6 +1,7 @@
 //! The two path gradients SVG has no gradient for: rectangles out from a
 //! focus box (`path="rect"`, and a `@shadeToTitle` background), and the
-//! shape's own outline shrunk towards its focus (`path="shape"`).
+//! shape's own outline laid into boxes between where the gradient starts and
+//! the shape's box (`path="shape"`).
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{
@@ -8,6 +9,7 @@ use typecore_draw::{
     PathItem, Pattern, Point, Rect, Spread, Stops, Stroke,
 };
 
+use super::gradient::{Area, end_box, start_box};
 use super::stops::colour_at;
 use crate::spec::GradientSpec;
 
@@ -22,17 +24,39 @@ const SHAPE_RINGS: u32 = 64;
 /// to its side. The bands meet along the lines from the focus's corners to
 /// the box's, which is where PowerPoint 16.113.4's rings turn
 /// (`SlideGlance/slideglance:testing/corpus/decks/probes/effects.pptx` slide 47: a rectangle's rings
-/// ran parallel to each side and met on the diagonals to its centre). A
-/// gradient's own focus is a point, a box of no size; a `@shadeToTitle`
-/// background's is the title's box, whose inside is the first stop
+/// ran parallel to each side and met on the diagonals to its centre). The
+/// inside of the focus is the first stop: of what a gradient's `a:fillToRect`
+/// leaves of the box (PowerPoint 16.114, `testing/powerpoint-probes/overlay-blends`),
+/// as of the title's box for a `@shadeToTitle` background
 /// (`probes/background.pptx` slide 4). `transform` places the pattern.
+///
+/// The bands end on the box `end` ([`end_box`](super::gradient::end_box)). Past it lies the last stop,
+/// and past a side of it that the focus reaches the first, as in letters and in tall boxes PowerPoint
+/// 16.114 drew over a tile of a quarter of them; it left what lies past such a tile bare in square ones
+/// (`tile-runs`).
 pub fn rect_path_pattern(
     stops: &Stops,
-    (x, y, w, h): (f64, f64, f64, f64),
-    (fl, ft, fr, fb): (f64, f64, f64, f64),
+    within: Area,
+    end: Area,
+    focus: (f64, f64, f64, f64),
     transform: Affine,
 ) -> Result<Paint, DrawError> {
-    let (x2, y2) = (x + w, y + h);
+    // A pattern's items are drawn from its tile's top left corner.
+    let (ox, oy, width, height) = within;
+    let (mut fl, mut ft, mut fr, mut fb) = (focus.0 - ox, focus.1 - oy, focus.2 - ox, focus.3 - oy);
+    let (mut x, mut y) = (end.0 - ox, end.1 - oy);
+    let (mut x2, mut y2) = (x + end.2, y + end.3);
+    let (left, top) = (x.min(0.0), y.min(0.0));
+    let (right, bottom) = (x2.max(width), y2.max(height));
+    let reach = |focus: &mut f64, side: &mut f64, past: f64, whole: f64| {
+        if (*focus - *side).abs() <= whole * 1e-9 {
+            (*focus, *side) = (past, past);
+        }
+    };
+    reach(&mut fl, &mut x, left, end.2);
+    reach(&mut fr, &mut x2, right, end.2);
+    reach(&mut ft, &mut y, top, end.3);
+    reach(&mut fb, &mut y2, bottom, end.3);
     // Each band: the box's side from `a` to `b`, the focus's matching edge
     // from `c` to `d`, and the gradient's run from the focus edge to the
     // side.
@@ -51,9 +75,32 @@ pub fn rect_path_pattern(
             transform: Affine::IDENTITY,
         }))
     };
-    let mut bands = Vec::with_capacity(5);
-    let mut first_paint = None;
+    let mut bands = Vec::with_capacity(6);
+    if let Some(last) = stops.as_slice().last()
+        && (left < x || top < y || right > x2 || bottom > y2)
+    {
+        let mut around = PathBuilder::new();
+        for (l, t, r, b) in [(left, top, right, bottom), (x, y, x2, y2)] {
+            around
+                .move_to(l, t)
+                .line_to(r, t)
+                .line_to(r, b)
+                .line_to(l, b)
+                .close();
+        }
+        bands.push(Item::Path(PathItem::filled(
+            around.finish()?,
+            Fill {
+                paint: Paint::Solid(last.color),
+                rule: FillRule::EvenOdd,
+            },
+        )));
+    }
     for (a, b, c, d, (from, to)) in sides {
+        // A side the focus reaches leaves no band to it.
+        if from == to {
+            continue;
+        }
         let paint = band_paint(from, to);
         let mut path = PathBuilder::new();
         path.move_to(a.0, a.1)
@@ -70,25 +117,22 @@ pub fn rect_path_pattern(
         );
         // A half-pixel stroke of the band's own paint closes the seam
         // between two bands.
-        band.stroke = Some(Stroke::new(paint.clone(), 0.5)?);
+        band.stroke = Some(Stroke::new(paint, 0.5)?);
         bands.push(Item::Path(band));
-        first_paint.get_or_insert(paint);
     }
-    if let Some(paint) = first_paint
+    if let Some(first) = stops.as_slice().first()
         && fr > fl
         && fb > ft
     {
-        // The focus box itself lies before every band's start, where each
-        // gradient pads with its first stop.
         bands.push(Item::Path(PathItem::filled(
             Path::rect(Rect::new(fl, ft, fr - fl, fb - ft))?,
             Fill {
-                paint,
+                paint: Paint::Solid(first.color),
                 rule: FillRule::NonZero,
             },
         )));
     }
-    let pattern = Pattern::new(Rect::new(x, y, w, h), transform, bands)?;
+    let pattern = Pattern::new(Rect::new(ox, oy, width, height), transform, bands)?;
     Ok(Paint::Pattern(Box::new(pattern)))
 }
 
@@ -97,10 +141,13 @@ pub fn rect_path_pattern(
 /// that outline.
 ///
 /// PowerPoint 16.113.4 draws the gradient's rings as the shape's own outline
-/// shrunk towards the box's centre, the first stop at the centre and the
+/// shrunk towards where the gradient starts, the first stop there and the
 /// last on the outline (`probes/effects.pptx` slide 48: a triangle drew
 /// rings that were triangles, thickest at its base, where a rectangular path
-/// gradient drew rings with a flat top). The pattern lays the rings from the
+/// gradient drew rings with a flat top). Each ring is the outline laid into a
+/// box between the part of the box the gradient's `a:fillToRect` leaves, which
+/// holds the first stop, and the box it ends on (PowerPoint 16.114,
+/// `testing/powerpoint-probes/overlay-blends`). The pattern lays the rings from the
 /// outline in, each its band's colour; the shape's outline clips them as the
 /// pattern is a fill.
 ///
@@ -116,8 +163,9 @@ pub fn shape_path_pattern(
     if translucent || w <= 0.0 || h <= 0.0 {
         return Ok(None);
     }
-    let (fx, fy) = fill.center.unwrap_or((0.5, 0.5));
-    let (cx, cy) = (fx * w, fy * h);
+    let area = (0.0, 0.0, w, h);
+    let (left, top, right, bottom) = start_box(fill, area);
+    let end = end_box(fill, area);
     let ring_colour = |ring: u32| {
         let reach = 1.0 - (f64::from(ring) + 0.5) / f64::from(SHAPE_RINGS);
         colour_at(fill, reach)
@@ -134,7 +182,12 @@ pub fn shape_path_pattern(
         solid(outer),
     ))];
     for ring in 1..SHAPE_RINGS {
-        let scale = 1.0 - f64::from(ring) / f64::from(SHAPE_RINGS);
+        // The box this ring's outline is laid into, between the start and the whole box.
+        let out = 1.0 - f64::from(ring) / f64::from(SHAPE_RINGS);
+        let between = |start: f64, end: f64| start + (end - start) * out;
+        let (x, y) = (between(left, end.0), between(top, end.1));
+        let across = (between(right, end.0 + end.2) - x) / w;
+        let down = (between(bottom, end.1 + end.3) - y) / h;
         let Some(colour) = ring_colour(ring) else {
             return Ok(None);
         };
@@ -142,9 +195,7 @@ pub fn shape_path_pattern(
             outline.clone(),
             solid(colour),
         ))]);
-        group.transform = Affine::translate(cx, cy)
-            .then(Affine::scale(scale, scale))
-            .then(Affine::translate(-cx, -cy));
+        group.transform = Affine::translate(x, y).then(Affine::scale(across, down));
         rings.push(Item::Group(group));
     }
     let pattern = Pattern::new(Rect::new(0.0, 0.0, w, h), Affine::IDENTITY, rings)?;

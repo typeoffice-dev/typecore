@@ -37,6 +37,8 @@ pub fn gradient_of(stops: &[(f64, ResolvedColor)]) -> GradientSpec {
         scaled: false,
         kind: GradientKind::Linear,
         center: None,
+        start: None,
+        overlays: false,
         tile_rect: None,
         flip: Mirror::default(),
         rotate_with_shape: true,
@@ -178,15 +180,15 @@ fn a_path_gradient_is_a_round_end_circle_on_the_box_centre() {
     assert!((above.center().y - 0.5).abs() < 1e-9);
 }
 
-/// A path gradient over one quarter of the box, tiled.
+/// A path gradient whose tile is one quarter of the box.
 fn quarter_tile(flip: Mirror) -> GradientSpec {
     let mut g = gradient_of(&[(0.0, opaque("C80000")), (1.0, opaque("0000C8"))]);
-    g.tile_rect = Some(RelRect {
+    g.tile_rect = Some(Box::new(RelRect {
         left: 0.0,
         top: 0.0,
         right: 0.5,
         bottom: 0.5,
-    });
+    }));
     g.flip = flip;
     g.kind = GradientKind::Circle;
     g
@@ -212,67 +214,117 @@ fn a_tiled_linear_gradient_runs_across_its_tile_and_reflects() {
     assert!((f64::midpoint(lin.start.y, lin.end.y) - 0.25).abs() < 1e-6);
 }
 
-/// The tile is a pattern in the box's unit square, one copy of the gradient
-/// per tile, and a flip doubles the pattern along that axis with the copy
-/// mirrored against the first.
+/// A circle over a quarter of the box: it starts where the box says and ends round the quarter, drawn once
+/// whatever the flip (PowerPoint 16.114, `testing/powerpoint-probes/overlay-blends`, `tile-runs`).
 #[test]
-fn a_tiled_gradient_repeats_its_tile_and_a_flip_mirrors_the_copy() {
-    let copies = |p: &Pattern| p.items.len();
-    let plain = pattern_of(painted(
-        &FillSpec::Gradient(quarter_tile(Mirror::default())),
-        &square(10.0),
-        None,
-        0.0,
-    ));
-    assert_eq!(plain.tile(), Rect::new(0.0, 0.0, 0.5, 0.5));
-    assert_eq!(copies(&plain), 1);
-    assert!(
-        matches!(&plain.items[0], Item::Path(p) if matches!(p.fill.as_ref().map(|f| &f.paint), Some(Paint::Radial(_))))
-    );
-
-    let across = pattern_of(painted(
-        &FillSpec::Gradient(quarter_tile(Mirror { x: true, y: false })),
-        &square(10.0),
-        None,
-        0.0,
-    ));
-    assert_eq!(across.tile(), Rect::new(0.0, 0.0, 1.0, 0.5));
-    assert_eq!(copies(&across), 2);
-    let Item::Group(mirrored) = &across.items[1] else {
-        panic!("a mirrored copy");
+fn a_circle_ends_round_its_tile_and_is_drawn_once() {
+    let size = (200.0, 100.0);
+    let path = Path::rect(Rect::new(0.0, 0.0, size.0, size.1)).expect("a box");
+    let circle = |fill: GradientSpec, turned: f64| match painted(
+        &FillSpec::Gradient(fill),
+        &path,
+        Some(size),
+        turned,
+    ) {
+        Some(Paint::Radial(g)) => g,
+        other => panic!("a circle, not {other:?}"),
     };
-    assert_eq!(mirrored.transform.matrix(), [-1.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+    let mut flipped = quarter_tile(Mirror { x: true, y: true });
+    flipped.center = Some((0.25, 0.25));
+    // In widths of the box: the quarter is a half wide and a quarter high.
+    let g = circle(flipped, 0.0);
+    assert!((g.center().x - 0.25).abs() < 1e-9 && (g.center().y - 0.125).abs() < 1e-9);
+    assert!((g.radius() - libm::hypot(0.25, 0.125)).abs() < 1e-9);
 
-    let both = pattern_of(painted(
-        &FillSpec::Gradient(quarter_tile(Mirror { x: true, y: true })),
-        &square(10.0),
-        None,
-        0.0,
-    ));
-    assert_eq!(both.tile(), Rect::new(0.0, 0.0, 1.0, 1.0));
-    assert_eq!(copies(&both), 4);
-    let Item::Group(last) = &both.items[3] else {
-        panic!("a mirrored copy");
-    };
-    assert_eq!(last.transform.matrix(), [-1.0, 0.0, 0.0, -1.0, 1.0, 1.0]);
+    // The preset "from the corner": the tile holds the box in its lower right quarter.
+    let mut corner = quarter_tile(Mirror::default());
+    corner.center = Some((0.0, 0.0));
+    corner.tile_rect = Some(Box::new(RelRect {
+        left: -1.0,
+        top: -1.0,
+        ..RelRect::default()
+    }));
+    let g = circle(corner.clone(), 0.0);
+    assert!(g.center().x.abs() < 1e-9 && g.center().y.abs() < 1e-9);
+    assert!((g.radius() - libm::hypot(1.0, 0.5)).abs() < 1e-9);
+
+    // One that stays upright ends round the tile of the box that covers the turned frame.
+    corner.rotate_with_shape = false;
+    let g = circle(corner, 90.0);
+    assert!((g.radius() - libm::hypot(100.0, 200.0)).abs() < 1e-6);
 }
 
-/// A turned shape whose tiled gradient states `rotWithShape="0"` turns the
-/// whole pattern back about the frame's centre.
+/// Bands over a quarter of the box: past the quarter lies the last stop, and past a side the start reaches
+/// the first (the same probe, letters and tall boxes).
 #[test]
-fn a_tiled_gradient_that_stays_upright_turns_its_pattern_back() {
-    let mut g = quarter_tile(Mirror::default());
-    g.rotate_with_shape = false;
+fn a_rectangular_path_ends_on_its_tile() {
+    let path = Path::rect(Rect::new(0.0, 0.0, 200.0, 100.0)).expect("a box");
+    let drawn = |start: f64| {
+        let mut fill = quarter_tile(Mirror { x: true, y: false });
+        fill.kind = GradientKind::Rectangle;
+        fill.center = Some((start, start));
+        pattern_of(painted(
+            &FillSpec::Gradient(fill),
+            &path,
+            Some((200.0, 100.0)),
+            0.0,
+        ))
+    };
+    let solid = |item: &Item| match item {
+        Item::Path(p) => match p.fill.as_ref().map(|f| &f.paint) {
+            Some(Paint::Solid(c)) => Some(*c),
+            _ => None,
+        },
+        _ => None,
+    };
+    let inside = drawn(0.25);
+    assert_eq!(inside.tile(), Rect::new(0.0, 0.0, 200.0, 100.0));
+    assert_eq!(solid(&inside.items[0]), Some(opaque("0000C8")));
+    assert_eq!(inside.items.len(), 5);
+    // From the quarter's corner: two bands, and the first stop over what lies past it.
+    let corner = drawn(0.5);
+    assert_eq!(corner.items.len(), 3);
+    assert_eq!(solid(&corner.items[2]), Some(opaque("C80000")));
+    let Item::Path(rest) = &corner.items[2] else {
+        panic!("a box");
+    };
+    assert_eq!(
+        tight_bounds(&rest.path),
+        Rect::new(100.0, 50.0, 100.0, 50.0)
+    );
+}
+
+/// A turned box whose rectangular path stays upright: the pattern lies over the box that covers the turned
+/// one, and its bands are drawn from that box's own corner, as a pattern's items are.
+#[test]
+fn an_upright_rectangular_path_is_drawn_from_its_tiles_corner() {
+    let mut fill = quarter_tile(Mirror::default());
+    fill.kind = GradientKind::Rectangle;
+    fill.tile_rect = None;
+    fill.rotate_with_shape = false;
     let path = Path::rect(Rect::new(0.0, 0.0, 200.0, 100.0)).expect("a box");
     let pattern = pattern_of(painted(
-        &FillSpec::Gradient(g),
+        &FillSpec::Gradient(fill),
         &path,
         Some((200.0, 100.0)),
-        30.0,
+        90.0,
     ));
-    let expected = gradient::bbox_map(Rect::new(0.0, 0.0, 200.0, 100.0))
-        .then(Affine::rotate(-30.0, 100.0, 50.0));
-    assert_eq!(pattern.transform, expected);
+    let tile = pattern.tile();
+    assert!((tile.x - 50.0).abs() < 1e-9 && (tile.y + 50.0).abs() < 1e-9);
+    let bands: Vec<Rect> = pattern
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::Path(band) => tight_bounds(&band.path),
+            _ => panic!("a band"),
+        })
+        .collect();
+    assert_eq!(bands.len(), 4);
+    for band in bands {
+        assert!(band.x > -1e-6 && band.y > -1e-6, "{band:?}");
+        assert!(band.x + band.width < tile.width + 1e-6, "{band:?}");
+        assert!(band.y + band.height < tile.height + 1e-6, "{band:?}");
+    }
 }
 
 fn picture(tile: Option<TileSpec>, alpha: f64) -> FillSpec {

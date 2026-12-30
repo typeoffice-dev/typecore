@@ -3,7 +3,7 @@
 //! of eight 54 pt Arial Bold `M`s.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{DrawError, Paint, Point, Spread};
+use typecore_draw::{DrawError, Paint, Point, Rect, Spread};
 use typecore_model::resolve::GradientStop;
 use typecore_model::schema::a;
 use typecore_text::applied::TextFill;
@@ -157,5 +157,39 @@ fn a_gradient_with_no_stops_paints_no_gradient() -> Result<(), DrawError> {
         fill: &fill,
     };
     assert_eq!(gradient_over(&text, line_box(&measured_line()))?, None);
+    Ok(())
+}
+
+/// A path that leaves a part of the line's box: PowerPoint 16.114 drew a circle in letters from the circle
+/// round that part to the one round the box, and a rectangular path as four bands about it
+/// (`testing/powerpoint-probes/overlay-blends`, `letter-runs`).
+#[test]
+fn a_path_gradient_in_letters_starts_from_the_part_its_insets_leave() -> Result<(), DrawError> {
+    let paint = |path: &str, insets: &str| {
+        let fill: a::GradientFillProperties = xml(&format!(
+            r#"<a:gradFill><a:path path="{path}"><a:fillToRect {insets}/></a:path></a:gradFill>"#
+        ));
+        let text = TextFill::Gradient {
+            stops: stops(),
+            fill: &fill,
+        };
+        gradient_over(&text, Rect::new(20.0, 330.0, 853.0, 153.6))
+    };
+    let part = r#"l="20000" t="20000" r="60000" b="60000""#;
+    let Some(Paint::Radial(g)) = paint("circle", part)? else {
+        panic!("a radial gradient");
+    };
+    let got = [g.focus().x, g.focus().y, g.focus_radius(), g.radius()];
+    for (got, want) in got.into_iter().zip([275.9, 376.08, 86.672, 433.36]) {
+        assert!((got - want).abs() < 0.001, "{got} for {want}");
+    }
+    let whole = paint("circle", r#"l="0""#)?;
+    assert!(matches!(whole, Some(Paint::Solid(_))), "{whole:?}");
+    for path in ["rect", "shape"] {
+        let Some(Paint::Pattern(p)) = paint(path, part)? else {
+            panic!("a pattern");
+        };
+        assert_eq!(p.items.len(), 5);
+    }
     Ok(())
 }

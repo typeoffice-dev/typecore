@@ -1,6 +1,5 @@
 //! Gradient fills as display list paints: linear and circular gradients laid
-//! over the painted element's box, a tiled gradient's pattern, and one laid
-//! upright in a turned frame.
+//! over the painted element's box, and one laid upright in a turned frame.
 //!
 //! SlideGlance 1 wrote these in SVG's `objectBoundingBox` units. A display
 //! list paint is in user space, so the same gradient is stated in the unit
@@ -10,8 +9,7 @@
 use std::f64::consts::PI;
 
 use typecore_draw::{
-    Affine, DrawError, Fill, FillRule, Group, Item, LinearGradient, Paint, Path, PathItem, Pattern,
-    Point, RadialGradient, Rect, Spread, Stops,
+    Affine, DrawError, LinearGradient, Paint, Point, RadialGradient, Rect, Spread, Stops,
 };
 
 use super::rect_path::rect_path_pattern;
@@ -30,6 +28,9 @@ pub fn bbox_map(bbox: Rect) -> Affine {
     Affine::translate(bbox.x, bbox.y).then(Affine::scale(bbox.width, bbox.height))
 }
 
+/// A box by its left and top, its width and its height.
+pub type Area = (f64, f64, f64, f64);
+
 /// The radius of a path gradient's end circle over a box `w` by `h`, the
 /// gradient starting `dx`, `dy` from the box's centre.
 ///
@@ -42,6 +43,66 @@ pub fn bbox_map(bbox: Rect) -> Affine {
 /// has the half diagonal.
 pub fn end_radius(w: f64, h: f64, dx: f64, dy: f64, margin: f64) -> f64 {
     libm::hypot(w / 2.0, h / 2.0).max(libm::hypot(dx.abs() + margin, dy.abs() + margin))
+}
+
+/// The centre and the radius of the end circle of `fill`'s circular gradient, which ends on a box `w`
+/// by `h` at `x`, `y` ([`end_box`]) and starts at `focus`.
+///
+/// A fill's is centred on the box ([`end_radius`]). An `a:fillOverlay`'s is the circle round the box
+/// wherever the gradient starts: from a start outside it, the run through the box's centre is as
+/// long as the way to the circle's far side (PowerPoint 16.114,
+/// `testing/powerpoint-probes/overlay-blends`). A gradient's start has to lie inside its end circle,
+/// so there the circle is the smallest that holds the start and meets that far side.
+fn end_circle(
+    fill: &GradientSpec,
+    (x, y, w, h): Area,
+    focus: (f64, f64),
+    margin: f64,
+) -> ((f64, f64), f64) {
+    let middle = (x + w / 2.0, y + h / 2.0);
+    let (dx, dy) = (focus.0 - middle.0, focus.1 - middle.1);
+    if !fill.overlays {
+        return (middle, end_radius(w, h, dx, dy, margin));
+    }
+    let round = libm::hypot(w, h) / 2.0;
+    let off = libm::hypot(dx, dy);
+    let radius = f64::midpoint(round, off) + margin;
+    if radius <= round {
+        return (middle, round);
+    }
+    let toward = (radius - round) / off;
+    ((middle.0 + dx * toward, middle.1 + dy * toward), radius)
+}
+
+/// The box a rectangular path gradient runs out from over a box at `x`, `y`, `w` by `h`.
+pub(crate) fn start_box(fill: &GradientSpec, (x, y, w, h): Area) -> (f64, f64, f64, f64) {
+    if let Some(start) = &fill.start {
+        return (
+            x + start.left * w,
+            y + start.top * h,
+            x + (1.0 - start.right) * w,
+            y + (1.0 - start.bottom) * h,
+        );
+    }
+    let (cx, cy) = fill.center.unwrap_or((0.5, 0.5));
+    let (fx, fy) = (x + cx * w, y + cy * h);
+    (fx, fy, fx, fy)
+}
+
+/// The box a path gradient over the box at `x`, `y`, `w` by `h` ends on: the tile its `a:tileRect` makes
+/// of that box, larger than it where the insets are under nothing. Where the gradient starts is stated of
+/// the box itself.
+///
+/// PowerPoint 16.114 draws a path gradient once, whatever `@flip` says, and past its end the last stop: a
+/// circle that starts at a corner of the box, over a tile that holds the box in one quarter, reaches the
+/// corner across (`testing/powerpoint-probes/overlay-blends`, `tile-runs`).
+pub(crate) fn end_box(fill: &GradientSpec, (x, y, w, h): Area) -> Area {
+    let tile = fill.tile_rect.as_deref().copied().unwrap_or_default();
+    let (across, down) = (1.0 - tile.left - tile.right, 1.0 - tile.top - tile.bottom);
+    if across <= 0.0 || down <= 0.0 {
+        return (x, y, w, h);
+    }
+    (x + tile.left * w, y + tile.top * h, across * w, down * h)
 }
 
 /// Where a linear gradient laid over the box at `x`, `y`, `width` by
@@ -146,15 +207,9 @@ pub fn gradient_paint(
     };
     let known = size.filter(|&(w, h)| w > 0.0 && h > 0.0);
     if let (GradientKind::Rectangle | GradientKind::Shape, Some((w, h))) = (fill.kind, known) {
-        let (cx, cy) = fill.center.unwrap_or((0.5, 0.5));
-        let start = (cx * w, cy * h);
-        return rect_path_pattern(
-            &stops,
-            (0.0, 0.0, w, h),
-            (start.0, start.1, start.0, start.1),
-            Affine::IDENTITY,
-        )
-        .map(Some);
+        let area = (0.0, 0.0, w, h);
+        let (end, start) = (end_box(fill, area), start_box(fill, area));
+        return rect_path_pattern(&stops, area, end, start, Affine::IDENTITY).map(Some);
     }
     if !bbox.has_area() {
         return Ok(None);
@@ -170,15 +225,20 @@ pub fn gradient_paint(
         };
         let aspect = h / w;
         let (fx, fy) = fill.center.unwrap_or((0.5, 0.5));
-        let r = end_radius(w, h, (fx - 0.5) * w, (fy - 0.5) * h, margin) / w;
+        let ((cx, cy), r) = end_circle(
+            fill,
+            end_box(fill, (0.0, 0.0, w, h)),
+            (fx * w, fy * h),
+            margin,
+        );
         let stretch = if (aspect - 1.0).abs() < 1e-12 {
             Affine::IDENTITY
         } else {
             Affine::scale(1.0, 1.0 / aspect)
         };
         let mut g = RadialGradient::new(
-            Point::new(0.5, 0.5 * aspect),
-            r,
+            Point::new(cx / w, cy / w),
+            r / w,
             Point::new(fx, fy * aspect),
             0.0,
             stops,
@@ -260,90 +320,6 @@ pub fn reflected_linear(
     )))
 }
 
-/// `a:tileRect` on a path gradient: the gradient over one tile of the box,
-/// the tile repeated across the box, and under `@flip` each copy mirrored
-/// against the one before it.
-///
-/// The pattern is stated in the box's unit square: it starts at the tile's
-/// left and top insets and is one tile wide and high, or two under a flip
-/// along that axis, with the mirrored copy beside the first. The gradient
-/// is drawn on each copy's rectangle laid over that rectangle's own box,
-/// so the mirror turns the gradient with the rectangle. A tile with no
-/// width or height is the whole box. `frame` is the turned frame an upright
-/// gradient (`rotWithShape="0"`) is laid against, whose counter-turn
-/// SlideGlance 1 wrote as the pattern's transform inside the unit square.
-pub fn tiled_gradient(
-    fill: &GradientSpec,
-    frame: Option<(f64, f64, f64)>,
-    bbox: Rect,
-) -> Result<Option<Paint>, DrawError> {
-    let tile = fill.tile_rect.unwrap_or_default();
-    let (mut left, mut top) = (tile.left, tile.top);
-    let mut width = 1.0 - tile.left - tile.right;
-    let mut height = 1.0 - tile.top - tile.bottom;
-    if width <= 0.0 || height <= 0.0 {
-        left = 0.0;
-        top = 0.0;
-        width = 1.0;
-        height = 1.0;
-    }
-    if !bbox.has_area() {
-        return Ok(None);
-    }
-    let copy_box = Rect::new(0.0, 0.0, width, height);
-    let Some(gradient) = gradient_paint(fill, copy_box, None)? else {
-        return Ok(None);
-    };
-    let (across, down) = (fill.flip.x, fill.flip.y);
-    let copy = |transform: Affine| -> Result<Item, DrawError> {
-        let rect = Item::Path(PathItem::filled(
-            Path::rect(copy_box)?,
-            Fill {
-                paint: gradient.clone(),
-                rule: FillRule::NonZero,
-            },
-        ));
-        Ok(if transform == Affine::IDENTITY {
-            rect
-        } else {
-            let mut group = Group::new(vec![rect]);
-            group.transform = transform;
-            Item::Group(group)
-        })
-    };
-    let mut copies = vec![copy(Affine::IDENTITY)?];
-    if across {
-        copies.push(copy(Affine::new([-1.0, 0.0, 0.0, 1.0, 2.0 * width, 0.0]))?);
-    }
-    if down {
-        copies.push(copy(Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * height]))?);
-    }
-    if across && down {
-        copies.push(copy(Affine::new([
-            -1.0,
-            0.0,
-            0.0,
-            -1.0,
-            2.0 * width,
-            2.0 * height,
-        ]))?);
-    }
-    let turn = frame.map_or(Affine::IDENTITY, |(rotation, w, h)| {
-        counter_rotation(rotation, w, h)
-    });
-    let pattern = Pattern::new(
-        Rect::new(
-            left,
-            top,
-            if across { 2.0 * width } else { width },
-            if down { 2.0 * height } else { height },
-        ),
-        bbox_map(bbox).then(turn),
-        copies,
-    )?;
-    Ok(Some(Paint::Pattern(Box::new(pattern))))
-}
-
 /// The gradient of a shape that states `rotWithShape="0"`, drawn in the
 /// page's orientation inside a frame `w` by `h` turned by `rotation`
 /// degrees: laid over the box that covers the turned frame, in the frame's
@@ -359,29 +335,21 @@ pub fn upright_gradient(
     };
     let (x, y, width, height) = covering_box(rotation, frame_w, frame_h);
     let turn = counter_rotation(rotation, frame_w, frame_h);
-    let (cx, cy) = fill.center.unwrap_or((0.5, 0.5));
     Ok(Some(match fill.kind {
         GradientKind::Rectangle | GradientKind::Shape => {
-            let start = (x + cx * width, y + cy * height);
-            rect_path_pattern(
-                &stops,
-                (x, y, width, height),
-                (start.0, start.1, start.0, start.1),
-                turn,
-            )?
+            let area = (x, y, width, height);
+            let (end, start) = (end_box(fill, area), start_box(fill, area));
+            rect_path_pattern(&stops, area, end, start, turn)?
         }
         GradientKind::Circle => {
-            let r = end_radius(
-                width,
-                height,
-                (cx - 0.5) * width,
-                (cy - 0.5) * height,
-                POINT_PX,
-            );
+            let (cx, cy) = fill.center.unwrap_or((0.5, 0.5));
+            let focus = (x + cx * width, y + cy * height);
+            let end = end_box(fill, (x, y, width, height));
+            let (centre, r) = end_circle(fill, end, focus, POINT_PX);
             let mut g = RadialGradient::new(
-                Point::new(x + width / 2.0, y + height / 2.0),
+                Point::new(centre.0, centre.1),
                 r,
-                Point::new(x + cx * width, y + cy * height),
+                Point::new(focus.0, focus.1),
                 0.0,
                 stops,
             )?;

@@ -27,6 +27,7 @@ fn sampled(eff: &BlipEffects, source_pixel: Option<(f64, f64)>) -> (Vec<Primitiv
     let mut cx = BlipCx {
         chain: ChainCx {
             size: (200.0, 200.0),
+            outline: None,
             to_page: None,
             under: false,
             opacity: 1.0,

@@ -168,6 +168,8 @@ impl Light {
                     scaled: true,
                     kind: GradientKind::Linear,
                     center: None,
+                    start: None,
+                    overlays: false,
                     tile_rect: None,
                     flip: Mirror::default(),
                     rotate_with_shape: false,
