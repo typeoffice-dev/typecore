@@ -262,9 +262,11 @@ impl Stroke {
         }
         if self.cap != LineCap::Butt {
             let hair = DOT_LENGTH * self.width;
-            for pair in lengths.chunks_exact_mut(2).filter(|pair| pair[0] == 0.0) {
-                pair[0] = hair.min(pair[1]);
-                pair[1] -= pair[0];
+            for [dash, gap] in lengths.as_chunks_mut().0 {
+                if *dash == 0.0 {
+                    *dash = hair.min(*gap);
+                    *gap -= *dash;
+                }
             }
         }
         Some(lengths)
