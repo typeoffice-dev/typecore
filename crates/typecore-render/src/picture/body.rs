@@ -1,4 +1,5 @@
-//! What a picture draws in its own box: the picture cut to its outline and its line over it.
+//! What a picture draws in its own box: the fill behind it, the picture cut to its outline and its
+//! line over it.
 
 use typecore_draw::kurbo::{self, BezPath, PathEl, Shape as _};
 use typecore_draw::{
@@ -22,12 +23,13 @@ use crate::transform::{Frame, upright_picture};
 pub(crate) struct Body<'s> {
     pub frame: Frame,
     pub spec: &'s FillSpec,
-    /// The fill `p:spPr` states, behind the picture of a solid.
+    /// The fill `p:spPr` states, behind the picture.
     pub behind: &'s FillSpec,
     /// The outline `p:spPr` states; `None` for none, which cuts nothing.
     pub geometry: Option<&'s Geometry>,
     pub outline: Option<&'s OutlineSpec>,
-    /// Whether it lands axis-aligned on the page, where its line is drawn on whole pixels.
+    /// Whether it lands axis-aligned on the page, where its line and the fill behind it are drawn on
+    /// whole pixels.
     pub on_axis: bool,
     pub to_page: Affine,
     pub stroke_scale: f64,
@@ -44,13 +46,14 @@ pub(super) fn clip_of(path: Path) -> Clip {
     }
 }
 
-/// The items of a picture in its own box: the picture cut to its outline, and its line over it.
+/// The items of a picture in its own box: the fill behind it, the picture cut to its outline, and
+/// its line over it.
 pub(crate) fn body(
     input: &Body<'_>,
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
-    let mut items = Vec::new();
+    let mut items = behind(input, list, notes)?;
     let picture = match input.spec {
         FillSpec::Picture(pic) => picture_items(pic, input, list, notes)?,
         _ => Vec::new(),
@@ -77,6 +80,29 @@ pub(super) fn cut_of(input: &Body<'_>, picture: &[Item]) -> Result<Option<Path>,
         _ if !inside => Some(rect_path(w, h)?),
         _ => None,
     })
+}
+
+/// The fill `p:spPr` states, which PowerPoint 16.114 draws behind the picture over all its outline:
+/// it shows through the clear parts of the picture and where a crop or a margin leaves the frame
+/// bare (`testing/powerpoint-probes/three-d-kinds`, `flats`).
+fn behind(
+    input: &Body<'_>,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Vec<Item>, RenderError> {
+    if matches!(input.behind, FillSpec::None) {
+        return Ok(Vec::new());
+    }
+    let fallback = Geometry::of(None);
+    let geometry = input.geometry.unwrap_or(&fallback);
+    let (w, h) = (input.frame.w, input.frame.h);
+    let face = Face {
+        fill: input.behind,
+        outline: None,
+        crisp: geometry.plain_rect && input.on_axis,
+        ..input.face(geometry)?
+    };
+    face.items(&geometry.drawn(w, h, true)?, list, notes)
 }
 
 /// The line of a picture, outside it.
