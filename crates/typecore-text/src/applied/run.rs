@@ -42,7 +42,7 @@ pub(super) fn run_properties(
             .sz
             .as_ref()
             .map(|s| Pt::new(s.value.0 as f64 / 100.0 * if shifted { SCRIPT_SHARE } else { 1.0 })),
-        font_family: face(&r.latin),
+        font_family: named(Some(r.latin.value)),
         font_family_ea: face(&r.ea),
         font_family_cs: face(&r.cs),
         bold: r.b.as_ref().map(|v| v.value),

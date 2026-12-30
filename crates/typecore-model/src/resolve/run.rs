@@ -3,7 +3,7 @@
 //! fill, weight and slant where the chain holds one.
 
 use super::fonts::{self, Slot, Typeface};
-use super::text::{AppliedParagraph, Carrier, Stage, TextChain};
+use super::text::{AppliedParagraph, Stage, TextChain};
 use super::{Applied, DefaultRule, Source};
 use crate::schema::a;
 use typecore_ooxml::value as units;
@@ -35,7 +35,8 @@ pub struct AppliedRun<'a> {
     pub rtl: Option<Applied<'a, bool>>,
     pub lang: Option<Applied<'a, &'a str>>,
     pub alt_lang: Option<Applied<'a, &'a str>>,
-    pub latin: Option<Applied<'a, Typeface<'a>>>,
+    /// What the nearest stage states, else Arial.
+    pub latin: Applied<'a, Typeface<'a>>,
     pub ea: Option<Applied<'a, Typeface<'a>>>,
     pub cs: Option<Applied<'a, Typeface<'a>>>,
     pub sym: Option<Applied<'a, Typeface<'a>>>,
@@ -49,9 +50,10 @@ pub struct AppliedRun<'a> {
     pub underline_fill: Option<Applied<'a, &'a a::TextCharacterPropertiesChoice4Choice>>,
 }
 
-/// The kerning threshold, in hundredths of a point, of a run in a presentation with no
-/// `p:defaultTextStyle` when nothing in its chain names one.
-const MISSING_STYLE_KERN: i64 = 1200;
+/// The Latin face of a run no stage names one for: what PowerPoint 16.114 drew the words of a
+/// title, a body, a text box and a notes page in where the style they end in names no face
+/// (`testing/powerpoint-probes/text-styles`).
+const UNSTATED_LATIN: &str = "Arial";
 
 impl<'a> TextChain<'a> {
     /// A run's effective properties, for a run with `r_pr` in `paragraph`. The same call
@@ -91,12 +93,6 @@ impl<'a> TextChain<'a> {
         let stated =
             |f: Option<&'a a::TextFont>| f.and_then(|f| fonts::stated(f, scheme, lang_value));
 
-        // A run no stage names a Latin face for is drawn in the theme's minor Latin font,
-        // as a `+mn-lt` would give it. Measured in PowerPoint 16.113.4 for Mac: the runs
-        // of a presentation whose master states no text styles and whose presentation states no
-        // default were drawn in Calibri and Calibri Bold, the theme's minor font
-        // (SlideGlance 1 corpus `libreoffice/layout-clrmap-override` slide 1). A table
-        // cell's run was not measured and keeps no face.
         let latin = self
             .run_with(
                 own,
@@ -104,26 +100,10 @@ impl<'a> TextChain<'a> {
                 |r| stated(r.latin.as_deref()),
                 face(Slot::Latin),
             )
-            .or_else(|| {
-                let c = fonts::collection(scheme?, false)?;
-                (self.carrier == Carrier::Shape).then(|| {
-                    Applied::new(
-                        fonts::theme_slot(c, Slot::Latin, lang_value),
-                        Source::Default(DefaultRule::Measured),
-                    )
-                })
-            });
-
-        // Where nothing in the chain names a kerning threshold, PowerPoint kerns from
-        // 12 pt in a presentation with no `p:defaultTextStyle` and not at all in one that
-        // carries the style. Measured in PowerPoint 16 for Mac on SlideGlance 1's kerning
-        // probes: Calibri `AV` `To` `Te` pairs with no style and no `kern` anywhere were
-        // kerned at 12, 13, 14 and 24 pt and not at 10 or 11 pt, and at no size under a
-        // style and master levels naming none.
-        let kern = self.run(own, level, |r| r.kern).or_else(|| {
-            (!self.document_default)
-                .then(|| Applied::new(MISSING_STYLE_KERN, Source::Default(DefaultRule::Measured)))
-        });
+            .unwrap_or(Applied::new(
+                Typeface::Named(UNSTATED_LATIN),
+                Source::Default(DefaultRule::Measured),
+            ));
 
         let on_off = |v: &Option<a::OnOffStyleType>| match v.as_ref()? {
             a::OnOffStyleType::On => Some(true),
@@ -177,7 +157,7 @@ impl<'a> TextChain<'a> {
             ),
             u: self.run(own, level, |r| r.u.clone()),
             strike: self.run(own, level, |r| r.strike.clone()),
-            kern,
+            kern: self.run(own, level, |r| r.kern),
             cap: self.run(own, level, |r| r.cap.clone()),
             spc: self.run(own, level, |r| r.spc),
             baseline: self.run(own, level, |r| r.baseline),

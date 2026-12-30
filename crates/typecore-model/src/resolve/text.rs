@@ -7,66 +7,42 @@
 //!
 //! A list style's `a:defPPr` answers nothing, and the chain reads it at no stage.
 //! PowerPoint 16.113 reads neither its alignment nor its run size in a shape's own list
-//! style, a placeholder's, the master's title and other styles or the presentation's
-//! default text style, whether the level leaves the field out or is missing altogether
-//! (`testing/powerpoint-probes/list-style-default`); the layout placeholder's list style,
-//! the one stage not measured, is read the same way.
+//! style, a placeholder's, the master's title style or the presentation's default text style,
+//! whether the level leaves the field out or is missing altogether
+//! (`testing/powerpoint-probes/list-style-default`); the stages not measured, the layout
+//! placeholder's list style and the master's other styles, are read the same way.
 
-use super::{Applied, DefaultRule, Origin, Source, Typeface, fonts};
+use super::{Applied, DefaultRule, Source, Typeface, fonts};
 use crate::schema::a;
 use typecore_ooxml::value as units;
-
-/// What holds a text body, where an answer depends on it rather than on the chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Carrier {
-    /// A shape, a placeholder or a text box.
-    Shape,
-    /// A table cell.
-    TableCell,
-}
 
 /// One stage of the chain.
 #[derive(Debug, Clone, Copy)]
 pub enum Stage<'a> {
     List(Source<'a>, &'a a::TextListStyle),
-    /// The font reference of the shape's own style ([`Source::FontRef`]), or of a shape's it
-    /// inherits from.
+    /// The font reference of the shape's own style ([`Source::FontRef`]), of a shape's it
+    /// inherits from, or the one a product gives every text of a kind.
     FontRef(Source<'a>, &'a a::FontReference),
     Cell(&'a a::TableStyleTextStyle),
 }
 
 /// The inheritance chain of one text body, nearest stage first.
+///
+/// What no stage states is what a list style says by its silence: PowerPoint 16.114 drew the
+/// words under a stated style that leaves a field out at 18 pt in black Arial, aligned left with
+/// no margin, unkerned and with Latin words kept whole, and the built-in style it applies where
+/// a deck states none names every one of them (`testing/powerpoint-probes/text-styles`). The
+/// product ends the chain in that style.
 #[derive(Debug, Clone)]
 pub struct TextChain<'a> {
     stages: Vec<Stage<'a>>,
     pub(super) scheme: Option<&'a a::FontScheme>,
-    /// Whether the document states a default text style; several measured defaults depend
-    /// on it.
-    pub(super) document_default: bool,
-    pub(super) carrier: Carrier,
-    /// The stage whose list styles do not say whether a word may break.
-    unread_word_breaks: Option<&'static str>,
 }
 
 impl<'a> TextChain<'a> {
-    /// The chain of `stages`, nearest first, read against the font `scheme`, for a body held
-    /// by `carrier` in a document that states a default text style (`document_default`) or
-    /// not. The list styles of the stage `unread_word_breaks` names are not read for
-    /// `latinLnBrk`.
-    pub fn new(
-        stages: Vec<Stage<'a>>,
-        scheme: Option<&'a a::FontScheme>,
-        document_default: bool,
-        carrier: Carrier,
-        unread_word_breaks: Option<&'static str>,
-    ) -> Self {
-        TextChain {
-            stages,
-            scheme,
-            document_default,
-            carrier,
-            unread_word_breaks,
-        }
+    /// The chain of `stages`, nearest first, read against the font `scheme`.
+    pub fn new(stages: Vec<Stage<'a>>, scheme: Option<&'a a::FontScheme>) -> Self {
+        TextChain { stages, scheme }
     }
 }
 
@@ -128,11 +104,6 @@ pub struct AppliedParagraph<'a> {
 }
 
 impl<'a> TextChain<'a> {
-    /// Where the chain is for.
-    pub fn carrier(&self) -> Carrier {
-        self.carrier
-    }
-
     /// A stated face, a theme token resolved against the chain's font scheme for a run in
     /// `lang`.
     pub fn typeface(&self, font: &'a a::TextFont, lang: Option<&str>) -> Option<Typeface<'a>> {
@@ -150,30 +121,6 @@ impl<'a> TextChain<'a> {
             return Some(Applied::new(v, Source::Own));
         }
         self.stages.iter().find_map(|stage| match *stage {
-            Stage::List(source, style) => list_level(style, level)
-                .and_then(&get)
-                .map(|v| Applied::new(v, source)),
-            Stage::FontRef(..) | Stage::Cell(_) => None,
-        })
-    }
-
-    /// [`Self::para`] past the stage that does not say whether a word may break
-    /// ([`Self::new`]'s `unread_word_breaks`).
-    fn para_skipping_other_style<T>(
-        &self,
-        own: Option<&'a a::TextParagraphProperties>,
-        level: u8,
-        get: impl Fn(&'a a::TextParagraphProperties) -> Option<T>,
-    ) -> Option<Applied<'a, T>> {
-        if let Some(v) = own.and_then(&get) {
-            return Some(Applied::new(v, Source::Own));
-        }
-        self.stages.iter().find_map(|stage| match *stage {
-            Stage::List(Source::Inherited(Origin { stage, .. }), _)
-                if Some(stage) == self.unread_word_breaks =>
-            {
-                None
-            }
             Stage::List(source, style) => list_level(style, level)
                 .and_then(&get)
                 .map(|v| Applied::new(v, source)),
@@ -222,24 +169,6 @@ impl<'a> TextChain<'a> {
         let visible = bullet.as_ref().is_some_and(|b| {
             !matches!(b.value, a::TextParagraphPropertiesChoice4Choice::BuNone(_))
         });
-        // Breaking inside a word: where nothing in the chain names it, PowerPoint keeps
-        // words whole in a presentation that carries a `p:defaultTextStyle` and breaks a
-        // shape's words at any character in one that does not. A table cell keeps its
-        // words whole either way: PowerPoint 16 set `classical | form` and `славянских |
-        // языках` in the cells of SlideGlance 1's corpus latin-table and cyrillic-table,
-        // whose presentations carry no such style and whose text boxes break `brow|n`.
-        // The master's other style does not say it for a text box: PowerPoint 16.113.4 for
-        // Mac broke `doc|umentation` in text boxes of SlideGlance 1's writer deck 34 (the feature
-        // deck's `text/latin-break` carries them),
-        // whose other style states `latinLnBrk="0"`, and the shape's own `0`, its list
-        // style's `0` and a default text style's `0` kept the words whole
-        // (`testing/powerpoint-probes/ppt-findings`, `latin-breaks-*`).
-        let latin_ln_brk = self
-            .para_skipping_other_style(own, level, |p| p.latin_ln_brk)
-            .or_else(|| {
-                (!self.document_default && self.carrier == Carrier::Shape)
-                    .then(|| Applied::new(true, Source::Default(DefaultRule::Measured)))
-            });
         AppliedParagraph {
             level,
             mar_l: self.para(own, level, |p| p.mar_l),
@@ -255,7 +184,7 @@ impl<'a> TextChain<'a> {
             rtl: self.para(own, level, |p| p.rtl),
             ea_ln_brk: self.para(own, level, |p| p.ea_ln_brk),
             font_algn: self.para(own, level, |p| p.font_algn.clone()),
-            latin_ln_brk,
+            latin_ln_brk: self.para(own, level, |p| p.latin_ln_brk),
             hanging_punct: self.para(own, level, |p| p.hanging_punct),
             ln_spc: self.para(own, level, |p| p.ln_spc.as_deref()),
             spc_bef: self.para(own, level, |p| p.spc_bef.as_deref()),

@@ -152,14 +152,12 @@ TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. `
 // typecore-model
 /// One stage of a text body's chain: a list style stated at `Source`, a font reference, or a
 /// table style's cell text style.
-pub enum Stage<'a> { List(Source<'a>, &'a a::TextListStyle), FontRef(&'a a::FontReference), Cell(&'a a::TableStyleTextStyle) }
+pub enum Stage<'a> { List(Source<'a>, &'a a::TextListStyle), FontRef(Source<'a>, &'a a::FontReference),
+                     Cell(&'a a::TableStyleTextStyle) }
 
 impl<'a> TextChain<'a> {
-    /// The chain of `stages`, nearest first, read against the font `scheme`, for a body held by
-    /// `carrier` in a document that states a default text style or not. The list styles of
-    /// the stage `unread_word_breaks` names are not read for `latinLnBrk`.
-    pub fn new(stages: Vec<Stage<'a>>, scheme: Option<&'a a::FontScheme>, document_default: bool,
-               carrier: Carrier, unread_word_breaks: Option<&'static str>) -> Self;
+    /// The chain of `stages`, nearest first, read against the font `scheme`.
+    pub fn new(stages: Vec<Stage<'a>>, scheme: Option<&'a a::FontScheme>) -> Self;
     pub fn paragraph(&self, paragraph: &'a a::TextParagraph) -> AppliedParagraph<'a>;
     pub fn run_properties(&self, paragraph: &AppliedParagraph<'a>,
                           r_pr: Option<&'a a::TextCharacterProperties>) -> AppliedRun<'a>;
@@ -183,11 +181,10 @@ pub fn body_paint<'a>(palette: &Palette, chain: &TextChain<'a>, body: &'a a::Tex
     -> Result<Vec<ParagraphPaint<'a>>, ColorError>;
 ```
 
-단계의 순서와 단계 이름은 제품이 정한다. 사슬은 단계를 가까운 것부터 읽고, 단계가 정하지 않은 값에는 측정한 기본값을 쓴다. 문서가
-기본 텍스트 스타일을 두는지(`document_default`)와 본문을 담은 것(`Carrier`)에 따라 기본값이 달라진다. TypeSlides는 마스터의 기타 텍스트
-스타일(`stage::MASTER_OTHER_STYLE`)을 `unread_word_breaks`로 준다. PowerPoint는 그 스타일의 `latinLnBrk`로 텍스트 상자의 단어
-나눔을 정하지 않는다. 관계 ID가 가리키는 파일은 제품이 구현한 `TextSources`로 읽는다. TypeSlides의
-`DeckText`는 단계의 파트 관계(`Scope::rels`)와 덱의 자산을 읽는다.
+단계의 순서와 단계 이름은 제품이 정한다. 사슬은 단계를 가까운 것부터 읽는다. 어느 단계도 정하지 않은 값에는 문서에 적힌 텍스트 스타일에
+없는 값을 PowerPoint 16.114가 그린 대로 쓴다: 18 pt, 검은색 Arial, 왼쪽 맞춤, 여백 0, 커닝 없음, 단어 안에서 줄을 바꾸지 않음. 스타일이
+아예 없는 문서에 PowerPoint가 적용하는 기본 스타일은 제품이 사슬의 마지막 단계로 넣는다. 관계 ID가 가리키는 파일은 제품이 구현한
+`TextSources`로 읽는다. TypeSlides의 `DeckText`는 단계의 파트 관계(`Scope::rels`)와 덱의 자산을 읽는다.
 
 ## 크레이트 위치
 
@@ -195,7 +192,7 @@ pub fn body_paint<'a>(palette: &Palette, chain: &TextChain<'a>, body: &'a a::Tex
 | --- | --- | --- |
 | `Theme`, `Source`, `Origin`, `DrawingDefaults`, `LineJoin`, `Applied`, `AppliedShape`, `Palette` | `typecore-model` | DrawingML 타입만 읽는다 |
 | 차트 텍스트, 문자 체계별 글꼴 | `typecore-text` | `Theme`만 읽는다 |
-| `TextChain`, `Stage`, `Carrier`, `AppliedParagraph`, `AppliedRun`, `RunFill`, `AppliedBody` | `typecore-model` | DrawingML 타입만 읽고, 단계의 순서는 제품이 정한다 |
+| `TextChain`, `Stage`, `AppliedParagraph`, `AppliedRun`, `RunFill`, `AppliedBody` | `typecore-model` | DrawingML 타입만 읽고, 단계의 순서는 제품이 정한다 |
 | 텍스트 채우기, 런 속성, 글머리 기호(`applied`: `text_body`, `body_paint`, `TextSources`, `TextError`) | `typecore-text` | 본문의 상속 사슬과, 제품이 `TextSources`로 주는 관계와 파일을 읽는다 |
 | 사슬을 만드는 함수(`Scope::shape_text`, `cell_text`, `body_properties`), `DeckText`, 도형과 셀의 진입점(`shape_text_body`, `cell_text_body`, `shape_text_paint`, `cell_text_paint`), `deck_kinsoku` | `typeslides-model`, `typeslides-text` | 개체 틀 상속과 `p:` 요소를 읽는다 |
 | 차트 그리기의 환경(`chart::Env`) | `typecore-render` | 슬라이드의 `Theme`을 담고, 차트 틀의 위치만 상속으로 찾는다 |
