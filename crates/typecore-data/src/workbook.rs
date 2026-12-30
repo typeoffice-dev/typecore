@@ -12,7 +12,7 @@ use quick_xml::events::{BytesStart, Event};
 use typecore_ooxml::{attribute_value, reference_text};
 
 use crate::cell::parse_cell;
-use crate::format::{is_date_format, serial_of_iso};
+use crate::format::{is_date_format, is_date_style, serial_of_iso};
 use crate::limits::{DataLimits, Entries, Limit, TextBudget, UnzipError, exceeded};
 use crate::{Cell, DataError, DefinedName, Sheet, Workbook};
 
@@ -194,12 +194,6 @@ fn shared_strings(part: &str, bytes: &[u8]) -> Result<Vec<String>, DataError> {
     Ok(out)
 }
 
-/// The number format IDs Excel builds in that write dates and times ([ISO/IEC 29500-1]
-/// 18.8.30, and the East Asian ones 27 to 36 and 50 to 58).
-fn builtin_date(id: u32) -> bool {
-    matches!(id, 14..=22 | 27..=36 | 45..=47 | 50..=58)
-}
-
 /// For each cell format (`cellXfs/xf`, by index), whether its number format writes a date.
 fn date_formats(part: &str, bytes: &[u8]) -> Result<Vec<bool>, DataError> {
     let mut reader = Reader::from_reader(bytes);
@@ -236,7 +230,12 @@ fn date_formats(part: &str, bytes: &[u8]) -> Result<Vec<bool>, DataError> {
     }
     Ok(xfs
         .into_iter()
-        .map(|id| custom.get(&id).copied().unwrap_or_else(|| builtin_date(id)))
+        .map(|id| {
+            custom
+                .get(&id)
+                .copied()
+                .unwrap_or_else(|| is_date_style(id, None))
+        })
         .collect())
 }
 

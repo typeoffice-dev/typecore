@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 
-use typecore_data::written_sheet;
+use typecore_data::format::is_date_style;
+use typecore_data::{iso_date, written_sheet};
 use zip::ZipArchive;
 
 /// Excel's limits: rows and columns of a sheet.
@@ -534,30 +535,6 @@ fn rich_text(node: roxmltree::Node<'_, '_>) -> String {
         .collect()
 }
 
-/// Whether a number format shows a date or a time.
-fn shows_date(id: u32, code: Option<&str>) -> bool {
-    if let Some(code) = code {
-        let mut in_quote = false;
-        let mut in_bracket = false;
-        let mut escaped = false;
-        for c in code.chars() {
-            match c {
-                _ if escaped => escaped = false,
-                '\\' | '_' => escaped = true,
-                '"' => in_quote = !in_quote,
-                '[' if !in_quote => in_bracket = true,
-                ']' if !in_quote => in_bracket = false,
-                'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 's' | 'S' if !in_quote && !in_bracket => {
-                    return true;
-                }
-                _ => {}
-            }
-        }
-        return false;
-    }
-    matches!(id, 14..=22 | 27..=36 | 45..=47 | 50..=58)
-}
-
 impl Workbook {
     fn open(bytes: &[u8]) -> Result<Workbook, SheetError> {
         let mut zip = ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|e| {
@@ -630,7 +607,7 @@ impl Workbook {
                         let id: u32 = attr(xf, "numFmtId")
                             .and_then(|v| v.parse().ok())
                             .unwrap_or(0);
-                        shows_date(id, codes.get(&id).map(String::as_str))
+                        is_date_style(id, codes.get(&id).map(String::as_str))
                     })
                     .collect()
             }
@@ -846,9 +823,9 @@ impl Workbook {
                     SheetError::new(SheetProblem::Workbook, format!("`{v}` is not a number"))
                 })?;
                 if styled_date {
-                    match serial_date(number, self.date1904) {
-                        Some(date) => Cell::Date(date),
-                        None => Cell::Number(number),
+                    match iso_date(number, self.date1904) {
+                        Ok(date) => Cell::Date(date),
+                        Err(_) => Cell::Number(number),
                     }
                 } else {
                     Cell::Number(number)
@@ -856,35 +833,4 @@ impl Workbook {
             }
         })
     }
-}
-
-/// An Excel date serial as `yyyy-mm-dd`.
-fn serial_date(serial: f64, date1904: bool) -> Option<String> {
-    if !serial.is_finite() || serial < 0.0 {
-        return None;
-    }
-    let days = serial.floor() as i64;
-    // Days from 1970-01-01. The 1900 system counts the nonexistent 1900-02-29 as day 60.
-    let since_epoch = if date1904 {
-        days - 24107
-    } else if days < 61 {
-        days - 25568
-    } else {
-        days - 25569
-    };
-    let (y, m, d) = civil_from_days(since_epoch);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
-}
-
-/// The proleptic Gregorian date of a day count from 1970-01-01.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }

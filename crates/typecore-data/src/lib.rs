@@ -18,6 +18,7 @@ mod delimited;
 pub mod format;
 mod json;
 mod limits;
+pub mod number_format;
 mod read;
 mod workbook;
 

@@ -1,6 +1,7 @@
 //! A row's cell as the value of a document variable, and a row's values as a file name.
 
 use typecore_author::edit::{VariableChange, VariableKind, VariableMeta};
+use typecore_data::format::{read_format, write_number};
 
 use super::sheet::Cell;
 
@@ -124,205 +125,19 @@ fn parse_date(text: &str) -> Result<String, String> {
     Ok(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-/// One piece of an Excel number format.
-enum Piece {
-    Literal(String),
-    Digit(char),
-    Comma,
-    Point,
-    Percent,
-}
-
-fn pieces(section: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    let mut chars = section.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                let text: String = chars.by_ref().take_while(|c| *c != '"').collect();
-                out.push(Piece::Literal(text));
-            }
-            '\\' => {
-                if let Some(next) = chars.next() {
-                    out.push(Piece::Literal(next.to_string()));
-                }
-            }
-            '0' | '#' => out.push(Piece::Digit(c)),
-            ',' => out.push(Piece::Comma),
-            '.' => out.push(Piece::Point),
-            '%' => out.push(Piece::Percent),
-            other => out.push(Piece::Literal(other.to_string())),
-        }
-    }
-    out
-}
-
-/// The sections of a format, split at the `;` outside quotes.
-fn sections(format: &str) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut quoted = false;
-    for c in format.chars() {
-        match c {
-            ';' if !quoted => out.push(String::new()),
-            _ => {
-                if c == '"' {
-                    quoted = !quoted;
-                }
-                if let Some(section) = out.last_mut() {
-                    section.push(c);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// `digits` (an unsigned decimal) with its point moved `places` to the right.
-fn shift_decimal(digits: &str, places: usize) -> String {
-    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut frac = frac.to_string();
-    while frac.len() < places {
-        frac.push('0');
-    }
-    let (moved, rest) = frac.split_at(places);
-    let int = format!("{int}{moved}");
-    let int = int.trim_start_matches('0');
-    let int = if int.is_empty() { "0" } else { int };
-    if rest.is_empty() {
-        int.to_string()
-    } else {
-        format!("{int}.{rest}")
-    }
-}
-
-/// `digits` (an unsigned decimal) rounded to `places` decimals, half away from zero.
-fn round_decimal(digits: &str, places: usize) -> (String, String) {
-    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut all: Vec<u8> = int.bytes().chain(frac.bytes()).map(|b| b - b'0').collect();
-    let keep = int.len() + places;
-    if all.len() > keep {
-        let up = all[keep] >= 5;
-        all.truncate(keep);
-        if up {
-            let mut i = keep;
-            loop {
-                if i == 0 {
-                    all.insert(0, 1);
-                    break;
-                }
-                i -= 1;
-                if all[i] == 9 {
-                    all[i] = 0;
-                } else {
-                    all[i] += 1;
-                    break;
-                }
-            }
-        }
-    }
-    while all.len() < keep {
-        all.push(0);
-    }
-    let int_len = all.len().saturating_sub(places);
-    let text = |d: &[u8]| d.iter().map(|d| char::from(b'0' + d)).collect::<String>();
-    let mut frac = text(&all[int_len..]);
-    while frac.len() < places {
-        frac.push('0');
-    }
-    (text(&all[..int_len]), frac)
-}
-
-/// `value` written in an Excel number format: `0`, `#`, `,` (thousands), `.`, `%`, quoted and
-/// escaped text, other characters as they are, and `;` for a negative section. The number is
-/// written as its shortest decimal form and rounded there, half away from zero, so the text
-/// is the same on every platform.
+/// `value` written in a number format, as the data a deck reads is ([`read_format`]). A format that writes no number is
+/// refused: it would give every row the same text.
 pub fn format_number(value: f64, format: &str) -> Result<String, String> {
     if !value.is_finite() {
         return Err(format!("`{value}` is not a finite number"));
     }
-    let all = sections(format);
-    let (section, negative) = if value < 0.0 && all.len() > 1 {
-        (all[1].as_str(), false)
-    } else {
-        (all[0].as_str(), value < 0.0)
-    };
-    let pieces = pieces(section);
-    let is_number = |p: &Piece| matches!(p, Piece::Digit(_) | Piece::Comma | Piece::Point);
-    let Some(first) = pieces.iter().position(is_number) else {
+    let read = read_format(format).map_err(|refused| refused.0)?;
+    if !read.writes_value() {
         return Err(format!(
             "the format `{format}` has no 0 or # to write the number in"
         ));
-    };
-    let last = pieces.iter().rposition(is_number).unwrap_or(first);
-    let point = pieces[first..=last]
-        .iter()
-        .position(|p| matches!(p, Piece::Point));
-    let region = &pieces[first..=last];
-    let (int_part, frac_part) = match point {
-        Some(at) => (&region[..at], &region[at + 1..]),
-        None => (region, &region[..0]),
-    };
-    let thousands = int_part.iter().any(|p| matches!(p, Piece::Comma));
-    let min_int = int_part
-        .iter()
-        .filter(|p| matches!(p, Piece::Digit('0')))
-        .count();
-    let frac_digits: Vec<char> = frac_part
-        .iter()
-        .filter_map(|p| match p {
-            Piece::Digit(c) => Some(*c),
-            _ => None,
-        })
-        .collect();
-    let percent = pieces
-        .iter()
-        .filter(|p| matches!(p, Piece::Percent))
-        .count();
-    let mut digits = format!("{}", value.abs());
-    for _ in 0..percent {
-        digits = shift_decimal(&digits, 2);
     }
-    let (mut int, mut frac) = round_decimal(&digits, frac_digits.len());
-    let keep = frac_digits
-        .iter()
-        .rposition(|c| *c == '0')
-        .map_or(0, |at| at + 1);
-    while frac.len() > keep && frac.ends_with('0') {
-        frac.pop();
-    }
-    int = int.trim_start_matches('0').to_string();
-    while int.len() < min_int {
-        int.insert(0, '0');
-    }
-    if thousands {
-        let mut grouped = String::new();
-        for (i, c) in int.chars().enumerate() {
-            if i > 0 && (int.len() - i) % 3 == 0 {
-                grouped.push(',');
-            }
-            grouped.push(c);
-        }
-        int = grouped;
-    }
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    for (i, piece) in pieces.iter().enumerate() {
-        if i == first {
-            out.push_str(&int);
-            if !frac.is_empty() {
-                out.push('.');
-                out.push_str(&frac);
-            }
-        }
-        match piece {
-            Piece::Literal(text) if i < first || i > last => out.push_str(text),
-            Piece::Percent => out.push('%'),
-            _ => {}
-        }
-    }
-    Ok(out)
+    write_number(value, &read, false).map_err(|refused| refused.0)
 }
 
 /// Characters a file name cannot hold on a common file system.
@@ -375,7 +190,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_are_written_in_the_excel_subset() {
+    fn numbers_are_written_by_a_format() {
         let cases = [
             (1234567.891, "#,##0", "1,234,568"),
             (1234567.891, "#,##0.00", "1,234,567.89"),
@@ -386,6 +201,10 @@ mod tests {
             (-3.5, "0.0;(0.0)", "(3.5)"),
             (5.0, "000", "005"),
             (2.5, "0.0#", "2.5"),
+            (3.0, "0.#", "3."),
+            (12.0, "0kg", "12kg"),
+            (-1234.0, "_(* #,##0_);_(* (#,##0);_(* \"-\"_)", " (1,234)"),
+            (45366.0, "yyyy\"년\" m\"월\"", "2024년 3월"),
             (0.5, "#.##", ".5"),
             (999.96, "0.0", "1000.0"),
         ];
@@ -396,7 +215,10 @@ mod tests {
                 "{format}"
             );
         }
-        assert!(format_number(1.0, "abc").is_err());
+        for refused in ["\"원\"", "원", "0\"원", "0 yyyy"] {
+            assert!(format_number(1.0, refused).is_err(), "{refused}");
+        }
+        assert!(format_number(f64::NAN, "0").is_err());
     }
 
     #[test]
