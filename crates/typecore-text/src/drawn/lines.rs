@@ -194,6 +194,7 @@ impl Flow {
                 size_pt: line.size_pt,
                 ascender_ratio: line.ascender_ratio,
                 spread: 0.0,
+                trailing: line.trailing,
             });
             return;
         }
@@ -476,6 +477,7 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
             size_pt: ctx.paragraph_size_pt(&off.para),
             ascender_ratio: ctx.layout.default_ascender_ratio,
             spread: 0.0,
+            trailing: Vec::new(),
         });
     }
     drawn.stacked = flow.stacked;

@@ -15,6 +15,7 @@ use crate::paragraph_room::{
     first_text_run, picture_bullet_size_px, run_draws_something, start_aligned,
 };
 use crate::text_block::{PX_PER_PT, SegmentLike};
+use crate::text_wrap::hangs_past_line;
 
 impl ParagraphPass<'_> {
     /// How far a highlight on a line of `runs` (text, properties, run
@@ -203,17 +204,17 @@ impl ParagraphPass<'_> {
     }
 }
 
-/// The width of the whitespace that ends a line's words, which the box a
-/// gradient is laid over leaves out: `items` in logical order, and
-/// `measure` the width of a run's text with its trailing whitespace taken
-/// off. A tab is whitespace whole.
+/// The width of the spaces ([`hangs_past_line`]) and the tabs that end a
+/// line's words, which the box a gradient is laid over leaves out: `items` in
+/// logical order, and `measure` the width of a run's text with the spaces at
+/// its end taken off.
 fn trailing_space(
     items: &[(Item<'_>, &str)],
     measure: impl Fn(&RunProperties, &str) -> f64,
 ) -> f64 {
     let mut trailing = 0.0;
     for (item, text) in items.iter().rev() {
-        let kept = text.trim_end();
+        let kept = text.trim_end_matches(|c| hangs_past_line(c) || c == '\t');
         if kept.is_empty() {
             trailing += item.width();
             continue;

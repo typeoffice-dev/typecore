@@ -4,7 +4,7 @@
 //! after a space a line wraps at stands past it, a run of them reaches past
 //! the frame, and alignment leaves them out.
 
-use typecore_font::text_model::{BulletType, ParagraphAlignment};
+use typecore_font::text_model::{BulletType, ParagraphAlignment, TabStop, TabStopAlignment};
 
 use super::*;
 use crate::drawn::marks::line_end_spaces;
@@ -344,4 +344,61 @@ fn a_right_to_left_line_ends_its_spaces_on_its_left() {
         "from the words' left end"
     );
     assert!(reach(s) > 1.0);
+}
+
+#[test]
+fn a_line_that_holds_only_spaces_steps_on_by_each() {
+    for align in [ParagraphAlignment::L, ParagraphAlignment::R] {
+        let e = spaced("a\n   \nb", TextVerticalType::Horz, 300.0, align);
+        let a = slot(&e, 0, 0);
+        let start = if align == ParagraphAlignment::L {
+            a.lead
+        } else {
+            a.trail
+        };
+        for i in 2..5 {
+            let s = slot(&e, 0, i);
+            assert!(reach(s) > 1.0, "{align:?} space {i}: {s:?}");
+            let before = if i == 2 {
+                start
+            } else {
+                slot(&e, 0, i - 1).trail
+            };
+            assert!((s.lead - before).abs() < 1e-6, "{align:?} space {i}: {s:?}");
+        }
+        let end = middle(&e, TextPos::new(0, 5));
+        assert!(
+            (end.x - slot(&e, 0, 4).trail).abs() < 1e-6,
+            "{align:?} the caret behind them: {}",
+            end.x
+        );
+    }
+}
+
+#[test]
+fn a_tab_reaches_to_the_text_it_sets() {
+    for alignment in [
+        TabStopAlignment::L,
+        TabStopAlignment::Ctr,
+        TabStopAlignment::R,
+        TabStopAlignment::Dec,
+    ] {
+        let mut p = paragraph(vec![run("ab\t1.5", "en-US")]);
+        p.properties.tab_stops = vec![TabStop {
+            position: Emu::new(200 * 9525),
+            alignment,
+        }];
+        let b = body(vec![p], TextVerticalType::Horz);
+        let e = EditBody::new(&b, &drawn(&b, (400.0, 400.0), &dejavu()));
+        let tab = slot(&e, 0, 2);
+        assert!(
+            (tab.lead - slot(&e, 0, 1).trail).abs() < 1e-6,
+            "{alignment:?}"
+        );
+        assert!(
+            (tab.trail - slot(&e, 0, 3).lead).abs() < 1e-6,
+            "{alignment:?}"
+        );
+        assert!(reach(tab) > 100.0, "{alignment:?}: {tab:?}");
+    }
 }

@@ -1,6 +1,9 @@
 //! Where a placed line's characters stand, and how each line ends.
 
+use std::borrow::Cow;
+
 use super::*;
+use crate::text_wrap::hangs_past_line;
 use typecore_font::CharacterGlyphs;
 
 /// Where a block of text sits in its box: the insets of the box and the
@@ -120,7 +123,7 @@ impl ParagraphText {
             .get(end..)
             .unwrap_or_default()
             .iter()
-            .take_while(|ch| ch.is_whitespace() && !matches!(ch, '\n' | '\r' | '\t' | '\u{b}'))
+            .take_while(|ch| hangs_past_line(**ch))
             .count();
         end + hanging
     }
@@ -222,11 +225,20 @@ pub fn line_glyphs(
             offset += characters;
             continue;
         }
+        // A soft hyphen the line breaks at is drawn as a hyphen.
+        let hyphen = line
+            .hyphenated
+            .then(|| (line.end - 1).checked_sub(offset))
+            .flatten();
+        let shown = match hyphen.filter(|at| *at < characters) {
+            Some(at) => Cow::Owned(with_hyphen_at(&run.text, at)),
+            None => Cow::Borrowed(run.text.as_str()),
+        };
         // The run's own advances and glyphs, as the drawer steps them:
         // shaped together, so a kerned pair and a ligature place the
         // characters where they are drawn rather than where each would sit
         // alone, and the glyphs drawn are the ones that placed them.
-        let shaped = measurer.measure_run_glyphs(&run.text, pt, style, &run.properties, None);
+        let shaped = measurer.measure_run_glyphs(&shown, pt, style, &run.properties, None);
         for (index, ch) in run.text.chars().enumerate() {
             if offset >= line.start && offset < until {
                 let advance = typecore_font::shaping::tracked_advance_px(
@@ -249,6 +261,14 @@ pub fn line_glyphs(
     glyphs
 }
 
+/// `text` with a hyphen for its character `at`.
+fn with_hyphen_at(text: &str, at: usize) -> String {
+    text.chars()
+        .enumerate()
+        .map(|(index, ch)| if index == at { '-' } else { ch })
+        .collect()
+}
+
 /// Where the spaces hanging after a line's words end: the offset of the
 /// first character from `end` on that is not a space the wrap trims, in
 /// the paragraph's text.
@@ -258,7 +278,7 @@ pub(super) fn hanging_end(para: &Paragraph, end: usize) -> usize {
         .iter()
         .flat_map(|run| run.text.chars())
         .skip(end)
-        .take_while(|ch| ch.is_whitespace() && !matches!(ch, '\n' | '\r' | '\t' | '\u{b}'))
+        .take_while(|ch| hangs_past_line(*ch))
         .count();
     end + hanging
 }

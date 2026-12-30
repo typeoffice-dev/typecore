@@ -1,17 +1,16 @@
 //! A paragraph's lines laid out again after an edit from the first line the edit can change,
 //! up to the line where its breaks meet the lines laid out before.
 //!
-//! The lines are filled greedily, token by token ([`Filler::fill`]), so the lines after a
-//! point are decided by the tokens still to come and by where the filling stands at that point
-//! ([`FillState`]). An edit changes the tokens between an unchanged start and an unchanged end
-//! of the paragraph:
+//! The lines are filled greedily, token by token ([`Filler::fill`]), so the lines after the
+//! end of one are decided by the tokens still to come and by the place in them the next line
+//! opens at ([`FillState`]). An edit changes the tokens between an unchanged start and an
+//! unchanged end of the paragraph:
 //!
-//! - the lines finished before the filling took its first changed token are the lines laid
-//!   out before, and the filling starts again from where it stood when the last of them was
-//!   finished;
-//! - once the filling has taken every changed token and stands, at the end of a line, where
-//!   the earlier filling stood at the end of one of its lines (the same state over the same
-//!   tokens still to come), every line after it is the earlier filling's.
+//! - the lines the filling decided without looking at a changed token ([`FillState::read`]) are
+//!   the lines laid out before, and the filling starts again where the last of them ended;
+//! - once the filling has taken every changed token and a line ends where a line of the earlier
+//!   filling ended (at the same place in the same tokens still to come), every line after it is
+//!   the earlier filling's.
 //!
 //! The lines are the lines a filling of the whole paragraph makes: the tokens are made and
 //! marked from the whole paragraph each time (their widths come from the memo's answers), and
@@ -29,7 +28,7 @@ use typecore_units::lru::BytesLru;
 
 use super::{
     Fill, FillState, Filler, FragmentPieces, LineSegment, PieceSetting, TabRuler, TextMeasurer,
-    Token, WrapColumn, WrappedLine, filler, paragraph_tokens, prefix_measure,
+    Token, WrapColumn, WrappedLine, filler, paragraph_tokens, part_advances, part_measure,
 };
 
 /// How many paragraphs' lines a memo keeps, the least recently laid out let go first.
@@ -202,22 +201,11 @@ impl WrapMemo {
             .iter()
             .map(|r| r.properties.clone())
             .collect();
-        let prefix_width = prefix_measure(
-            paragraph,
-            default_font_size,
-            font_scale,
-            measurer,
-            &no_chain,
-        );
+        let sizes = (default_font_size, font_scale);
+        let part_width = part_measure(paragraph, sizes, measurer, &no_chain);
+        let part_steps = part_advances(paragraph, sizes, measurer, &no_chain);
         let ruler = TabRuler::new(&paragraph.properties);
-        let filler = filler(
-            paragraph,
-            column,
-            (default_font_size, font_scale),
-            (measurer, &no_chain),
-            &ruler,
-            &prefix_width,
-        );
+        let filler = filler(paragraph, column, &ruler, (&part_width, &part_steps));
         // The entry this paragraph was last wrapped as, taken out while the lines are laid.
         let earlier = {
             let mut entries = self.lock();
@@ -236,7 +224,7 @@ impl WrapMemo {
                     FillState::default(),
                     Vec::new(),
                     &mut |state, count| {
-                        marks.push((count, state.clone()));
+                        marks.push((count, state));
                         Fill::Go
                     },
                 );
@@ -296,18 +284,18 @@ impl WrapMemo {
         let tail = same.tail(tokens, &earlier.tokens, head, shift);
         let ends_alike = tokens.last().is_some_and(|t| t.force_break)
             == earlier.tokens.last().is_some_and(|t| t.force_break);
-        // The last line end the filling reached before it took a changed token.
+        // The last line end the filling reached before it looked at a changed token.
         let from = earlier
             .marks
             .iter()
-            .rposition(|(_, state)| state.next <= head);
+            .rposition(|(_, state)| state.read <= head);
         let (mut marks, start_lines, state) = match from {
             Some(at) => {
-                let (count, state) = &earlier.marks[at];
+                let (count, state) = earlier.marks[at];
                 (
                     earlier.marks[..=at].to_vec(),
-                    earlier.lines[..*count].to_vec(),
-                    state.clone(),
+                    earlier.lines[..count].to_vec(),
+                    state,
                 )
             }
             None => (Vec::new(), Vec::new(), FillState::default()),
@@ -319,8 +307,8 @@ impl WrapMemo {
         let (n, m) = (tokens.len(), earlier.tokens.len());
         let mut met: Option<(usize, usize)> = None;
         let (mut lines, stopped) = filler.fill(tokens, state, start_lines, &mut |state, count| {
-            marks.push((count, state.clone()));
-            if !ends_alike || state.next + tail < n {
+            marks.push((count, state));
+            if !ends_alike || state.next + tail < n || state.next >= n {
                 return Fill::Go;
             }
             // The state's place in the earlier tokens: the same count of tokens to come.
@@ -330,7 +318,7 @@ impl WrapMemo {
             let found = earlier
                 .marks
                 .iter()
-                .position(|(_, held)| held.next == next && same.state(state, held, shift));
+                .position(|(_, held)| held.next == next && held.cut == state.cut);
             match found {
                 Some(at) => {
                     met = Some((at, count));
@@ -348,8 +336,14 @@ impl WrapMemo {
             self.lines_reused
                 .fetch_add((start + reused.len()) as u64, Ordering::Relaxed);
             lines.extend(reused.iter().map(|line| shift.line(line)));
-            for (held, state) in &earlier.marks[at + 1..] {
-                marks.push((held - held_count + count, shift.state(state, n, m)));
+            let looked_at = marks.last().map_or(0, |(_, state)| state.read);
+            for &(held, state) in &earlier.marks[at + 1..] {
+                let moved = FillState {
+                    next: state.next + n - m,
+                    cut: state.cut,
+                    read: (state.read + n - m).max(looked_at),
+                };
+                marks.push((held - held_count + count, moved));
             }
         } else {
             self.lines_reused.fetch_add(start as u64, Ordering::Relaxed);
@@ -536,29 +530,12 @@ impl Shift {
         earlier.checked_add_signed(self.runs)
     }
 
-    fn token(self, token: &Token) -> Token {
-        let mut moved = token.clone();
-        moved.run_index = self.run(token.run_index).unwrap_or(token.run_index);
-        moved
-    }
-
     fn line(self, line: &WrappedLine) -> WrappedLine {
         let mut moved = line.clone();
         for segment in &mut moved.segments {
             segment.source_run = self.run(segment.source_run).unwrap_or(segment.source_run);
         }
         moved
-    }
-
-    /// An earlier state as it stands over the tokens now, `n` of them where there were `m`.
-    fn state(self, state: &FillState, n: usize, m: usize) -> FillState {
-        FillState {
-            next: state.next + n - m,
-            pushed: state.pushed.as_ref().map(|t| self.token(t)),
-            current_line: state.current_line.iter().map(|t| self.token(t)).collect(),
-            current_width: state.current_width,
-            opened_by_wrap: state.opened_by_wrap,
-        }
     }
 }
 
@@ -575,7 +552,6 @@ impl Same<'_> {
         shift.run(before.run_index) == Some(now.run_index)
             && now.text == before.text
             && now.width.to_bits() == before.width.to_bits()
-            && now.breakable == before.breakable
             && now.force_break == before.force_break
             && now.no_break_before == before.no_break_before
             && now.atomic == before.atomic
@@ -602,23 +578,6 @@ impl Same<'_> {
             .take_while(|(a, b)| self.token(a, b, shift))
             .count()
     }
-
-    /// Whether the filling stands now where it stood before, over the same tokens to come.
-    fn state(&self, now: &FillState, before: &FillState, shift: Shift) -> bool {
-        now.current_width.to_bits() == before.current_width.to_bits()
-            && now.opened_by_wrap == before.opened_by_wrap
-            && now.current_line.len() == before.current_line.len()
-            && now
-                .current_line
-                .iter()
-                .zip(&before.current_line)
-                .all(|(a, b)| self.token(a, b, shift))
-            && match (&now.pushed, &before.pushed) {
-                (None, None) => true,
-                (Some(a), Some(b)) => self.token(a, b, shift),
-                _ => false,
-            }
-    }
 }
 
 /// The bytes an entry holds, counted roughly: its tokens, its lines and its states.
@@ -631,10 +590,6 @@ fn entry_bytes(entry: &Entry) -> usize {
         .flat_map(|l| &l.segments)
         .map(|s| size_of::<LineSegment>() + s.text.capacity())
         .sum();
-    let marks: usize = entry
-        .marks
-        .iter()
-        .map(|(_, s)| size_of::<FillState>() + s.current_line.iter().map(token).sum::<usize>())
-        .sum();
+    let marks = entry.marks.len() * size_of::<(usize, FillState)>();
     tokens + lines + marks + entry.runs.len() * size_of::<RunProperties>() + size_of::<Entry>()
 }

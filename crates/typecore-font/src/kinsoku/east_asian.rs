@@ -148,6 +148,11 @@ impl EastAsianBreaking {
     /// - `zh-TW`: `¢ ￠ ″`. A `zh-TW` run held every one of those forms and
     ///   `′` back.
     ///
+    /// The dashes `–` and `—` open a line in a `ja-JP` run: measured in
+    /// PowerPoint 16.114 for Mac, Arial at 14 pt, `가가가–가가가` and
+    /// `日日日—日日日` in a column that holds the three characters and not the
+    /// dash (`testing/powerpoint-probes/line-breaks`, `broken-words`).
+    ///
     /// The middle dot `·` (U+00B7), which only the two Chinese sets list
     /// as no-start, opens a line in `ko-KR` and `ja-JP` runs: measured in
     /// PowerPoint 16.113.3 for Mac with a presentation-level
@@ -187,8 +192,10 @@ impl EastAsianBreaking {
             Self::Off => false,
             Self::Korean => !Self::korean_keeps_off_start(ch),
             Self::Japanese => {
-                matches!(ch, '>' | '〗' | '〙' | '〛' | '～' | '·' | '¢' | '…')
-                    || VERTICAL_CLOSING.contains(ch)
+                matches!(
+                    ch,
+                    '>' | '〗' | '〙' | '〛' | '～' | '·' | '¢' | '…' | '–' | '—'
+                ) || VERTICAL_CLOSING.contains(ch)
             }
             Self::Chinese => chinese(ch) || ch == '′' || VERTICAL_CLOSING.contains(ch),
             Self::TraditionalChinese => {

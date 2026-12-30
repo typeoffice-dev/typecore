@@ -111,6 +111,16 @@ pub(crate) fn is_decimal_separator(ch: char, lang: Option<&str>) -> bool {
     }
 }
 
+/// Whether `ch`, in text of the language `lang`, sets the thousands of a
+/// number apart, so a decimal tab stop reads on past it.
+pub(crate) fn is_digit_grouping(ch: char, lang: Option<&str>) -> bool {
+    match ch {
+        ',' => grouping(lang) == Grouping::Comma,
+        '.' => grouping(lang) == Grouping::Dot,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

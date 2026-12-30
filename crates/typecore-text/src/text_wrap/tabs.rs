@@ -1,6 +1,7 @@
 //! Tab stops, decimal alignment and the widths a line's tokens take.
 
 use super::*;
+use crate::decimal::{is_decimal_separator, is_digit_grouping};
 
 /// A paragraph's tab stops in px from the inset, in order, and the
 /// spacing of the default stops that follow them.
@@ -34,8 +35,9 @@ pub(super) enum TabPlacement {
     Far,
     /// The text is centred on the stop.
     Centre,
-    /// The left edge of the text's decimal separator is on the stop, or,
-    /// with no separator, the text's right edge.
+    /// The left edge of the text's decimal separator is on the stop, or the
+    /// end of its first number ([`before_decimal`]), or, with neither, the
+    /// text's right edge.
     Decimal,
 }
 
@@ -66,7 +68,7 @@ impl TabRuler {
     /// How far a tab standing at `pos` moves the pen while its line is
     /// still filling. A stop taking the text's near edge has its advance
     /// known where the tab stands; the other placements depend on what
-    /// follows, so they take no room until [`finish_line`] settles them.
+    /// follows, so they take no room until [`settle_tabs`] settles them.
     pub(super) fn provisional_advance(&self, pos: f64) -> f64 {
         match self.next_stop(pos) {
             (stop, TabPlacement::Near) => stop - pos,
@@ -92,58 +94,70 @@ impl TabRuler {
     }
 }
 
-/// Settles every tab of a finished line at its stop and returns the
-/// line's segments. A right stop ends the text after it at the stop, a
-/// centred one centres it there, and a decimal one puts the left edge
-/// of the text's first decimal separator on it, or ends the text there
-/// when it holds none; the text after a tab runs to the next tab or the
-/// line's end, without the spaces a break left there. `prefix_width`
-/// measures the part of a token before its separator.
-pub(super) fn finish_line(
-    line: &mut [Token],
-    runs: &[typecore_font::text_model::TextRun],
-    line_start: f64,
+/// Settles every tab among `pieces`, a line that starts at `start` and ends
+/// no further than `end`, and answers where the pen stands behind them.
+///
+/// A right stop ends the text after the tab at the stop, a centred one
+/// centres it there, and a decimal one puts the text's decimal separator on
+/// it ([`before_decimal`]); the text after a tab runs to the next tab, or to
+/// the line's end without the spaces that end it there. `goes_on` says that
+/// another tab follows the pieces. Text that a stop would carry past the
+/// line's end stands with its end there, and a tab never moves the pen back.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/line-ends`,
+/// 210 pt wide): `two three` behind a right or a centred stop at 230 pt ended
+/// at 210, and `two three four five six seven` behind a centred one at 150 pt
+/// ended there too.
+pub(super) fn settle_tabs(
+    pieces: &mut [Piece<'_>],
+    runs: &[TextRun],
+    (start, end): (f64, f64),
+    goes_on: bool,
     ruler: &TabRuler,
-    prefix_width: &dyn Fn(&Token, &str) -> f64,
-) -> Vec<LineSegment> {
-    let mut pos = line_start;
-    for i in 0..line.len() {
-        if is_tab(&line[i]) {
+    part_width: &PartWidth<'_>,
+) -> f64 {
+    let mut pos = start;
+    for i in 0..pieces.len() {
+        if is_tab(pieces[i].token) {
             let (stop, placement) = ruler.next_stop(pos);
-            let run: Vec<&Token> = line[i + 1..].iter().take_while(|t| !is_tab(t)).collect();
-            let reaches_end = i + 1 + run.len() == line.len();
+            let run = &pieces[i + 1..];
+            let run = &run[..run
+                .iter()
+                .position(|p| is_tab(p.token))
+                .unwrap_or(run.len())];
+            let reaches_end = !goes_on && i + 1 + run.len() == pieces.len();
             let kept = if reaches_end {
                 run.iter()
-                    .rposition(|t| t.atomic || !is_space_only(&t.text))
+                    .rposition(|p| !is_space(p.token))
                     .map_or(0, |last| last + 1)
             } else {
                 run.len()
             };
-            let follow: f64 = run[..kept].iter().map(|t| t.width).sum();
-            line[i].width = match placement {
+            let run = &run[..kept];
+            let follow: f64 = run.iter().map(|p| p.width).sum();
+            pieces[i].width = match placement {
                 TabPlacement::Near => stop - pos,
-                TabPlacement::Centre => (stop - pos - follow / 2.0).max(0.0),
-                TabPlacement::Far => (stop - pos - follow).max(0.0),
+                TabPlacement::Centre => ((stop - follow / 2.0).min(end - follow) - pos).max(0.0),
+                TabPlacement::Far => (stop.min(end) - pos - follow).max(0.0),
                 TabPlacement::Decimal => {
-                    let before = before_decimal_separator(&run[..kept], runs, prefix_width)
-                        .unwrap_or(follow);
+                    let before = before_decimal(run, runs, part_width).unwrap_or(follow);
                     // A number reads left to right in either direction,
                     // so in a right-to-left line the part before the
                     // separator lies on the far side of the stop.
                     let near = if ruler.rtl { follow - before } else { before };
-                    (stop - pos - near).max(0.0)
+                    ((stop - near).min(end - follow) - pos).max(0.0)
                 }
             };
         }
-        pos += line[i].width;
+        pos += pieces[i].width;
     }
-    line_segments(line, runs)
+    pos
 }
 
 /// The width of `text` set in `run`'s properties, measured as a token of
 /// the run is.
 pub(super) fn text_width(
-    run: &typecore_font::text_model::TextRun,
+    run: &TextRun,
     text: &str,
     default_font_size: f64,
     font_scale: f64,
@@ -154,10 +168,7 @@ pub(super) fn text_width(
         return 0.0;
     }
     let font_size = effective_font_size(&run.properties, default_font_size, font_scale);
-    let style = FontStyle {
-        bold: run.properties.bold.unwrap_or(false),
-        italic: run.properties.italic.unwrap_or(false),
-    };
+    let style = style_of(&run.properties);
     let chain = chain_for_run(&run.properties);
     tracked_run_width(
         measurer,
@@ -169,30 +180,57 @@ pub(super) fn text_width(
     )
 }
 
-/// The width of the text in `run` before its first decimal separator, or
-/// `None` when it holds none. Each character is judged in the language
-/// of its own run, as `PowerPoint` does: `1` in an `en-US` run followed
-/// by `,5` in a `de-DE` one aligns on the comma.
-pub(super) fn before_decimal_separator(
-    run: &[&Token],
-    runs: &[typecore_font::text_model::TextRun],
-    prefix_width: &dyn Fn(&Token, &str) -> f64,
+/// How wide the text of `line` is up to what a decimal stop aligns on: its
+/// first decimal separator, or the end of its first number where that comes
+/// before one; `None` where it holds neither or its first number ends it. A
+/// number is digits with the signs that set its thousands apart between them.
+/// Each character is judged in the language of its own run, as `PowerPoint`
+/// does: `1` in an `en-US` run followed by `,5` in a `de-DE` one aligns on the
+/// comma.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/line-ends`,
+/// `decimal-stops`): `$1,234 two`, `12% two`, `12:30` and `5 5 5.5` stood with
+/// the end of `1,234`, `12`, `12` and the first `5` on the stop, `.5`, `12.`,
+/// `one. two` and `a.b.c` with their first dot, and a text with no digit and
+/// no separator with its end.
+pub(super) fn before_decimal(
+    line: &[Piece<'_>],
+    runs: &[TextRun],
+    part_width: &PartWidth<'_>,
 ) -> Option<f64> {
+    let language = |piece: &Piece<'_>| {
+        runs.get(piece.token.run_index)
+            .and_then(|run| run.properties.lang.as_deref())
+    };
+    let digit_opens = |rest: &str, at: usize| {
+        let mut pieces = line[at + 1..].iter().map(|p| (p.token.atomic, p.text));
+        let next = rest.chars().next().or_else(|| {
+            let (atomic, text) = pieces.next()?;
+            text.chars().next().filter(|_| !atomic)
+        });
+        next.is_some_and(|ch| ch.is_ascii_digit())
+    };
     let mut width = 0.0;
-    for token in run {
-        if !token.atomic {
-            let lang = runs
-                .get(token.run_index)
-                .and_then(|r| r.properties.lang.as_deref());
-            if let Some((at, _)) = token
-                .text
-                .char_indices()
-                .find(|(_, ch)| crate::decimal::is_decimal_separator(*ch, lang))
-            {
-                return Some(width + prefix_width(token, &token.text[..at]));
+    let mut in_number = false;
+    for (index, piece) in line.iter().enumerate() {
+        if piece.token.atomic {
+            if in_number {
+                return Some(width);
+            }
+        } else {
+            let lang = language(piece);
+            for (at, ch) in piece.text.char_indices() {
+                let grouped = in_number
+                    && is_digit_grouping(ch, lang)
+                    && digit_opens(&piece.text[at + ch.len_utf8()..], index);
+                if ch.is_ascii_digit() {
+                    in_number = true;
+                } else if is_decimal_separator(ch, lang) || (in_number && !grouped) {
+                    return Some(width + part_width(piece.token, &piece.text[..at]));
+                }
             }
         }
-        width += token.width;
+        width += piece.width;
     }
     None
 }
@@ -216,25 +254,45 @@ pub(super) fn hangs_at_end(
     room: f64,
     line_has_text: bool,
     language: Option<&str>,
-    prefix_width: &dyn Fn(&Token, &str) -> f64,
+    part_width: &PartWidth<'_>,
 ) -> bool {
     let Some((at, mark)) = token.text.char_indices().next_back() else {
         return false;
     };
-    if !EastAsianBreaking::of_language(language).hangs(mark) {
+    if token.atomic || !EastAsianBreaking::of_language(language).hangs(mark) {
         return false;
     }
     if at == 0 {
         return line_has_text;
     }
-    let rest = &token.text[..at];
-    !is_space_only(rest) && prefix_width(token, rest) <= room
+    part_width(token, &token.text[..at]) <= room
 }
 
+/// Whether `ch` stands past the end of a line and takes no room there, the
+/// line breaking behind it: a space, an en space, an em space and an
+/// ideographic space. Every other space is as wide at a line's end as inside
+/// it, and no line breaks at one; a tab takes the room to its stop.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/line-breaks`,
+/// `break-marks` and `line-tails`): one and two of each behind a word at the end
+/// of its paragraph, before a break and where the line wraps, in lines aligned to
+/// the right and centred.
+pub(crate) fn hangs_past_line(ch: char) -> bool {
+    matches!(ch, ' ' | '\u{2002}' | '\u{2003}' | '\u{3000}')
+}
+
+/// Whether `cp` is white space a line breaks at: a space that hangs past its
+/// line ([`hangs_past_line`]), a tab, a line break or a carriage return.
 pub(super) fn is_whitespace(cp: u32) -> bool {
-    matches!(cp, 0x20 | 0x09 | 0x0A | 0x0D)
+    matches!(cp, 0x09 | 0x0A | 0x0D) || char::from_u32(cp).is_some_and(hangs_past_line)
 }
 
 pub(super) fn is_space_only(text: &str) -> bool {
     text.chars().all(|c| is_whitespace(c as u32))
+}
+
+/// Whether `token` is spaces that hang past the end of a line: not a tab, not
+/// a forced break and not a run that measures itself.
+pub(super) fn is_space(token: &Token) -> bool {
+    !token.atomic && !token.force_break && !is_tab(token) && is_space_only(&token.text)
 }

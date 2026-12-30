@@ -283,7 +283,8 @@ fn a_word_split_by_character_wraps_later_chunks_to_the_column() {
     assert_eq!(out[2].chars().count(), 7, "{out:?}");
 }
 
-fn tab_advances(text: &str, stops: &[(i64, TabStopAlignment)], column: &WrapColumn) -> Vec<f64> {
+/// `text` with tab stops at `stops`, each so many px in.
+fn stopped(text: &str, stops: &[(i64, TabStopAlignment)]) -> Paragraph {
     let props = ParagraphProperties {
         tab_stops: stops
             .iter()
@@ -294,12 +295,153 @@ fn tab_advances(text: &str, stops: &[(i64, TabStopAlignment)], column: &WrapColu
             .collect(),
         ..ParagraphProperties::default()
     };
-    wrap_paragraph_with_first_line(&paragraph(text, props), column, 18.0, 1.0, &TenPx, &|_| {
-        None
-    })
-    .iter()
-    .flat_map(|line| line.segments.iter().filter_map(|s| s.tab_advance))
-    .collect()
+    paragraph(text, props)
+}
+
+fn tab_advances(text: &str, stops: &[(i64, TabStopAlignment)], column: &WrapColumn) -> Vec<f64> {
+    wrap_paragraph_with_first_line(&stopped(text, stops), column, 18.0, 1.0, &TenPx, &|_| None)
+        .iter()
+        .flat_map(|line| line.segments.iter().filter_map(|s| s.tab_advance))
+        .collect()
+}
+
+/// A line may end before a tab and not behind one, so a tab goes down with
+/// the text it sets; a word that finds no room behind it there is cut
+/// (`testing/powerpoint-probes/line-ends`, `last-tabs`).
+#[test]
+fn a_line_breaks_before_a_tab_and_not_behind_one() {
+    let set = |text: &str, wide: f64| {
+        let stops = [(60, TabStopAlignment::L)];
+        lines(&stopped(text, &stops), &WrapColumn::new(wide))
+    };
+    // `abc` ends 30 px in and `defg` runs from 60 to 100.
+    assert_eq!(set("abc\tdefg", 100.0), ["abc\tdefg"]);
+    assert_eq!(set("abc\tdefg", 95.0), ["abc", "\tdef", "g"]);
+    assert_eq!(set("abc\tde fg", 95.0), ["abc\tde", "fg"]);
+    assert_eq!(set("abcdefghi\tde", 95.0), ["abcdefghi", "\tde"]);
+}
+
+/// Text that a right, a centred or a decimal stop would set past the end of
+/// its line ends there (`testing/powerpoint-probes/line-ends`, `last-tabs`
+/// and `decimal-stops`).
+#[test]
+fn text_a_stop_would_set_past_the_line_ends_at_its_end() {
+    let column = WrapColumn::new(100.0);
+    // `ab` is 20 px and the text behind the tab 40, so it starts 60 px in.
+    for (text, stop) in [
+        ("ab\tcdef", (120, TabStopAlignment::R)),
+        ("ab\tcdef", (95, TabStopAlignment::Ctr)),
+        ("ab\t1.25", (95, TabStopAlignment::Dec)),
+    ] {
+        assert_eq!(tab_advances(text, &[stop], &column), [40.0], "{stop:?}");
+    }
+}
+
+/// A decimal stop takes the first decimal separator of the text, or, before
+/// one, the end of its first number, or the end of a text without either
+/// (`testing/powerpoint-probes/line-ends`, `decimal-stops`).
+#[test]
+fn a_decimal_stop_takes_the_first_separator_or_the_end_of_the_first_number() {
+    // The stop is 300 px in, `a` 10 px long.
+    let before_the_stop = |text: &str| {
+        let mut p = stopped(&format!("a\t{text}"), &[(300, TabStopAlignment::Dec)]);
+        p.runs[0].properties.lang = Some("en-US".to_owned());
+        let column = WrapColumn::new(1000.0);
+        let out = wrap_paragraph_with_first_line(&p, &column, 18.0, 1.0, &TenPx, &|_| None);
+        let advance = out[0].segments.iter().find_map(|s| s.tab_advance);
+        290.0 - advance.expect("the tab has an advance")
+    };
+    for (text, before) in [
+        ("12345.5 kg", 50.0),
+        ("12 34.5", 20.0),
+        ("12% kg", 20.0),
+        ("$1,234 kg", 60.0),
+        ("-12.5 kg", 30.0),
+        ("12:30", 20.0),
+        ("abc 12.5", 55.0),
+        ("a.b.c", 10.0),
+        ("abc", 30.0),
+    ] {
+        assert_eq!(before_the_stop(text), before, "{text}");
+    }
+}
+
+/// The plain, the en, the em and the ideographic space hang past a line's
+/// end. Every other space holds its words together and takes its room
+/// (`testing/powerpoint-probes/line-breaks`, `line-tails`).
+#[test]
+fn four_spaces_hang_past_a_lines_end_and_the_others_hold_a_word_together() {
+    // `aaa bbb` is 65 px.
+    let set = |space: char| {
+        let text = format!("aaa bbb{space}c");
+        lines(
+            &paragraph(&text, ParagraphProperties::default()),
+            &WrapColumn::new(66.0),
+        )
+    };
+    for hangs in [' ', '\u{2002}', '\u{2003}', '\u{3000}'] {
+        assert_eq!(set(hangs), ["aaa bbb", "c"], "{hangs:?}");
+    }
+    for holds in ['\u{a0}', '\u{2004}', '\u{2007}', '\u{2009}', '\u{202f}'] {
+        let word = format!("bbb{holds}c");
+        assert_eq!(set(holds), ["aaa", word.as_str()], "{holds:?}");
+    }
+}
+
+/// A mark does not hang where the line behind it would open with one that may
+/// open none: the letter before it goes down with both.
+#[test]
+fn a_mark_hangs_only_where_a_line_may_open_behind_it() {
+    let set = |text: &str| {
+        let mut p = paragraph(text, ParagraphProperties::default());
+        p.runs[0].properties.lang = Some("ja-JP".to_owned());
+        lines(&p, &WrapColumn::new(50.0))
+    };
+    assert_eq!(set("日日日日日。日日"), ["日日日日日。", "日日"]);
+    assert_eq!(set("日日日日日。」日日"), ["日日日日", "日。」日日"]);
+    assert_eq!(set("日日日日日。\n日日"), ["日日日日日。", "日日"]);
+}
+
+/// Behind a hyphen a line opens with a mark it opens with nowhere else, and
+/// a no-break space opens no line behind a space
+/// (`testing/powerpoint-probes/line-breaks`, `line-foots`).
+#[test]
+fn a_mark_opens_a_line_behind_a_hyphen_and_a_no_break_space_none_behind_a_space() {
+    // `nn nnn-` is 65 px.
+    let set = |text: &str, lang: &str| {
+        let mut p = paragraph(text, ParagraphProperties::default());
+        p.runs[0].properties.lang = Some(lang.to_owned());
+        lines(&p, &WrapColumn::new(70.0))
+    };
+    for lang in ["en-US", "ja-JP", "ko-KR"] {
+        assert_eq!(set("nn nnn-」日日", lang), ["nn nnn-", "」日日"], "{lang}");
+        assert_eq!(
+            set("nn nnn \u{a0}nn", lang),
+            ["nn", "nnn \u{a0}nn"],
+            "{lang}"
+        );
+    }
+}
+
+/// A word longer than its line starts a line and is cut where the width runs
+/// out, whatever signs stand in it (`testing/powerpoint-probes/line-breaks`,
+/// `long-word-marks`).
+#[test]
+fn a_word_longer_than_its_line_is_cut_at_the_letter() {
+    let mut p = paragraph(
+        "日日「Donaudampfschifffahrt」日",
+        ParagraphProperties::default(),
+    );
+    p.runs[0].properties.lang = Some("ja-JP".to_owned());
+    assert_eq!(
+        lines(&p, &WrapColumn::new(100.0)),
+        ["日日", "「Donaudamp", "fschifffah", "rt」日"]
+    );
+    let cut = paragraph("aa (bbbbbb).bbbbbbbbbb", ParagraphProperties::default());
+    assert_eq!(
+        lines(&cut, &WrapColumn::new(80.0)),
+        ["aa", "(bbbbbb)", ".bbbbbbb", "bbb"]
+    );
 }
 
 /// `PowerPoint` sets `Name\tRole\tScore` on a left stop at 288 px and

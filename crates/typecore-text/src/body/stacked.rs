@@ -112,6 +112,7 @@ fn column_lines(
                     paragraph: column.paragraph,
                     start: start_of(column),
                     end,
+                    hyphenated: false,
                     width: column.length,
                     height: column.pitch,
                     advance: column.pitch,

@@ -4,33 +4,30 @@
 
 //! Greedy paragraph line-wrap with CJK character-boundary breaks.
 //!
-//! Mirrors 1:1. The algorithm:
+//! The algorithm:
 //!
 //! 1. Tokenize each run by splitting on whitespace / CJK boundaries:
-//!    spaces become standalone breakable tokens, each Han, kana or
+//!    spaces and tabs become tokens of their own, each Han, kana or
 //!    Hangul character is its own token, and Latin sequences form word
-//!    tokens. A run whose East Asian language is Korean sets every word
-//!    whole instead, Hangul and Han alike, so an 어절 stays whole unless
-//!    it cannot fit its column at all. Measured in PowerPoint 16.113 for
-//!    Mac (Malgun Gothic, 16 pt, 2.2 and 3.1 inch columns): a run with no
-//!    `lang`, or with `en-US`, `ja-JP`, `zh-CN` or `zh-TW`, breaks
-//!    Hangul between any two syllables (`기술은필` / `요치`); `ko-KR`, or
-//!    `altLang` `ko-KR`, breaks it between words. Embedded `\n` produces
-//!    a `force_break` token.
-//! 2. Greedy layout: append tokens until adding the next would exceed
-//!    `available_width`, then break before / at the token depending on
-//!    its `breakable` flag.
-//! 3. Kinsoku: a break the CJK line-breaking restrictions forbid moves
-//!    one position earlier, so a closing bracket never opens a line and
-//!    an opening one never closes it. See [`typecore_font::kinsoku`]. A break
-//!    with no opportunity behind it moves the same way: one before a
-//!    hyphen touching the character before it, and one at a run boundary
-//!    inside a word.
-//!    A wrapped line never opens with the whitespace it broke at.
-//! 4. Empty-line + non-breakable token: split by character with
-//!    `split_token_by_chars`.
-//! 5. Merge consecutive same-run tokens into [`LineSegment`]s and trim
-//!    trailing whitespace.
+//!    tokens, cut behind each of their hyphens. A run whose East Asian
+//!    language is Korean sets every word whole instead, Hangul and Han
+//!    alike, so an 어절 stays whole unless it cannot fit its column at
+//!    all. Measured in PowerPoint 16.113 for Mac (Malgun Gothic, 16 pt,
+//!    2.2 and 3.1 inch columns): a run with no `lang`, or with `en-US`,
+//!    `ja-JP`, `zh-CN` or `zh-TW`, breaks Hangul between any two
+//!    syllables (`기술은필` / `요치`); `ko-KR`, or `altLang` `ko-KR`,
+//!    breaks it between words. Embedded `\n` produces a `force_break`
+//!    token.
+//! 2. Mark the tokens a line may not open with: where the CJK
+//!    line-breaking restrictions forbid it, so a closing bracket never
+//!    opens a line and an opening one never closes it (see
+//!    [`typecore_font::kinsoku`]), at a run boundary inside a word, and
+//!    behind a tab.
+//! 3. Greedy layout: a line takes tokens until one does not fit and ends
+//!    at the last place it may, or, where it has none, at the letter its
+//!    width runs out at ([`Filler`]).
+//! 4. Merge consecutive same-run tokens into [`LineSegment`]s and leave
+//!    out the spaces a line ends in ([`hangs_past_line`]).
 //!
 //! `text-wrap` algorithm - paragraph runs to wrapped output lines.
 //!
@@ -43,7 +40,7 @@
 //! callers that have not yet plugged in an opentype-backed measurer.
 
 use typecore_font::text_model::{
-    Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TabStopAlignment,
+    Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TabStopAlignment, TextRun,
 };
 use typecore_units::Emu;
 
@@ -103,7 +100,8 @@ pub fn column_holding(width: f64) -> f64 {
 /// segments from the same run are merged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineSegment {
-    /// Fragment text (after whitespace trimming for trailing segments).
+    /// The run's text on the line, without the spaces the line ends in; a
+    /// soft hyphen the line breaks at reads as the hyphen drawn there.
     pub text: String,
     /// Source run properties (cloned). All fragments coming from the
     /// same run share equal `properties`.
@@ -132,16 +130,6 @@ pub struct WrappedLine {
     pub broken: bool,
 }
 
-impl WrappedLine {
-    /// A line of `segments` the text goes on from, or ends at.
-    pub(crate) fn of(segments: Vec<LineSegment>) -> Self {
-        Self {
-            segments,
-            broken: false,
-        }
-    }
-}
-
 /// The box a run occupies on its own, at the size the wrap sets it in,
 /// or `None` for an ordinary run measured from its characters.
 fn atomic_box(
@@ -164,7 +152,7 @@ fn atomic_box(
 /// run for having no text asks this instead.
 #[must_use]
 pub fn run_has_content(
-    run: &typecore_font::text_model::TextRun,
+    run: &TextRun,
     default_font_size: f64,
     font_scale: f64,
     measurer: &dyn TextMeasurer,
@@ -297,22 +285,11 @@ pub fn wrap_paragraph_with_first_line(
     ) else {
         return vec![WrappedLine::default()];
     };
-    let prefix_width = prefix_measure(
-        paragraph,
-        default_font_size,
-        font_scale,
-        measurer,
-        chain_for_run,
-    );
+    let sizes = (default_font_size, font_scale);
+    let part_width = part_measure(paragraph, sizes, measurer, chain_for_run);
+    let part_steps = part_advances(paragraph, sizes, measurer, chain_for_run);
     let ruler = TabRuler::new(&paragraph.properties);
-    let filler = filler(
-        paragraph,
-        column,
-        (default_font_size, font_scale),
-        (measurer, chain_for_run),
-        &ruler,
-        &prefix_width,
-    );
+    let filler = filler(paragraph, column, &ruler, (&part_width, &part_steps));
     filler
         .fill(&tokens, FillState::default(), Vec::new(), &mut |_, _| {
             Fill::Go
@@ -396,13 +373,12 @@ fn word_breaks(properties: &ParagraphProperties) -> WordBreaks {
     }
 }
 
-/// The width of the start of a token, measured as the token was.
-fn prefix_measure<'a>(
+/// The width of a part of a token of `paragraph`, measured as the token was.
+fn part_measure<'a>(
     paragraph: &'a Paragraph,
-    default_font_size: f64,
-    font_scale: f64,
+    (default_font_size, font_scale): (f64, f64),
     measurer: &'a dyn TextMeasurer,
-    chain_for_run: &'a dyn Fn(&RunProperties) -> Option<String>,
+    chain_for_run: &'a ChainFor<'a>,
 ) -> impl Fn(&Token, &str) -> f64 + 'a {
     move |token: &Token, text: &str| -> f64 {
         paragraph.runs.get(token.run_index).map_or(0.0, |run| {
@@ -415,6 +391,39 @@ fn prefix_measure<'a>(
                 chain_for_run,
             )
         })
+    }
+}
+
+/// How far each character of a part of a token of `paragraph` moves the pen.
+fn part_advances<'a>(
+    paragraph: &'a Paragraph,
+    (default_font_size, font_scale): (f64, f64),
+    measurer: &'a dyn TextMeasurer,
+    chain_for_run: &'a ChainFor<'a>,
+) -> impl Fn(&Token, &str) -> Vec<f64> + 'a {
+    move |token: &Token, text: &str| -> Vec<f64> {
+        paragraph
+            .runs
+            .get(token.run_index)
+            .map_or_else(Vec::new, |run| {
+                let props = &run.properties;
+                char_steps(
+                    measurer,
+                    text,
+                    effective_font_size(props, default_font_size, font_scale),
+                    style_of(props),
+                    props,
+                    chain_for_run(props).as_deref(),
+                )
+            })
+    }
+}
+
+/// How the letters of a run of `props` are styled.
+fn style_of(props: &RunProperties) -> FontStyle {
+    FontStyle {
+        bold: props.bold.unwrap_or(false),
+        italic: props.italic.unwrap_or(false),
     }
 }
 
@@ -436,31 +445,20 @@ pub(crate) fn hangs_marks(properties: &ParagraphProperties) -> bool {
 fn filler<'a>(
     paragraph: &'a Paragraph,
     column: &'a WrapColumn,
-    (default_font_size, font_scale): (f64, f64),
-    (measurer, chain_for_run): (&'a dyn TextMeasurer, &'a ChainFor<'a>),
     ruler: &'a TabRuler,
-    prefix_width: &'a dyn Fn(&Token, &str) -> f64,
+    (part_width, part_steps): (&'a PartWidth<'a>, &'a PartSteps<'a>),
 ) -> Filler<'a> {
     Filler {
         runs: &paragraph.runs,
         available_width: line_room(column.width).max(1.0),
         first_line_width: line_room(column.first_line_width).max(1.0),
-        kinsoku: &column.kinsoku,
         hanging: hangs_marks(&paragraph.properties),
         ruler,
         starts: (column.first_line_start, column.line_start),
-        default_font_size,
-        font_scale,
-        measurer,
-        chain_for_run,
-        prefix_width,
+        part_width,
+        part_steps,
     }
 }
-
-// The flags are independent properties of one token, not states of a
-// machine: a hard break, a break point, a line a token may not open, and
-// a run that measures itself can each be set without the others. Folding
-// them into an enum would have to enumerate the combinations.
 
 mod breaks;
 pub mod incremental;
@@ -498,6 +496,10 @@ mod kerned_break_tests;
 
 use breaks::*;
 use lines::*;
-pub(crate) use tabs::*;
+use tabs::*;
 use tokens::*;
+
+pub(crate) use breaks::shows;
+pub(crate) use tabs::hangs_past_line;
+pub(crate) use tokens::SOFT_HYPHEN;
 pub use tracking::*;

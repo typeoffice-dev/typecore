@@ -148,6 +148,9 @@ pub struct BlockLine {
     pub start: usize,
     /// See `start`.
     pub end: usize,
+    /// Whether the line breaks at a soft hyphen, its last character, which
+    /// it draws as a hyphen.
+    pub hyphenated: bool,
     /// The drawn width of the line's words in px, trailing spaces left out.
     pub width: f64,
     /// The room the line takes in the block's height, in px: for the

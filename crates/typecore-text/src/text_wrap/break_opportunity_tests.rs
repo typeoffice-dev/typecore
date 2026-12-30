@@ -154,10 +154,7 @@ fn an_opening_bracket_before_a_numeral_run_does_not_end_a_line() {
 
 #[test]
 fn a_middle_dot_before_a_numeral_run_does_not_end_a_line() {
-    assert_eq!(
-        numeral_lines("관련 참조(Ⅶ-3·Ⅶ-5)", 104.0),
-        ["관련", "참조(Ⅶ-3·Ⅶ-5)"]
-    );
+    assert_eq!(numeral_lines("관련 참조(Ⅶ·Ⅴ)", 80.0), ["관련", "참조(Ⅶ·Ⅴ)"]);
 }
 
 #[test]
@@ -166,32 +163,78 @@ fn a_group_wider_than_its_column_breaks_where_the_width_puts_it() {
     // has no break opportunity inside it and does not fit the column
     // on a line of its own, so it splits where the width does, as a
     // Korean word too wide for its column splits by character.
-    assert_eq!(numeral_lines("참조(Ⅶ-3·Ⅶ-5)", 79.0), ["참조(Ⅶ-3·Ⅶ", "-5)"]);
+    assert_eq!(numeral_lines("참조(Ⅶ·Ⅶ·Ⅴ)", 66.0), ["참조(Ⅶ·Ⅶ", "·Ⅴ)"]);
 }
 
 #[test]
-fn no_break_falls_before_a_hyphen_glued_to_a_numeral() {
+fn a_line_ends_behind_a_hyphen_whatever_stands_beside_it() {
+    // Over the boundary of two runs too: the numerals are runs of their
+    // own.
     assert_eq!(
-        numeral_lines("장애 시 처리 절차(Ⅳ-1 04 태스크 분배와 절체)", 136.0),
-        ["장애 시 처리", "절차(Ⅳ-1 04 태스크", "분배와 절체)"]
+        numeral_lines("관련 참조(Ⅶ-3·Ⅶ-5)", 104.0),
+        ["관련 참조(Ⅶ-", "3·Ⅶ-5)"]
     );
+    for lang in [None, KO, Some("ja-JP"), Some("zh-CN"), Some("en-US")] {
+        assert_eq!(
+            lines_of(&[("aa bb-cc", lang)], 50.0),
+            ["aa bb-", "cc"],
+            "{lang:?}"
+        );
+        assert_eq!(
+            lines_of(&[("aa 12\u{2013}34", lang)], 57.0),
+            ["aa 12\u{2013}", "34"],
+            "{lang:?}"
+        );
+    }
+    // A sign no line opens with in its language does behind a hyphen.
     assert_eq!(
-        numeral_lines("실측은 Ⅳ-2 03 절에 따른다", 60.0),
-        ["실측은", "Ⅳ-2 03", "절에", "따른다"]
-    );
-    assert_eq!(
-        numeral_lines("관련 참조(Ⅶ-3·Ⅶ-5)", 114.0),
-        ["관련", "참조(Ⅶ-3·Ⅶ-5)"]
+        lines_of(&[("aa bb-)c", Some("en-US"))], 50.0),
+        ["aa bb-", ")c"]
     );
 }
 
 #[test]
-fn no_break_falls_before_a_hyphen_glued_to_a_syllable() {
-    // UAX #14 LB21: no break before a hyphen-minus, whatever the
-    // run's language, so a run naming none holds it too.
+fn a_line_ends_before_a_hyphen_behind_an_east_asian_letter_except_in_korean() {
+    for lang in [None, Some("en-US"), Some("ja-JP"), Some("zh-CN")] {
+        assert_eq!(
+            lines_of(&[("가 나다-1", lang)], 53.0),
+            ["가 나다", "-1"],
+            "{lang:?}"
+        );
+    }
+    assert_eq!(lines_of(&[("가 나다-1", KO)], 53.0), ["가", "나다-1"]);
+}
+
+#[test]
+fn a_soft_hyphen_is_a_hyphen_where_a_line_ends_behind_it() {
+    let lines = |text: &str, width: f64| lines_of(&[(text, Some("en-US"))], width);
     assert_eq!(
-        lines_of(&[("가나다-1 라마", None)], 46.0),
-        ["가나", "다-1 라", "마"]
+        lines("aa bb\u{ad}bb", 50.0),
+        ["aa bb-", "bb"],
+        "the line breaks behind it"
+    );
+    assert_eq!(
+        lines("aa bb\u{ad}bb", 45.0),
+        ["aa", "bb\u{ad}bb"],
+        "its hyphen does not fit"
+    );
+    assert_eq!(
+        lines("aa bb\u{ad}\nbb", 50.0),
+        ["aa bb\u{ad}", "bb"],
+        "the author breaks the line"
+    );
+    assert_eq!(
+        lines("aa bb\u{ad} bb", 50.0),
+        ["aa bb\u{ad}", "bb"],
+        "the line breaks at a space"
+    );
+}
+
+#[test]
+fn a_word_that_opens_with_a_soft_hyphen_stays_whole() {
+    assert_eq!(
+        lines_of(&[("aa \u{ad}bbb", Some("en-US"))], 40.0),
+        ["aa", "\u{ad}bbb"]
     );
 }
 

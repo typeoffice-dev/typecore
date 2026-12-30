@@ -1,6 +1,7 @@
 //! Width, line height and ascender of heuristic and tabulated measurement.
 
 use super::*;
+use crate::fallback::is_default_ignorable;
 
 /// Returns the natural line-height ratio (in fontSize units) for the
 /// run's primary or East-Asian font.
@@ -54,7 +55,8 @@ pub fn get_ascender_ratio(font_family: Option<&str>, font_family_ea: Option<&str
 /// codepoints) maps onto an entry in [`crate::fallback_metrics`], the
 /// width is computed metric-accurately. Otherwise the per-character
 /// heuristic kicks in. `bold` widens Latin glyphs by the bold factor;
-/// CJK glyphs pass through.
+/// CJK glyphs pass through. A character that draws nothing (a joiner, a
+/// soft hyphen) has no width, whatever a table holds for it.
 #[must_use]
 pub fn measure_text_width(
     text: &str,
@@ -85,7 +87,7 @@ pub fn measure_text_width(
         .filter(|r| *r > 0.0);
 
     let mut total = 0.0_f64;
-    for ch in text.chars() {
+    for ch in text.chars().filter(|ch| !is_default_ignorable(*ch)) {
         let cp = ch as u32;
         let is_ea = is_cjk_codepoint(cp);
         let metrics = if is_ea && ea_metrics.is_some() {

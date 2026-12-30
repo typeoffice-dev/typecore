@@ -354,6 +354,96 @@ fn a_paragraph_with_forced_breaks_and_a_word_wider_than_its_column_lays_out_as_d
     ));
 }
 
+/// What the paragraphs of [`a_paragraph_of_every_kind_of_break_lays_out_as_drawn_whole`] are
+/// put together from and what is typed into them.
+const PARTS: [&str; 24] = [
+    "a",
+    "of",
+    "well-known",
+    "re\u{ad}mark\u{ad}able",
+    "\u{ad}b",
+    "1-2",
+    "3.5",
+    "1,250.75",
+    "x\u{2014}y",
+    " ",
+    " ",
+    "  ",
+    "\t",
+    "\t",
+    "\n",
+    "\u{a0}",
+    "\u{2009}",
+    "한글",
+    "가나다라마",
+    "日本語。",
+    "」",
+    "(",
+    "Donaudampfschifffahrtselektrizitätenhauptbetriebswerk",
+    ",",
+];
+
+#[test]
+fn a_paragraph_of_every_kind_of_break_lays_out_as_drawn_whole() {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut pick = |among: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap_or(0) % among
+    };
+    let stops = [
+        &[][..],
+        &[(60, TabStopAlignment::L), (170, TabStopAlignment::R)][..],
+        &[(90, TabStopAlignment::Ctr), (190, TabStopAlignment::Dec)][..],
+    ];
+    let mut reused = 0;
+    for (stops, lang) in stops
+        .into_iter()
+        .zip([Some("en-US"), Some("ko-KR"), Some("ja-JP")])
+    {
+        let properties = ParagraphProperties {
+            tab_stops: stops
+                .iter()
+                .map(|(px, alignment)| TabStop {
+                    position: Emu::new(px * 9525),
+                    alignment: *alignment,
+                })
+                .collect(),
+            ..ParagraphProperties::default()
+        };
+        let text: String = (0..50).map(|_| PARTS[pick(PARTS.len())]).collect();
+        let mut b = body_of(&[&text], &properties);
+        b.paragraphs[0].runs[0].properties.lang = lang.map(str::to_owned);
+        // A column narrower than the longest word.
+        b.body_properties.margin_right = Emu::new(420 * 9525);
+        let mut edits = vec![b];
+        for _ in 0..40 {
+            let before = edits.last().expect("the series holds a body");
+            let length = before.paragraphs[0].runs[0].text.chars().count();
+            let (at, remove) = (pick(length + 1), pick(4));
+            let after = edited(before, 0, at, remove, PARTS[pick(PARTS.len())]);
+            edits.push(after);
+        }
+        reused += holds(&edits).wrap.lines_reused;
+    }
+    assert!(reused > 0, "no line was taken over");
+}
+
+/// The two marks of `日。」` stand at each place of a line in turn, and each is typed over with a
+/// letter: whether the full stop hangs past a line's end is decided by the mark behind it, and a
+/// line that ends before the three was decided by the first mark, which did not fit.
+#[test]
+fn a_mark_typed_over_behind_a_line_that_ended_before_it_lays_out_as_drawn_whole() {
+    for before in 1..=60 {
+        let text = format!("{}。」{}", "日".repeat(before), "日".repeat(70));
+        let body = paragraph_in(&text, Some("ja-JP"));
+        for mark in [before, before + 1] {
+            edit_work(&body, (mark, 1, "日"));
+        }
+    }
+}
+
 #[test]
 fn a_vertical_body_lays_out_as_drawn_whole() {
     let text = long(KOREAN, 400);

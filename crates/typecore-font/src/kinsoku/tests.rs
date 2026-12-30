@@ -412,3 +412,18 @@ fn some_marks_are_held_by_one_chinese_or_japanese_run_and_not_by_another() {
     }
     assert!(forbids_break_for('＄', '5', &rules, Some("ja-JP")));
 }
+
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/line-breaks`,
+/// `broken-words`): `가가가–가가가` and `日日日—日日日` in a column of three characters.
+#[test]
+fn a_japanese_line_opens_on_a_dash() {
+    let rules = Kinsoku::level(KinsokuLevel::Strict);
+    for dash in ['–', '—'] {
+        for word in ['가', '日'] {
+            assert!(
+                !forbids_break_for(word, dash, &rules, Some("ja-JP")),
+                "{word}{dash}"
+            );
+        }
+    }
+}

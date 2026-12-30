@@ -426,35 +426,42 @@ fn newline_at_start_keeps_empty_first_line() {
 // -- Internal helpers -----------------------------------------------------
 
 #[test]
-fn split_text_into_fragments_basic_latin() {
-    let frags = split_text_into_fragments("Hello world");
-    let texts: Vec<&str> = frags.iter().map(|(t, _)| t.as_str()).collect();
-    assert_eq!(texts, vec!["Hello", " ", "world"]);
-    // A pushed-on-transition fragment carries `breakable =
-    // current-kind matches`. Latin → Space pushes Latin with
-    // breakable=(was-cjk)=false. Space → Latin pushes Space with
-    // breakable=(was-space)=true. End-of-input pushes the Latin
-    // tail with breakable=(latin → false).
-    assert!(!frags[0].1, "Latin head non-breakable, got {}", frags[0].1);
-    assert!(frags[1].1, "Space middle breakable, got {}", frags[1].1);
-    assert!(!frags[2].1, "Latin tail non-breakable, got {}", frags[2].1);
+fn text_splits_at_its_spaces_its_tabs_and_beside_every_ideograph() {
+    let split = split_text_into_fragments;
+    assert_eq!(split("Hello  world"), ["Hello", "  ", "world"]);
+    assert_eq!(split("a \t\t b"), ["a", " ", "\t", "\t", " ", "b"]);
+    assert_eq!(split("漢字"), ["漢", "字"]);
+    assert_eq!(split("ABシ。"), ["AB", "シ", "。"]);
+    // An ideographic space is a space, the spaces that hold words together are not.
+    assert_eq!(split("字\u{3000} 字"), ["字", "\u{3000} ", "字"]);
+    assert_eq!(split("a\u{a0}b\u{2009}c"), ["a\u{a0}b\u{2009}c"]);
+    // A run that sets its words whole splits at its spaces and its tabs alone.
+    assert_eq!(
+        split_text_into_fragments_in("漢字の ABシ\t字", true),
+        ["漢字の", " ", "ABシ", "\t", "字"]
+    );
 }
 
 #[test]
-fn split_text_into_fragments_cjk_per_char() {
-    let frags = split_text_into_fragments("漢字");
-    assert_eq!(frags.len(), 2);
-    assert_eq!(frags[0].0, "漢");
-    assert_eq!(frags[1].0, "字");
-    assert!(frags[0].1);
-    assert!(frags[1].1);
-}
-
-#[test]
-fn split_text_into_fragments_mixed() {
-    let frags = split_text_into_fragments("ABシ");
-    let texts: Vec<&str> = frags.iter().map(|(t, _)| t.as_str()).collect();
-    assert_eq!(texts, vec!["AB", "シ"]);
+fn a_word_is_cut_behind_each_sign_a_line_may_break_after() {
+    assert_eq!(hyphen_parts("nnn"), ["nnn"]);
+    assert_eq!(hyphen_parts("well-known"), ["well-", "known"]);
+    assert_eq!(hyphen_parts("--a-"), ["-", "-", "a-"]);
+    assert_eq!(
+        hyphen_parts("a\u{2013}b\u{2014}c\u{ad}d"),
+        ["a\u{2013}", "b\u{2014}", "c\u{ad}", "d"]
+    );
+    // Signs that look like one and hold their word together.
+    for held in [
+        "a\u{2010}b",
+        "a\u{2011}b",
+        "a\u{2012}b",
+        "a\u{2015}b",
+        "a\u{2212}b",
+        "a/b",
+    ] {
+        assert_eq!(hyphen_parts(held), [held]);
+    }
 }
 
 #[test]

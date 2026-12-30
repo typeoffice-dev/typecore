@@ -178,7 +178,7 @@ impl EditBody {
     /// [`Self::new`] from the character boxes already read off `drawn`
     /// ([`char_boxes`]).
     #[must_use]
-    pub fn with_boxes(body: &TextBody, drawn: &DrawnBody, boxes: &[CharBox]) -> Self {
+    pub fn with_boxes<'d>(body: &TextBody, drawn: &'d DrawnBody, boxes: &[CharBox]) -> Self {
         let writing = drawn.writing;
         let stacked = matches!(
             body.body_properties.vert,
@@ -186,7 +186,7 @@ impl EditBody {
         );
         let mut lines: Vec<Line> = Vec::new();
         // The advances of the white space each line of the body ends in.
-        let mut ends: Vec<&[f64]> = Vec::new();
+        let mut ends: Vec<&'d [f64]> = Vec::new();
         // In a stacked body, the cells each paragraph's undrawn characters
         // (its spaces) take, in order: the column and the cell's extent
         // down it.
@@ -197,7 +197,7 @@ impl EditBody {
         let mut push_blanks =
             |upto: usize,
              lines: &mut Vec<Line>,
-             ends: &mut Vec<&[f64]>,
+             ends: &mut Vec<&'d [f64]>,
              cells: &mut Vec<Vec<(usize, (f64, f64))>>| {
                 while let Some(b) = blank.next_if(|b| b.line <= upto) {
                     let size = b.size_pt * PX_PER_PT;
@@ -250,7 +250,7 @@ impl EditBody {
                         blank: Some(along.0),
                         spread: b.spread,
                     });
-                    ends.push(&[]);
+                    ends.push(&b.trailing);
                 }
             };
         for (index, line) in drawn.lines.iter().enumerate() {
@@ -530,6 +530,32 @@ struct Along<'a> {
 }
 
 impl Along<'_> {
+    /// Where `line` starts in the paragraph's direction.
+    fn start_of(&self, line: usize) -> Option<f64> {
+        let (left, right) = self.lines.get(line)?.along;
+        Some(if self.goes_on(left, right) {
+            left
+        } else {
+            right
+        })
+    }
+
+    /// Whether `to` lies past `from` in the paragraph's direction.
+    fn goes_on(&self, from: f64, to: f64) -> bool {
+        self.writing.advance_sign(self.direction) * (to - from) >= 0.0
+    }
+
+    /// The start of `line` where it draws nothing.
+    fn start_of_blank(&self, line: usize) -> Option<Slot> {
+        let at = self.lines.get(line)?.blank?;
+        Some(Slot {
+            line,
+            lead: at,
+            trail: at,
+            direction: self.direction,
+        })
+    }
+
     /// The slot of the `index`th undrawn character of a stacked paragraph:
     /// the cell its space takes down its column.
     fn cell(&self, index: usize) -> Option<Slot> {
@@ -578,12 +604,12 @@ impl Along<'_> {
 
 /// Every character of a paragraph placed: a drawn one where it is drawn, a
 /// stacked paragraph's space in the cell it takes ([`Along::cell`]), a
-/// white space character a line ends in past the line's words by its
-/// advance ([`Along::trailing`]), another the drawing does not show where
-/// the character before it ends (the character after a line break at the
-/// start of the next line, the paragraph's blank line when it is drawn on
-/// none), or where the next drawn one starts when none before it is
-/// placed. `used` counts the trailing advances each line has given.
+/// tab or a space a line ends in past the line's words by its advance
+/// ([`Along::trailing`]), a tab right before a drawn character of its line
+/// over the room up to it, one on a line that draws nothing there, and
+/// another the drawing does not show where the character before it ends, or
+/// where the next drawn one starts when none before it is placed. `used`
+/// counts the trailing advances each line has given.
 fn fill(
     text: &[char],
     drawn: &[Option<Slot>],
@@ -591,11 +617,10 @@ fn fill(
     along: &Along<'_>,
     used: &mut [usize],
 ) -> Vec<Slot> {
-    let (lines, direction) = (along.lines, along.direction);
-    let first_line = own.first().copied().unwrap_or(0);
-    let blank_at = |line: usize| lines.get(line).and_then(|l| l.blank);
     let mut out: Vec<Slot> = Vec::with_capacity(text.len());
     let mut cells = 0;
+    // The first drawn character at or after the one being placed.
+    let mut next = 0;
     for (i, slot) in drawn.iter().enumerate() {
         if let Some(slot) = slot {
             out.push(*slot);
@@ -608,47 +633,69 @@ fn fill(
             out.push(cell);
             continue;
         }
+        next = next.max(i);
+        while next < drawn.len() && drawn[next].is_none() {
+            next += 1;
+        }
+        let ahead = drawn.get(next).copied().flatten();
         let before = out.last().copied();
-        let after_break = i > 0 && text[i - 1] == '\n';
-        let placed = match before {
-            Some(prev) if after_break => next_line(own, prev.line)
-                .and_then(|line| blank_at(line).map(|at| (line, at)))
-                .map_or(
-                    Slot {
-                        lead: prev.trail,
-                        ..prev
-                    },
-                    |(line, at)| Slot {
-                        line,
-                        lead: at,
-                        trail: at,
-                        direction,
-                    },
-                ),
-            Some(prev) => (text[i].is_whitespace() && text[i] != '\n')
-                .then(|| along.trailing(prev, used))
-                .flatten()
-                .unwrap_or(Slot {
-                    lead: prev.trail,
-                    ..prev
-                }),
-            None => match drawn[i..].iter().flatten().next() {
-                Some(next) => Slot {
-                    trail: next.lead,
-                    ..*next
-                },
-                None => {
-                    let at = blank_at(first_line).unwrap_or(0.0);
-                    Slot {
-                        line: first_line,
-                        lead: at,
-                        trail: at,
-                        direction,
-                    }
-                }
-            },
+        let opens_line = i == 0 || text[i - 1] == '\n';
+        let room = text[i].is_whitespace() && text[i] != '\n';
+        let line_after = match before {
+            Some(prev) => next_line(own, prev.line),
+            None => own.first().copied(),
         };
-        out.push(placed);
+        // Its place on the line after, where that one draws nothing: such a line stands before
+        // the one the next drawn character is on.
+        let on_blank = |used: &mut [usize]| {
+            let start = along.start_of_blank(line_after?)?;
+            let advanced = room.then(|| along.trailing(start, used)).flatten();
+            Some(advanced.unwrap_or(start))
+        };
+        let own_line = if opens_line {
+            line_after
+        } else {
+            before.map(|prev| prev.line)
+        };
+        let placed = match ahead.filter(|ahead| Some(ahead.line) == own_line) {
+            Some(ahead) => {
+                let lead = if opens_line {
+                    along.start_of(ahead.line)
+                } else {
+                    before.map(|prev| prev.trail)
+                };
+                lead.filter(|&lead| {
+                    text[i] == '\t' && next == i + 1 && along.goes_on(lead, ahead.lead)
+                })
+                .map(|lead| Slot {
+                    line: ahead.line,
+                    lead,
+                    trail: ahead.lead,
+                    direction: along.direction,
+                })
+            }
+            None if opens_line => on_blank(used),
+            None if room => before
+                .and_then(|prev| along.trailing(prev, used))
+                .or_else(|| on_blank(used)),
+            None => None,
+        };
+        out.push(placed.unwrap_or_else(|| match (before, ahead) {
+            (Some(prev), _) => Slot {
+                lead: prev.trail,
+                ..prev
+            },
+            (None, Some(ahead)) => Slot {
+                trail: ahead.lead,
+                ..ahead
+            },
+            (None, None) => Slot {
+                line: own.first().copied().unwrap_or(0),
+                lead: 0.0,
+                trail: 0.0,
+                direction: along.direction,
+            },
+        }));
     }
     out
 }

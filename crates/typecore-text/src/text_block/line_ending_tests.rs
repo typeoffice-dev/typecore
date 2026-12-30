@@ -1,6 +1,6 @@
-use super::{BlockAnchor, BlockBox, LineEnding, place_paragraphs};
+use super::{BlockAnchor, BlockBox, LineEnding, PlacedLine, line_glyphs, place_paragraphs};
 use typecore_font::kinsoku::Kinsoku;
-use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_measurer::{FontStyle, HeuristicTextMeasurer, TextMeasurer};
 use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextRun};
 
 fn paragraph(runs: &[&str]) -> Paragraph {
@@ -18,7 +18,7 @@ fn paragraph(runs: &[&str]) -> Paragraph {
     }
 }
 
-fn endings(paragraphs: &[Paragraph], width: f64) -> Vec<LineEnding> {
+fn placed(paragraphs: &[Paragraph], width: f64) -> Vec<PlacedLine> {
     place_paragraphs(
         paragraphs,
         BlockBox {
@@ -41,9 +41,13 @@ fn endings(paragraphs: &[Paragraph], width: f64) -> Vec<LineEnding> {
         &Kinsoku::default(),
         &HeuristicTextMeasurer,
     )
-    .iter()
-    .map(|placed| placed.ending)
-    .collect()
+}
+
+fn endings(paragraphs: &[Paragraph], width: f64) -> Vec<LineEnding> {
+    placed(paragraphs, width)
+        .iter()
+        .map(|placed| placed.ending)
+        .collect()
 }
 
 /// `<a:br/>` is a `\n` run to the model: the line before it ends at a
@@ -64,6 +68,13 @@ fn a_line_ends_at_a_break_a_wrap_or_its_paragraph() {
             ],
             "{word:?}"
         );
+        // Two breaks in a row leave an empty line, which the second ends.
+        let twice = paragraph(&[word, "\n", "\n", word]);
+        assert_eq!(
+            endings(&[twice], 2000.0),
+            [LineEnding::Break, LineEnding::Break, LineEnding::Paragraph],
+            "{word:?}"
+        );
         let long = paragraph(&[&format!("{word} {}", "w".repeat(40))]);
         let wrapped = endings(&[long], 120.0);
         assert!(wrapped.len() > 1, "{word:?}");
@@ -74,4 +85,32 @@ fn a_line_ends_at_a_break_a_wrap_or_its_paragraph() {
         );
         assert_eq!(wrapped.last(), Some(&LineEnding::Paragraph));
     }
+}
+
+/// A soft hyphen has no room but where a line breaks at it, which draws it as
+/// a hyphen.
+#[test]
+fn a_line_that_breaks_at_a_soft_hyphen_takes_the_room_of_its_hyphen() {
+    let para = paragraph(&["co\u{ad}op"]);
+    let glyphs = |width: f64| -> Vec<Vec<f64>> {
+        placed(std::slice::from_ref(&para), width)
+            .iter()
+            .map(|placed| {
+                let line = &placed.line;
+                let glyphs = line_glyphs(&para, line, 18.0, 1.0, &HeuristicTextMeasurer);
+                let advances: Vec<f64> = glyphs.iter().map(|glyph| glyph.advance).collect();
+                assert!((advances.iter().sum::<f64>() - line.width).abs() < 1e-9);
+                advances
+            })
+            .collect()
+    };
+    let (letter, hyphen) = (
+        HeuristicTextMeasurer.measure_text_width("o", 18.0, FontStyle::default(), None, None),
+        HeuristicTextMeasurer.measure_text_width("-", 18.0, FontStyle::default(), None, None),
+    );
+    assert_eq!(glyphs(500.0), [vec![letter, letter, 0.0, letter, letter]]);
+    assert_eq!(
+        glyphs(2.5 * letter + hyphen),
+        [vec![letter, letter, hyphen], vec![letter, letter]]
+    );
 }

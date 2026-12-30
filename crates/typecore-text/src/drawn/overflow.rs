@@ -8,6 +8,7 @@ use typecore_font::text_model::{Paragraph, TextBody, TextVerticalType, VerticalO
 use super::frame::LineShift;
 use super::layout::BodyLayout;
 use crate::text_block::{PlacedLine, word_strips};
+use crate::text_wrap::hangs_past_line;
 
 /// The ellipsis `vertOverflow="ellipsis"` ends the last kept line with.
 const ELLIPSIS: char = '\u{2026}';
@@ -113,7 +114,7 @@ pub(super) fn cut_to_frame(
     if let Some(run) = para.runs.last_mut() {
         run.field_type = None;
         if ellipsis {
-            let trimmed = run.text.trim_end().len();
+            let trimmed = run.text.trim_end_matches(hangs_past_line).len();
             run.text.truncate(trimmed);
             run.text.push(ELLIPSIS);
         }

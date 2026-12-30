@@ -13,16 +13,18 @@
 //!
 //! Offsets count the characters of the body the drawing was asked for (its
 //! fields printed), so a box addresses the character an edit changes. The
-//! drawing's own text differs from it in three ways the mapping undoes: a
+//! drawing's own text differs from it in four ways the mapping undoes: a
 //! capitalised run draws its letters upper case, a tab draws as four spaces
-//! (one box over all four), and a stacked (`wordArtVert`) body puts a break
-//! between every two characters.
+//! (one box over all four), a soft hyphen a line breaks at draws as a hyphen,
+//! and a stacked (`wordArtVert`) body puts a break between every two
+//! characters.
 
 use typecore_draw::Rect;
 use typecore_font::text_model::TextBody;
 
 use super::{DrawnBody, DrawnLine, DrawnPiece, PieceKind};
 use crate::text_block::{PX_PER_PT, SINGLE_LINE_PITCH_EM};
+use crate::text_wrap;
 use crate::writing::Direction;
 
 /// One character of a body, in the frame's box.
@@ -331,9 +333,9 @@ fn matched(
 }
 
 /// Whether the drawn character `d` shows the source character `c`: the
-/// same, or its capital.
+/// same, the hyphen of a soft hyphen a line breaks at, or its capital.
 fn shows(d: char, c: char) -> bool {
-    d == c || {
+    text_wrap::shows(d, c) || {
         let mut upper = c.to_uppercase();
         upper.next() == Some(d) && upper.next().is_none()
     }

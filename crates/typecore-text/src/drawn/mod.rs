@@ -134,6 +134,9 @@ pub struct BlankLine {
     /// For a cell of a stacked column, how much room an alignment that
     /// spreads the column puts after it, in px.
     pub spread: f64,
+    /// How far each of the spaces on the line advances
+    /// ([`DrawnLine::trailing`]).
+    pub trailing: Vec<f64>,
 }
 
 /// One line of a body.
@@ -157,10 +160,10 @@ pub struct DrawnLine {
     pub bullet: Option<DrawnBullet>,
     pub pieces: Vec<DrawnPiece>,
     /// How far each white space character the line ends in advances, in
-    /// px along the line, in text order: the spaces a wrap or the
-    /// paragraph's end leaves after its words, which are not drawn and
-    /// take no part in its alignment but stand past its words where a
-    /// caret and a selection reach them (PowerPoint 16.114,
+    /// px along the line, in text order: the tabs behind its words, each to
+    /// its stop, and the spaces a wrap or the paragraph's end leaves after
+    /// them, which are not drawn and take no part in its alignment but stand
+    /// past its words where a caret and a selection reach them (PowerPoint 16.114,
     /// `testing/powerpoint-probes/caret-places`). Empty where the line's
     /// pieces draw them (a line that does not wrap) and in a stacked body.
     pub trailing: Vec<f64>,

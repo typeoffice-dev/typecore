@@ -1,7 +1,7 @@
 //! A paragraph's lines: their widths, wrapping for a block, and empty-line advances.
 
 use super::*;
-use crate::text_wrap::{WrappedLine, tracked_run_width, wrap_paragraph_in};
+use crate::text_wrap::{SOFT_HYPHEN, WrappedLine, shows, tracked_run_width, wrap_paragraph_in};
 
 /// A paragraph's natural line height in points: the tallest face among
 /// its runs, or the `<a:endParaRPr>` size for a paragraph with no words.
@@ -178,18 +178,33 @@ impl<'t> LineSpans<'t> {
         }
     }
 
-    /// Where the next line's words sit in the text, in characters.
+    /// Where the next line's words sit in the text, in characters; `broken`
+    /// says that a line break ends the line, and the line after it then
+    /// starts behind that break, with words on it or none.
     ///
     /// The words are looked for rather than counted, because the wrap drops
     /// the whitespace a break consumed: it belongs to neither line. A line
     /// the search cannot place starts where the line before it ended, and so
     /// does every line once the search has taken what the text allows it.
-    pub(super) fn next(&mut self, words: &[char]) -> (usize, usize) {
+    pub(super) fn next(&mut self, words: &[char], broken: bool) -> (usize, usize) {
+        let span = self.place(words);
+        if broken && let Some(rest) = self.text.get(span.1..) {
+            let line_break = rest.iter().position(|c| *c == '\n');
+            self.cursor = line_break.map_or(span.1, |at| span.1 + at + 1);
+        }
+        span
+    }
+
+    fn place(&mut self, words: &[char]) -> (usize, usize) {
         let mut start = self.cursor;
         while let Some(rest) = self.text.get(start..)
             && self.left > 0
         {
-            let same = rest.iter().zip(words).take_while(|(a, b)| a == b).count();
+            let same = rest
+                .iter()
+                .zip(words)
+                .take_while(|(written, shown)| shows(**shown, **written))
+                .count();
             self.left = self.left.saturating_sub(same + 1);
             if same == words.len() {
                 self.cursor = start + same;
@@ -243,7 +258,7 @@ pub(super) fn paragraph_lines(
         // Under `wrap="none"` the column is unbounded, so every line after
         // the first starts at an `<a:br/>`, where PowerPoint breaks too.
         let words: Vec<char> = line.segments.iter().flat_map(|s| s.text.chars()).collect();
-        let (start, end) = spans.next(&words);
+        let (start, end) = spans.next(&words, line.broken);
         let (line_font_size, line_ascender) = line_box(
             &line.segments,
             line_mark(para, &wrapped, k),
@@ -313,6 +328,8 @@ pub(super) fn paragraph_lines(
                 paragraph: idx,
                 start,
                 end,
+                hyphenated: words.last() == Some(&'-')
+                    && end.checked_sub(1).and_then(|last| text.get(last)) == Some(&SOFT_HYPHEN),
                 width,
                 height: pitch,
                 advance: pitch,

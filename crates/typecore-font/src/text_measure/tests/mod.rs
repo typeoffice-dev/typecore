@@ -134,6 +134,17 @@ fn bold_mixed_only_latin_widens() {
 }
 
 #[test]
+fn what_draws_nothing_has_no_width() {
+    // Arial's table and Noto Sans JP's hold the advance of a hyphen for
+    // the soft one.
+    for family in [None, Some("Arial"), Some("Noto Sans JP")] {
+        let width = |text: &str| measure_text_width(text, 18.0, false, family, None);
+        assert_eq!(width("\u{ad}"), 0.0, "{family:?}");
+        assert_eq!(width("co\u{ad}op\u{200b}er"), width("cooper"), "{family:?}");
+    }
+}
+
+#[test]
 fn space_is_narrow() {
     let w = measure_text_width(" ", 18.0, false, None, None);
     approx_eq(w, 0.3 * 18.0 * PX_PER_PT, 1);

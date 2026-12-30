@@ -23,7 +23,9 @@ use crate::text_block::{
     face_line_size, line_box, line_break, line_face_line, line_mark, on_face_line,
     paragraph_face_line, paragraph_mark, pitch_pt,
 };
-use crate::text_wrap::{LineSegment, WrapColumn, WrappedLine, wrap_paragraph_in};
+use crate::text_wrap::{
+    LineSegment, WrapColumn, WrappedLine, hangs_past_line, shows, wrap_paragraph_in,
+};
 
 /// What a line's start is set by: its alignment, how far left of centre a
 /// displayed equation sits, and its drawn width.
@@ -248,7 +250,7 @@ impl<'a> ParagraphPass<'a> {
             // its mark's cell (PowerPoint 16.114,
             // `testing/powerpoint-probes/caret-places`, `stack_empty`).
             if ctx.stacked {
-                self.blank_line(flow, 0, gap_px);
+                self.blank_line(flow, 0, gap_px, Vec::new());
                 return;
             }
             let box_pt = if size_pt > 0.0 {
@@ -270,7 +272,12 @@ impl<'a> ParagraphPass<'a> {
                 AtomicLine::default(),
             );
             flow.advance(step, gap_px);
-            self.record_blank(flow, box_pt, layout.default_ascender_ratio, true);
+            self.record_blank(
+                flow,
+                (box_pt, layout.default_ascender_ratio),
+                true,
+                Vec::new(),
+            );
             flow.is_first_line = false;
             return;
         }
@@ -292,8 +299,12 @@ impl<'a> ParagraphPass<'a> {
         let mut trailing = self.trailing_advances(wrapped);
         for (line_index, line) in wrapped.iter().enumerate() {
             let gap = if line_index == 0 { gap_px } else { 0.0 };
+            let trailing = trailing
+                .get_mut(line_index)
+                .map(std::mem::take)
+                .unwrap_or_default();
             if line.segments.is_empty() {
-                self.blank_line(flow, line_index, gap);
+                self.blank_line(flow, line_index, gap, trailing);
                 continue;
             }
             let (size_pt, ascender) = line_box(
@@ -403,25 +414,22 @@ impl<'a> ParagraphPass<'a> {
                 },
                 line_index == 0,
             );
-            drawn.trailing = trailing
-                .get_mut(line_index)
-                .map(std::mem::take)
-                .unwrap_or_default();
+            drawn.trailing = trailing;
             let shift = flow.next_shift();
             flow.keep(drawn, shift);
         }
     }
 
     /// For each line of `wrapped`, how far each white space character
-    /// after its words advances ([`super::DrawnLine::trailing`]): the
-    /// spaces the wrap trimmed off its end, and those a break consumed or
-    /// a wrapped line did not open with, all of which PowerPoint keeps on
-    /// the line they follow, past its words and past the frame's edge
-    /// alike. Read by walking the paragraph's characters against the
-    /// lines' text; a tab among them advances nothing, since where it
-    /// stops depends on a pen no line set. Every line's list is empty in
-    /// a stacked body, whose spaces are cells of their own, and from the
-    /// first line whose text the walk cannot match.
+    /// after its words advances ([`super::DrawnLine::trailing`]): the tabs
+    /// it ends in, as far as the stops they reached, and the spaces that hang
+    /// past its end ([`hangs_past_line`]), those a break consumed and those a
+    /// wrapped line did not open with among them, all of which PowerPoint
+    /// keeps on the line they follow, past its words and past the frame's
+    /// edge alike. Read by walking the paragraph's characters against the
+    /// lines' text. Every line's list is empty in a stacked body, whose
+    /// spaces are cells of their own, and from the first line whose text the
+    /// walk cannot match.
     fn trailing_advances(&self, wrapped: &[WrappedLine]) -> Vec<Vec<f64>> {
         let mut out = vec![Vec::new(); wrapped.len()];
         if self.ctx.stacked {
@@ -440,26 +448,24 @@ impl<'a> ParagraphPass<'a> {
         for (line, list) in wrapped.iter().zip(out.iter_mut()) {
             for segment in &line.segments {
                 for c in segment.text.chars() {
-                    if chars.get(at).map(|(held, _)| *held) != Some(c) {
+                    if !chars.get(at).is_some_and(|(held, _)| shows(c, *held)) {
+                        list.clear();
                         return out;
                     }
                     at += 1;
                 }
+                match segment.tab_advance {
+                    Some(advance) => list.push(advance),
+                    None => list.clear(),
+                }
             }
             while let Some(&(c, run)) = chars.get(at)
-                && c.is_whitespace()
-                && c != '\n'
+                && (hangs_past_line(c) || c == '\r')
             {
-                let advance = if c == '\t' {
-                    0.0
-                } else if let Some(w) = measured.get(&(c, run)) {
-                    *w
-                } else {
+                let advance = *measured.entry((c, run)).or_insert_with(|| {
                     let props = &self.para.runs[run].properties;
-                    let w = text_width(self.ctx.measurer, self.sizing(), &c.to_string(), props);
-                    measured.insert((c, run), w);
-                    w
-                };
+                    text_width(self.ctx.measurer, self.sizing(), &c.to_string(), props)
+                });
                 list.push(advance);
                 at += 1;
             }
@@ -596,9 +602,10 @@ impl<'a> ParagraphPass<'a> {
         stacked_words(&lines)
     }
 
-    /// A wrapped line with nothing on it: its paragraph's height, or a
-    /// stacked box's empty cell.
-    fn blank_line(&self, flow: &mut Flow, line_index: usize, gap: f64) {
+    /// A wrapped line that holds nothing but spaces hanging past its end,
+    /// whose advances are `trailing`: it is as high as its paragraph's text,
+    /// or an empty cell in a stacked box.
+    fn blank_line(&self, flow: &mut Flow, line_index: usize, gap: f64, trailing: Vec<f64>) {
         let ctx = self.ctx;
         let layout = &ctx.layout;
         let BlankSize { size_pt, natural } = self.blank();
@@ -626,6 +633,7 @@ impl<'a> ParagraphPass<'a> {
                 size_pt,
                 ascender_ratio: layout.default_ascender_ratio,
                 spread: 0.0,
+                trailing: Vec::new(),
             });
             flow.is_first_line = false;
             return;
@@ -650,9 +658,9 @@ impl<'a> ParagraphPass<'a> {
         }
         self.record_blank(
             flow,
-            size_pt,
-            layout.default_ascender_ratio,
+            (size_pt, layout.default_ascender_ratio),
             line_index == 0,
+            trailing,
         );
         flow.is_first_line = false;
     }
@@ -660,8 +668,15 @@ impl<'a> ParagraphPass<'a> {
     /// Keeps the line just stepped to, which draws nothing, as where a
     /// caret stands on it: at its alignment's start for no width, moved
     /// as the next line in drawing order is, its strip `size_pt` with
-    /// `ascender` of it above the baseline.
-    fn record_blank(&self, flow: &mut Flow, size_pt: f64, ascender: f64, first_line: bool) {
+    /// `ascender` of it above the baseline, and the advances of the spaces on
+    /// it `trailing`.
+    fn record_blank(
+        &self,
+        flow: &mut Flow,
+        (size_pt, ascender): (f64, f64),
+        first_line: bool,
+        trailing: Vec<f64>,
+    ) {
         let mut x = self.ctx.line_x(
             &Line {
                 alignment: self.placement.alignment,
@@ -683,6 +698,7 @@ impl<'a> ParagraphPass<'a> {
             size_pt,
             ascender_ratio: ascender,
             spread: 0.0,
+            trailing,
         });
     }
 }
