@@ -3,7 +3,7 @@
 use typecore_color::Rgb;
 use typecore_draw::{Item, LineCap};
 use typecore_model::chart::{
-    ChartData, ChartTrendline, ChartTrendlineLabel, NumberFormat, TrendlineType,
+    ChartData, ChartTrendline, ChartTrendlineLabel, NumberFormat, ShapeLook, TrendlineType,
 };
 
 use super::{Fitted, MAX_TRENDLINES, trendline_extent, trendlines};
@@ -179,6 +179,52 @@ fn the_equation_and_r_squared_are_drawn_when_asked() {
     let drawn = texts(&render(&tls, &categories(&[2.0, 3.0, 4.0, 5.0])));
     assert!(drawn.iter().any(|t| t.contains("y = 1x + 1")), "{drawn:?}");
     assert!(drawn.iter().any(|t| t.contains("R² = 1")), "{drawn:?}");
+}
+
+/// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/number-formats`, `places`) ended the box around both lines 6 pt
+/// before the end of the curve, its middle at that height; near the bottom of the plot it stood on it.
+#[test]
+fn an_equation_stands_over_its_r_squared_before_the_end_of_the_curve() {
+    let outline =
+        line(r#"<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#);
+    let tls = [ChartTrendline {
+        display_equation: Some(true),
+        display_r_squared: Some(true),
+        label: Some(ChartTrendlineLabel {
+            look: ShapeLook {
+                line: Some(&outline),
+                ..ShapeLook::default()
+            },
+            ..ChartTrendlineLabel::default()
+        }),
+        ..linear()
+    }];
+    let points = categories(&[100.0, 120.0, 140.0, 160.0]);
+    for (plot_bottom, middle) in [(300.0, Some(160.0)), (165.0, None)] {
+        let boxes = (FRAME, (0.0, 0.0, 400.0, plot_bottom));
+        let items = Rig::default().with_fonts(&ChartData::default(), |chart| {
+            let fitted = Fitted::along(&points);
+            trendlines(chart, &tls, fitted, boxes, &mut |x, y| (x * 90.0, y)).expect("trendlines")
+        });
+        let [equation, share] = &runs(&items)[..] else {
+            panic!("two lines: {:?}", texts(&items));
+        };
+        assert!(equation.text.starts_with("y = 20x") && share.text == "R² = 1");
+        assert!(equation.y < share.y && equation.x < share.x);
+        let around = &paths(&items)[1].points;
+        let ends = |of: fn(&(f64, f64)) -> f64| {
+            let all = around.iter().map(of);
+            let low = all.clone().fold(f64::INFINITY, f64::min);
+            (low, all.fold(f64::NEG_INFINITY, f64::max))
+        };
+        let (_, right) = ends(|point| point.0);
+        let (top, bottom) = ends(|point| point.1);
+        assert!(near(right, 360.0 - 8.0, 0.01), "{right}");
+        match middle {
+            Some(middle) => assert!(near((top + bottom) / 2.0, middle, 0.01), "{top} {bottom}"),
+            None => assert!(near(bottom, plot_bottom, 0.01), "{bottom}"),
+        }
+    }
 }
 
 #[test]

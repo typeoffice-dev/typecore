@@ -7,7 +7,7 @@ use serde_json::Value;
 use typecore_draw::Item;
 
 use super::parts::{numbers, text, whole};
-use super::runs;
+use super::{Run, runs};
 use crate::chart::common::pt_px;
 
 /// What the probe holds of its charts.
@@ -54,7 +54,7 @@ pub(crate) fn every_chart(
 }
 
 /// A run without the blanks in it, and its colour.
-fn word(run: &super::Run) -> (String, Colour) {
+fn word(run: &Run) -> (String, Colour) {
     let held = run.text.chars().filter(|c| !c.is_whitespace()).collect();
     let colour = run
         .fill

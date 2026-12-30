@@ -144,7 +144,7 @@ pub(crate) fn trendlines(
         }
         out.extend(within(line.into_iter().collect(), plot)?);
         let end = to_px(end_x, value(end_x));
-        out.extend(label(chart, tl, (&model, &over), end, frame)?);
+        out.extend(label(chart, tl, (&model, &over), end, (frame, plot))?);
     }
     Ok(out)
 }
@@ -254,18 +254,24 @@ pub(crate) fn legend_name(chart: &Chart<'_, '_>, tl: &ChartTrendline<'_>, series
     filled(chart.own_language(), kind, &values)
 }
 
+/// How far before the end of its curve the box of a trendline's label ends, px.
+const BEFORE_END: f64 = 8.0;
+
 /// The size of the raised runs of a trendline's label, as a share of the others'.
 const RAISED: f64 = 2.0 / 3.0;
 
 /// The equation and the R squared `c:dispEq` and `c:dispRSqr` ask for of `model`, the fit of `points`, where
-/// `c:trendlineLbl` places them, ending 4 px right of and 6 px above the curve's `end`, in the label's own `c:txPr`
-/// over the chart's.
+/// `c:trendlineLbl` places them, in the label's own `c:txPr` over the chart's.
+///
+/// The R squared stands on a line of its own, centred under the equation. Unplaced, the box around them ends
+/// [`BEFORE_END`] before the curve's `end`, its middle at that height, inside the frame and above the bottom of the
+/// plot: PowerPoint 16.114 for Mac drew them so under four curves and 30 codes (`testing/powerpoint-probes/number-formats`).
 fn label(
     chart: &Chart<'_, '_>,
     tl: &ChartTrendline<'_>,
     (model, points): (&Model, &[(f64, f64)]),
     end: (f64, f64),
-    frame: (f64, f64),
+    (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
 ) -> Result<Vec<Item>, RenderError> {
     let show_equation = tl.display_equation.unwrap_or(false);
     let show_r_squared = tl.display_r_squared.unwrap_or(false);
@@ -273,73 +279,69 @@ fn label(
     if !show_equation && !show_r_squared && typed.is_none() {
         return Ok(Vec::new());
     }
-    let runs: Vec<(String, bool)> = if let Some(text) = typed {
-        vec![(text, false)]
+    let lines: Vec<Vec<(String, bool)>> = if let Some(text) = typed {
+        vec![vec![(text, false)]]
     } else {
-        let mut runs: Vec<(String, bool)> = Vec::new();
+        let mut lines = Vec::new();
         let format = tl.label.as_ref().and_then(|l| l.number_format.as_ref());
         let terms = Terms {
             numbers: &chart.env.numbers,
             code: format.map(|format| format.format_code.as_str()),
         };
         if show_equation {
-            runs.extend(model.equation(&terms));
+            lines.push(model.equation(&terms));
         }
         if show_r_squared {
-            if !runs.is_empty() {
-                runs.push(("  ".to_owned(), false));
-            }
-            runs.push((
-                format!("R² = {}", terms.first(r_squared(model, points))),
-                false,
-            ));
+            let share = terms.first(r_squared(model, points));
+            lines.push(vec![(format!("R² = {share}"), false)]);
         }
-        runs
+        lines
     };
-    if runs.iter().all(|(text, _)| text.is_empty()) {
+    if lines.iter().flatten().all(|(text, _)| text.is_empty()) {
         return Ok(Vec::new());
     }
-    let placed = resolve_layout(
-        tl.label.as_ref().and_then(|l| l.layout.as_ref()),
-        frame.0,
-        frame.1,
-        Rect {
-            x: end.0 + 4.0,
-            y: end.1 - 6.0,
-            w: 0.0,
-            h: 0.0,
-        },
-    );
     let body = tl.label.as_ref().and_then(|l| l.text_properties);
     let mut look = chart.body_look(body)?;
     look.face = Some(chart.body_face(body));
     let look = measured(&look);
-    let line = runs
+    let run_of = |(text, raised)| {
+        let mut run = look.run(text);
+        if raised {
+            run.run.props.font_size = Some(Pt::new(look.size_pt * RAISED));
+            run.run.props.baseline = 30.0;
+        }
+        run
+    };
+    let lines = lines
         .into_iter()
-        .map(|(text, raised)| {
-            let mut run = look.run(text);
-            if raised {
-                run.run.props.font_size = Some(Pt::new(look.size_pt * RAISED));
-                run.run.props.baseline = 30.0;
-            }
-            run
-        })
+        .map(|line: Vec<(String, bool)>| line.into_iter().map(run_of).collect())
         .collect();
-    let text = ChartText { lines: vec![line] };
-    // The box lies around the text, which ends at the anchor on its baseline.
-    let width = chart.text_width(&text);
-    let ascent = chart.title_ascent(&text);
-    let line_box = Rect::new(
-        placed.x - width,
-        placed.y - ascent,
-        width,
+    let text = ChartText { lines };
+    let around = padded(Rect::new(
+        0.0,
+        0.0,
+        chart.text_width(&text),
         chart.title_height(&text),
-    );
+    ));
+    let (_, plot_top, _, plot_height) = plot;
+    let lowest = (plot_top + plot_height).min(frame.1) - around.h;
+    let unplaced = Rect {
+        x: (end.0 - BEFORE_END - around.w).max(0.0),
+        y: (end.1 - around.h / 2.0).min(lowest).max(0.0),
+        w: around.w,
+        h: around.h,
+    };
+    let layout = tl.label.as_ref().and_then(|l| l.layout.as_ref());
+    let placed = resolve_layout(layout, frame.0, frame.1, unplaced);
     let mut out = match tl.label.as_ref() {
-        Some(l) => text_box(chart, &l.look, padded(line_box))?,
+        Some(l) => text_box(chart, &l.look, placed)?,
         None => Vec::new(),
     };
-    out.extend(chart.text(&text, (placed.x, placed.y), Anchor::End, None)?);
+    let at = (
+        placed.x + placed.w / 2.0,
+        placed.y - around.y + chart.title_ascent(&text),
+    );
+    out.extend(chart.text(&text, at, Anchor::Middle, None)?);
     Ok(out)
 }
 
