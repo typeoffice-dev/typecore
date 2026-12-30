@@ -378,6 +378,35 @@ fn a_filtered_group_is_a_raster_with_an_alpha_mask() {
     assert_eq!(&rgb[centre..centre + 3], &[0, 0, 255]);
 }
 
+/// The cell of a pattern may be drawn in units of the box the pattern is laid over, as that of a
+/// stretched picture is: a filtered group in it holds the pixels of the page it covers.
+#[test]
+fn a_filtered_group_in_a_patterns_cell_is_a_raster_of_the_pages_pixels() {
+    let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
+    let mut recoloured = Group::new(vec![filled(rect(0.0, 0.0, 0.5, 1.0), "0000FF")]);
+    let blur = Primitive::GaussianBlur {
+        input: Input::SourceGraphic,
+        std_dev_x: 0.0,
+        std_dev_y: 0.0,
+    };
+    recoloured.filter = Some(Box::new(Filter::new(whole, vec![blur]).expect("a filter")));
+    let laid = Affine::new([100.0, 0.0, 0.0, 50.0, 40.0, 60.0]);
+    let pattern = Pattern::new(whole, laid, vec![Item::Group(recoloured)]).expect("a pattern");
+    let out = export_one(&slide(vec![painted(
+        rect(40.0, 60.0, 100.0, 50.0),
+        Paint::Pattern(Box::new(pattern)),
+    )]));
+    assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+    // 100 px across at two raster pixels each, down as fine as across.
+    let streams = inflated_streams(&out.pdf);
+    let alpha = streams
+        .iter()
+        .find(|s| s.len() == 200 * 200)
+        .expect("the alpha samples");
+    let row = &alpha[100 * 200..101 * 200];
+    assert!(row[..99].iter().all(|&a| a == 255) && row[101..].iter().all(|&a| a == 0));
+}
+
 #[test]
 fn a_group_adding_an_item_is_a_raster_of_the_sum() {
     let faded = |colour: &str, opacity: f64, compose: Compose| {

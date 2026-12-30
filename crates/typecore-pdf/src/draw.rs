@@ -51,6 +51,9 @@ pub(crate) struct Walk<'w, 'f> {
     hidden: usize,
     /// The page's box in its px, what a picture's print raster is cut to.
     pub(crate) page: Rect,
+    /// How many px of the page a unit of the space drawn in is wide or tall, the more of the two: 1
+    /// on the page itself, else what a pattern lays its cell out by.
+    pub(crate) unit: f64,
 }
 
 impl<'w, 'f> Walk<'w, 'f> {
@@ -74,6 +77,7 @@ impl<'w, 'f> Walk<'w, 'f> {
             svg_fonts: None,
             hidden: 0,
             page,
+            unit: 1.0,
         }
     }
 

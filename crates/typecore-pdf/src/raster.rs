@@ -48,10 +48,11 @@ pub(crate) fn render_rasterized(
         return Ok(());
     };
     let layer = at.then(group.transform).covering(area);
-    if !layer.has_area() {
+    // A cell laid out on a line or a point shows nothing.
+    if !layer.has_area() || walk.unit <= 0.0 {
         return Ok(());
     }
-    let mut scale = RASTER_SCALE;
+    let mut scale = RASTER_SCALE * walk.unit;
     let side = layer.width.max(layer.height);
     if side * scale > MAX_SIDE {
         scale = MAX_SIDE / side;

@@ -25,14 +25,17 @@ pub(crate) fn write_pattern(
     walk: &mut Walk<'_, '_>,
 ) -> Result<Ref, PageError> {
     let mut cell = Canvas::new(Affine::IDENTITY);
-    hidden(walk, |walk| {
+    let placed = at.then(pattern.transform);
+    let (across, down) = placed.axis_scales();
+    let around = walk.unit;
+    walk.unit = around * across.max(down);
+    let drawn = hidden(walk, |walk| {
         render_items(&pattern.items, scope, Affine::IDENTITY, &mut cell, walk)
-    })?;
+    });
+    walk.unit = around;
+    drawn?;
     let tile = pattern.tile();
-    let matrix = base
-        .then(at)
-        .then(pattern.transform)
-        .then(Affine::translate(tile.x, tile.y));
+    let matrix = base.then(placed).then(Affine::translate(tile.x, tile.y));
     let deflated = deflate(&cell.take_content());
     let id = walk.writer.alloc();
     let mut tiling = walk.writer.pdf.tiling_pattern(id, &deflated);
