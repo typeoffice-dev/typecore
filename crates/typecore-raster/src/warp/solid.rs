@@ -303,15 +303,13 @@ impl Layer {
         }
     }
 
-    /// Sets `mixed`, one for each pixel touched, to zero where one plane was found at all of a
-    /// pixel's places.
+    /// Sets bits of `mixed`, one for each pixel, where a pixel's places hold more than one plane.
     fn mixed(&self, width: usize, mixed: &mut [u32]) {
         let [left, right] = self.touched;
         if left >= right {
             return;
         }
         let mixed = &mut mixed[left..right];
-        mixed.fill(0);
         let first = self.found[left * COLUMNS..right * COLUMNS]
             .as_chunks::<COLUMNS>()
             .0;
@@ -324,6 +322,24 @@ impl Layer {
             }
         }
     }
+}
+
+/// What the planes `[under, over]`, the second laid over the first, show at a place by what `look`
+/// tells of each.
+fn both(
+    [under, over]: [u32; 2],
+    at: (f64, f64),
+    look: impl Fn(u32, (f64, f64)) -> [f64; 4],
+) -> [f64; 4] {
+    let mut color = [0.0; 4];
+    for index in [over, under] {
+        let clear = 1.0 - color[3] / 255.0;
+        if index != NOTHING && clear > 0.0 {
+            let of = look(index, at);
+            color = from_fn(|c| of[c] * clear + color[c]);
+        }
+    }
+    color
 }
 
 /// One row of pixels: the planes found at its places.
@@ -407,22 +423,51 @@ impl Row {
         look: impl Fn(u32, (f64, f64)) -> [f64; 4],
     ) {
         let [under, over] = &self.layers;
-        over.mixed(self.width, &mut self.mixed);
-        let beneath = under.touched[0]..under.touched[1];
-        let first = over.touched[0].min(beneath.start);
-        let last = over.touched[1].max(beneath.end);
+        let first = over.touched[0].min(under.touched[0]);
+        let last = over.touched[1].max(under.touched[1]);
+        if first >= last {
+            return;
+        }
+        self.mixed[first..last].fill(0);
+        for layer in &self.layers {
+            layer.mixed(self.width, &mut self.mixed);
+        }
         for (x, pixel) in pixels.iter_mut().enumerate().take(last).skip(first) {
             let corner = (left + x as f64, top);
-            let color = if beneath.contains(&x) || self.mixed[x] != 0 {
-                self.shares(x, corner, &look)
-            } else {
-                match over.found[x * COLUMNS] {
-                    NOTHING => continue,
-                    found => look(found, (corner.0 + 0.5, corner.1 + 0.5)),
-                }
+            let color = match self.whole(x) {
+                Some([NOTHING, NOTHING]) => continue,
+                Some(found) => both(found, (corner.0 + 0.5, corner.1 + 0.5), &look),
+                None => self.shares(x, corner, &look),
             };
             let [r, g, b, a] = color.map(|v| (v + 0.5) as u8);
             *pixel = PremulRgba8 { r, g, b, a };
+        }
+    }
+
+    /// The plane beneath and the one over it that the pixel `x` shows; `None` where its places show
+    /// different ones.
+    fn whole(&self, x: usize) -> Option<[u32; 2]> {
+        if self.mixed[x] != 0 {
+            return None;
+        }
+        let [under, over] = &self.layers;
+        let first = x * COLUMNS;
+        let beneath = under.found.get(first).copied().unwrap_or(NOTHING);
+        let above = over.found[first];
+        if beneath == NOTHING || above == NOTHING {
+            return Some([beneath, above]);
+        }
+        let hidden = |line: usize| {
+            let at = line * self.width * COLUMNS + first;
+            let near = over.near[at..at + COLUMNS]
+                .iter()
+                .zip(&under.near[at..at + COLUMNS]);
+            near.filter(|(over, under)| over < under).count()
+        };
+        match (0..ROWS).map(hidden).sum() {
+            0 => Some([beneath, above]),
+            PLACES => Some([beneath, NOTHING]),
+            _ => None,
         }
     }
 
@@ -441,17 +486,6 @@ impl Row {
             let hidden = beneath != NOTHING && over.near[at] < under.near[at];
             [beneath, if hidden { NOTHING } else { over.found[at] }]
         });
-        let look = |[under, over]: [u32; 2], at: (f64, f64)| {
-            let mut color = [0.0; 4];
-            for index in [over, under] {
-                let clear = 1.0 - color[3] / 255.0;
-                if index != NOTHING && clear > 0.0 {
-                    let of = look(index, at);
-                    color = from_fn(|c| of[c] * clear + color[c]);
-                }
-            }
-            color
-        };
         let mut sum = [0.0; 4];
         let mut seen = [false; PLACES];
         for first in 0..PLACES {
@@ -469,7 +503,7 @@ impl Row {
                 }
             }
             let middle = (corner.0 + across / count, corner.1 + down / count);
-            let of = look(found[first], middle);
+            let of = both(found[first], middle, &look);
             for (sum, of) in sum.iter_mut().zip(of) {
                 *sum += of * count / PLACES as f64;
             }
