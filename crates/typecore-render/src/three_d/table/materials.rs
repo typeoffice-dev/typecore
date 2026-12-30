@@ -28,6 +28,7 @@ const fn material(
 ) -> MaterialRow {
     MaterialRow {
         material,
+        white: 0.0,
         diffuse,
         ambient,
         lobes,
@@ -35,6 +36,12 @@ const fn material(
         edge,
         coverage: None,
     }
+}
+
+/// `row` for a surface whose fill is mixed with `white` of white before it is lit.
+const fn whitened(mut row: MaterialRow, white: f64) -> MaterialRow {
+    row.white = white;
+    row
 }
 
 /// A translucent material: its row and its opacity `base + slope * |n . v|`.
@@ -51,6 +58,7 @@ const fn translucent(
 ) -> MaterialRow {
     MaterialRow {
         material,
+        white: 0.0,
         diffuse,
         ambient,
         lobes,
@@ -66,15 +74,20 @@ const fn translucent(
 /// disc carrying a circle bevel seen straight on (document `discs`) and a
 /// #4472C4 square seen from 25 views in front under `threePt`, `flat` and
 /// `sunset` (document `fronts`). Per channel (root mean square, median over
-/// the rigs) `matte`, `warmMatte`, `plastic`, `flat`, `softEdge` and
-/// `legacyPlastic` are within 1.6 levels on every instrument, `metal`,
-/// `dkEdge` and `softmetal` within 3.1, `legacyMetal` 3.7 on the discs,
-/// and `powder` within 9.2. The discs of `threePt`, `flat` and `sunset`
-/// under six rig turns (document `rigrot3`), which no fit saw, are 0.9 to 2.8
-/// off but `softmetal` 3.2, `dkEdge` 4.5 and `powder` 7.9. `powder` is
-/// opaque; a shape of no depth at all (no extrusion and no bevel) draws
-/// it darker than any depth does, #808080 straight on 180 where every
-/// depth from 1 pt drew 246 (document `depths`), which [`SHEETS`] holds.
+/// the rigs) `matte`, `warmMatte`, `plastic`, `flat`, `softEdge`, `powder`
+/// and `legacyPlastic` are within 1.6 levels on every instrument, `metal`,
+/// `dkEdge` and `softmetal` within 3.1 and `legacyMetal` 3.7 on the discs.
+/// The discs of `threePt`, `flat` and `sunset` under six rig turns
+/// (document `rigrot3`), which no fit saw, are 0.9 to 2.8 off but
+/// `softmetal` 3.2 and `dkEdge` 4.5.
+///
+/// `powder` is opaque. On a shape with a depth or a bevel its fill is mixed
+/// by half with white and then lit as a shape of no depth at all is lit
+/// ([`SHEETS`]): straight on, under every rig, #808080, #4472C4 and #964305
+/// come out as #C0C0C0, #A2B9E2 and #CBA182 would on a sheet (document
+/// `lit-faces`), and the depth, the bevel's size and the rig's turn change
+/// nothing. Toward a grazing view the lit colour is mixed on toward white
+/// that no light dims.
 ///
 /// The current materials' lobes peak where the light's reflection meets
 /// the eye, the legacy materials' halfway between the light and the eye
@@ -108,7 +121,7 @@ pub(crate) static MATERIALS: &[MaterialRow] = &[
     material(M::DkEdge, 0.9930, -0.0030, [l(271.42, 32.02), l(227.57, 500.00)], false, edge(0.0000, 1.0008, 2.026, -1.9)),
     material(M::SoftEdge, 0.9964, -0.0007, [l(246.17, 32.83), l(6.99, 500.00)], false, edge(0.0000, 1.2631, 4.364, 253.9)),
     translucent(M::Clear, 0.9914, -0.0156, [l(145.22, 19.40), l(0.00, 271.73)], false, edge(0.0000, 1.6506, 9.640, 5.0), 1.001, -0.903),
-    material(M::Powder, 2.1131, -0.9234, [l(30.67, 500.00), l(138.37, 9.47)], true, edge(0.3152, 0.6497, 1.953, 262.8)),
+    whitened(material(M::Powder, 0.9984, -0.0077, [l(81.51, 10.05), l(0.00, 500.00)], true, edge(0.0000, 0.9667, 1.963, 260.0)), 0.4932),
     translucent(M::TranslucentPowder, 1.0002, -0.0103, [l(75.02, 10.06), l(0.41, 500.00)], true, edge(0.0000, 1.0003, 2.027, 248.1), -0.004, 0.703),
 ];
 
@@ -117,22 +130,22 @@ pub(crate) static MATERIALS: &[MaterialRow] = &[
 /// depth), fitted on a #808080 and a #4472C4 2 in square of no depth seen
 /// from eleven views under `threePt` and straight on or from (30, 45)
 /// under `flat`, `sunset`, `harsh`, `soft` and `balanced` (documents `zdepth`
-/// and `zdepth2`), with the `sheets` squares for the translucent ones. Such
+/// and `zdepth2`), with the `sheets` squares for the translucent ones and
+/// the `lit-faces` squares of every rig for `powder`. Such
 /// a face takes no mix toward a grey as it turns from the eye: #808080
 /// `powder` straight on drew 180 where any depth drew 246 (`matte` 133
 /// and a lobe of 47), `translucentPowder` from (0, 60) 160 where a 6 pt
 /// extrusion drew 189, `metal` from (60, 0) 198 against 241 and `softEdge`
 /// from (0, 60) 133 against 140; `legacyMetal`'s lobes are stronger, 209
 /// from (-45, 0) against 167. Per channel (largest per case, mean over
-/// the cases) `powder` is 2.0 levels off and 9.3 at worst (`sunset`, whose
-/// views over 45 degrees draw bluer still: 17.6 on the `sheets`),
+/// the cases) `powder` is 1.0 levels off and 4.2 at worst,
 /// `translucentPowder` 1.1 (premultiplied), `softEdge` 0.6, `metal` 1.7
 /// and 4.0 from the steep views (13.9 at worst), `legacyMetal` 1.6 and
 /// 4.3 (17.6). Every other material draws the same with and without depth
 /// within 2.6 levels (`clear` premultiplied).
 #[rustfmt::skip]
 pub(crate) static SHEETS: &[MaterialRow] = &[
-    material(M::Powder, 0.8850, 0.1065, [l(0.14, 0.50), l(76.48, 10.06)], true, edge(0.0000, 0.0000, 1.000, 0.0)),
+    material(M::Powder, 1.0005, -0.0116, [l(73.84, 9.89), l(5.19, 33.09)], true, edge(0.0000, 0.0000, 1.000, 0.0)),
     translucent(M::TranslucentPowder, 0.9191, 0.0629, [l(7.00, 9.96), l(69.40, 9.96)], true, edge(0.0000, 0.0000, 1.000, 0.0), -0.004, 0.703),
     material(M::Metal, 0.9712, 0.0279, [l(171.30, 10.77), l(3000.00, 500.00)], false, edge(0.0000, 0.0000, 1.000, 0.0)),
     material(M::SoftEdge, 0.9928, 0.0035, [l(0.05, 0.50), l(248.09, 34.24)], false, edge(0.0000, 0.0000, 1.000, 0.0)),

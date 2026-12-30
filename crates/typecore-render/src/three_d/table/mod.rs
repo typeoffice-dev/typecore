@@ -155,12 +155,14 @@ impl Coverage {
 }
 
 /// How a material takes a rig's light, the same under every rig: `(1 -
-/// F) (fill (diffuse D + ambient) + S) + F toward`, with `D` the rig's
-/// diffuse light, `S` its specular lights through the material's lobes
-/// and `F` the [`Edge`] mix.
+/// F) (surface (diffuse D + ambient) + S) + F toward`, with `surface` the
+/// fill mixed with `white`, `D` the rig's diffuse light, `S` its specular
+/// lights through the material's lobes and `F` the [`Edge`] mix.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MaterialRow {
     pub material: PresetMaterialType,
+    /// How much white the fill is mixed with before any light falls on it.
+    pub white: f64,
     /// What the rig's diffuse light is multiplied by.
     pub diffuse: f64,
     /// What the fill is multiplied by whatever light falls on it.

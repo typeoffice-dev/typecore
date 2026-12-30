@@ -289,6 +289,79 @@ fn a_face_under_the_rigs_measured_across_the_grid_takes_powerpoints_colour() {
 }
 
 #[test]
+fn a_powder_face_with_a_depth_is_lit_as_a_paler_one_without() {
+    // Squares seen straight on (probe three-d-scenes, document
+    // `lit-faces`), each with no depth and with any depth or bevel.
+    for (rig, hex, sheet, solid) in [
+        (LightRigType::ThreePt, 0x0080_8080, [179; 3], [245; 3]),
+        (
+            LightRigType::ThreePt,
+            0x0044_72C4,
+            [117, 164, 250],
+            [213, 237, 254],
+        ),
+        (
+            LightRigType::ThreePt,
+            0x0096_4305,
+            [202, 116, 51],
+            [254, 213, 181],
+        ),
+        (
+            LightRigType::Contrasting,
+            0x0044_72C4,
+            [71, 117, 199],
+            [164, 186, 228],
+        ),
+        (
+            LightRigType::Contrasting,
+            0x0096_4305,
+            [153, 70, 8],
+            [204, 162, 132],
+        ),
+        (
+            LightRigType::Sunset,
+            0x0044_72C4,
+            [60, 78, 105],
+            [141, 127, 121],
+        ),
+        (
+            LightRigType::Sunset,
+            0x0096_4305,
+            [131, 46, 2],
+            [175, 111, 69],
+        ),
+        (
+            LightRigType::Harsh,
+            0x0096_4305,
+            [140, 71, 19],
+            [184, 148, 123],
+        ),
+        (
+            LightRigType::Soft,
+            0x0044_72C4,
+            [90, 134, 214],
+            [179, 203, 243],
+        ),
+        (
+            LightRigType::Flat,
+            0x0096_4305,
+            [176, 93, 31],
+            [227, 185, 155],
+        ),
+    ] {
+        let deep = Lighting::new(&rig, &LightRigDirection::T, &PresetMaterialType::Powder);
+        for (lighting, [r, g, b]) in [(deep, solid), (deep.without_depth(), sheet)] {
+            let got = lit(&lighting, hex, FRONT);
+            let want = Rgb::new(r, g, b);
+            assert!(
+                close(got, want, 5),
+                "{rig:?} {hex:06X}: {got:?} for {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_coloured_rig_tints_a_grey_face_as_powerpoint_does() {
     // The centre of a #808080 disc: sunset / warmMatte drew
     // (110, 88, 67) and chilly / warmMatte (129, 128, 134).

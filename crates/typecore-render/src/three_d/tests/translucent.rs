@@ -285,11 +285,10 @@ fn a_face_with_nothing_behind_it_takes_powerpoints_colour() {
             (got - flat).abs() < 6.0,
             "{material:?} no depth: {got} for {flat}"
         );
-        // The extruded face keeps the depth's row, within its own fit
-        // (powder's is 9.2 levels off).
+        // The extruded face keeps the depth's row, within its own fit.
         let got = square_face(&material, &three, view, six)[0];
         assert!(
-            (got - deep).abs() < 10.0,
+            (got - deep).abs() < 6.0,
             "{material:?} 6 pt: {got} for {deep}"
         );
     }

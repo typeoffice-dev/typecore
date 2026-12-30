@@ -249,13 +249,13 @@ impl Lighting {
 
     /// The shade of a surface facing `normal` seen from `view`, the unit
     /// direction toward the eye in the shape's space: the face, its bevel
-    /// and the extrusion's sides alike. Each diffuse light adds `colour *
-    /// max(0, scale (n . l) + offset)` to the rig's ambient, each specular
-    /// light `colour` through the material's lobes, and the material's
-    /// edge mixes the result toward its grey as the surface turns from
-    /// the eye. A side is lit as a face is: a `threePt` / `matte` left
-    /// side drew 74 of #808080 under every camera, which the rig gives as
-    /// 74.
+    /// and the extrusion's sides alike. The fill is mixed with the
+    /// material's white; each diffuse light adds `colour * max(0, scale
+    /// (n . l) + offset)` to the rig's ambient, each specular light
+    /// `colour` through the material's lobes, and the material's edge
+    /// mixes the result toward its grey as the surface turns from the eye.
+    /// A side is lit as a face is: a `threePt` / `matte` left side drew 74
+    /// of #808080 under every camera, which the rig gives as 74.
     #[must_use]
     pub(crate) fn shade_seen(&self, normal: Vec3, view: Vec3) -> Shade {
         let m = self.material;
@@ -315,9 +315,14 @@ impl Lighting {
             let alpha = c.at(facing);
             (alpha, 1.0 / alpha)
         });
+        let lit = diffuse.map(|d| kept * m.diffuse.mul_add(d, m.ambient));
+        let mut added = lobes.map(|s| lobe_scale.mul_add(s, mix * m.edge.toward));
+        for (sum, lit) in added.iter_mut().zip(lit) {
+            *sum = (255.0 * m.white).mul_add(lit, *sum);
+        }
         Shade {
-            gain: diffuse.map(|d| kept * m.diffuse.mul_add(d, m.ambient)),
-            added: lobes.map(|s| lobe_scale.mul_add(s, mix * m.edge.toward)),
+            gain: lit.map(|l| l * (1.0 - m.white)),
+            added,
             alpha,
         }
     }
