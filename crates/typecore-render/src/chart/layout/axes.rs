@@ -323,12 +323,10 @@ impl Chart<'_, '_> {
         }
     }
 
-    /// The share of its size one line of `look` takes, and of that the share above the
-    /// baseline: the measurer's line height and ascender ratios.
+    /// The share of its size one line of `look` takes: the ascent and the descent of its face.
     fn line_ratio(&self, look: &TextLook) -> f64 {
-        let m = measured(look);
-        self.measurer()
-            .get_line_height_ratio(m.face.as_deref(), m.ea_face.as_deref())
+        let metrics = self.look_metrics(look);
+        metrics.ascent + metrics.descent
     }
 
     /// How far below its top a line of `look` stands its baseline, px.

@@ -57,18 +57,19 @@ fn foot_and_label(extra: &str, size: u32) -> (f64, f64) {
     (plot.y + plot.h, runs_of(&drawn, "Q1")[0].y)
 }
 
-/// A quarter of a line of DejaVu Sans, which stands for Calibri in these charts, in ems.
-const QUARTER_LINE: f64 = 0.25 * (1901.0 + 483.0) / 2048.0;
+/// The ascent and the descent of DejaVu Sans, which stands for Calibri in these charts, at a size, in
+/// the 200ths of a point a chart measures them in, pt.
+const LINES: [(u32, f64, f64); 2] = [(10, 9.28, 2.355), (24, 22.275, 5.66)];
 
 #[test]
 fn a_label_offset_moves_the_axis_line_and_leaves_the_labels() {
-    for size in [10, 24] {
-        let px = f64::from(size) * 4.0 / 3.0;
+    for (size, ascent, descent) in LINES {
+        let quarter_line = (ascent + descent) / 4.0 * 4.0 / 3.0;
         let (foot, label) = foot_and_label(r#"<c:lblOffset val="100"/>"#, size);
         for offset in [0, 500, 1000] {
             let (moved_foot, moved_label) =
                 foot_and_label(&format!(r#"<c:lblOffset val="{offset}"/>"#), size);
-            let expected = QUARTER_LINE * px * (f64::from(offset) - 100.0) / 100.0;
+            let expected = quarter_line * (f64::from(offset) - 100.0) / 100.0;
             assert!(
                 (foot - moved_foot - expected).abs() < 0.01,
                 "{size} pt at {offset}: foot {foot} against {moved_foot}"

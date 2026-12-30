@@ -213,7 +213,7 @@ impl Check {
         let lined = kind.ends_with("radar")
             || ["one line", "one scatter", "one pair of lines"].contains(&kind);
         let shapes = |path: &Drawn| {
-            let bar = path.fill.is_some();
+            let bar = path.fill.is_some() || kind == "one column";
             Shape::of(path, if bar { BAR_WITHIN } else { LINE_WITHIN }, false)
         };
         let mut drawn: Vec<Shape> = paths(items).iter().flat_map(shapes).collect();

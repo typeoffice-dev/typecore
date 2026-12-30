@@ -4,13 +4,15 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use typecore_draw::{DisplayList, Item};
 use typecore_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, HeuristicTextMeasurer,
-    PairedTextMeasurer, ScriptFontContext, TextMeasurer,
+    ScriptFontContext, TextMeasurer, env,
 };
 use typecore_math::typeset::MathFontSource;
 use typecore_model::chart::{ChartData, ChartSeries, ChartType};
@@ -21,13 +23,13 @@ use typecore_text::EquationFace;
 
 pub(crate) use self::letters::Letters;
 use self::letters::Shown;
-use super::PAGE_POINTS;
 use super::common::colors::automatic_color;
 use super::context::{Chart, Env, Sink};
 use super::frame::chart_items;
 use super::picture::MAX_CHART_COPIES;
 use super::style::StyleLook;
-use super::text::chart_theme;
+use super::text::{TEXT_GRID, chart_theme};
+use super::{PAGE_POINTS, chart_measurer};
 use crate::page_pictures::PagePictures;
 use crate::page_work::PageWork;
 use crate::spec::Paints;
@@ -36,7 +38,7 @@ pub(crate) use crate::test_support::drawn::{
     runs, runs_of, segments, stroked,
 };
 use crate::test_support::{CLR_SCHEME, Files, part, xml};
-use crate::text::{Faces, PAGE_CHARACTERS};
+use crate::text::{Faces, PAGE_CHARACTERS, TextFonts};
 use crate::three_d::PAGE_PLANES;
 use crate::ui_language::UiLanguage;
 
@@ -307,24 +309,43 @@ impl Rig {
         })
     }
 
+    /// [`Rig::with`] with the chart's text measured and drawn in Carlito of the app font set, whose letters
+    /// and lines are as wide and as high as Calibri's, for which it stands.
+    pub(crate) fn with_calibri<R>(
+        &self,
+        data: &ChartData<'_>,
+        f: impl FnOnce(&Chart<'_, '_>) -> R,
+    ) -> R {
+        let carlito = app_font("Carlito-Regular.ttf");
+        Self::with_face(&["Calibri"], &carlito, |faces| {
+            let equations = EquationFace::new(MathFontSource::bundled);
+            self.with_text(data, faces, Some(&equations), f)
+        })
+    }
+
     /// `f` applied to a measurer that holds DejaVu Sans for the faces the decks of the probes state.
     fn with_faces<R>(f: impl FnOnce(&dyn TextMeasurer) -> R) -> R {
         let bytes = include_bytes!("../../../../testing/fixtures/fonts/DejaVuSans.ttf");
+        Self::with_face(&["Calibri", "Arial", "Malgun Gothic"], bytes, f)
+    }
+
+    /// `f` applied to the measurer of a page's charts where the page holds the face of `bytes` for each of
+    /// `families` and no other.
+    fn with_face<R>(families: &[&str], bytes: &[u8], f: impl FnOnce(&dyn TextMeasurer) -> R) -> R {
         let mut resolver = BufferFontResolver::new();
-        for family in ["Calibri", "Arial", "Malgun Gothic"] {
+        for &family in families {
             resolver.insert(
                 family,
                 FontFace::from_bytes(bytes.to_vec(), 0).expect("a face"),
             );
         }
-        let mapping = FontMapping::new();
+        let fonts = TextFonts {
+            resolver: &resolver,
+            mapping: &FontMapping::new(),
+            platform: CjkPlatform::Other,
+        };
         let scripts = ScriptFontContext::new(BTreeMap::new(), BTreeMap::new());
-        f(&PairedTextMeasurer::new(
-            &resolver,
-            &scripts,
-            &mapping,
-            CjkPlatform::Other,
-        ))
+        f(chart_measurer(Some(fonts), &scripts, TEXT_GRID).as_ref())
     }
 
     /// [`Rig::draw`] with the chart's text measured and drawn in DejaVu Sans.
@@ -340,6 +361,15 @@ impl Rig {
                 .plot
         })
     }
+}
+
+/// The file `name` of the app font set (`$TYPECORE_FONTS`, or `target/fonts` at the repository root).
+fn app_font(name: &str) -> Vec<u8> {
+    let dir = env::FONTS.get().map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
+        PathBuf::from,
+    );
+    fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}; run scripts/fetch-fonts.py"))
 }
 
 /// An `a:ln` read from `xml` (its namespaces given), for a series or an axis to state.

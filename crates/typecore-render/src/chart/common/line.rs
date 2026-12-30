@@ -5,9 +5,8 @@ use typecore_text::chart::TextLook;
 use typecore_text::text_block::line_face_line;
 
 use super::breaks::NameLine;
-use super::pt_px;
 use crate::chart::context::Chart;
-use crate::chart::text::holds_east_asian;
+use crate::chart::text::{holds_east_asian, whole_points};
 
 /// How much taller than the face's single line the box a flat chart draws a line of tick labels in
 /// is, above and below the line alike: this much of the size for every em of the line, less
@@ -40,7 +39,7 @@ impl TextLine {
 
     /// The ascent of the line, px: the face's at the size, a whole number of points.
     pub(crate) fn ascent(self) -> f64 {
-        pt_px((self.size * self.metrics.ascent / pt_px(1.0)).round())
+        whole_points(self.size * self.metrics.ascent)
     }
 
     /// How much taller than the line the box it is drawn in is, px ([`LINE_BOX_SHARE`]).
@@ -62,11 +61,10 @@ impl TextLine {
     /// states places on; and names round radar charts (`testing/powerpoint-probes/chart-drawing`,
     /// `radars`).
     pub(crate) fn on_whole_points(self, faces: &[FaceLine]) -> Vec<f64> {
-        let size_pt = self.size / pt_px(1.0);
         let mut foot = 0.0;
         let baseline = |face: &FaceLine| {
             foot += face.line;
-            pt_px(((foot - face.descent) * size_pt).round())
+            whole_points((foot - face.descent) * self.size)
         };
         faces.iter().map(baseline).collect()
     }

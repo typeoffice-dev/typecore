@@ -32,7 +32,7 @@ pub(crate) use fit::{Fit, Level, Rim};
 use slice::place_on_slice;
 pub(crate) use spread::{LabelBox, LeaderWay, Outside, spread};
 
-use crate::chart::common::pt_px;
+use crate::chart::text::{steps_under, whole_points};
 
 mod disc;
 mod fit;
@@ -124,8 +124,8 @@ impl LabelGeom {
         let ascent = line * measurer.get_ascender_ratio(face, ea) / 1.2;
         Self {
             width,
-            ascent: ascent * size,
-            descent: (line - ascent) * size,
+            ascent: steps_under(ascent, size) * size,
+            descent: steps_under(line - ascent, size) * size,
             turn,
             size,
             lines: 1,
@@ -386,7 +386,7 @@ fn centred(x: f64, y: f64, g: &LabelGeom) -> Placed {
 /// stands a whole number of points under the top of the box, as those of tick labels do.
 fn on_spoke(x: f64, y: f64, g: &LabelGeom) -> Placed {
     let mut at = centred(x, y, g);
-    at.y += pt_px((g.ascent / pt_px(1.0)).round()) - g.ascent;
+    at.y += whole_points(g.ascent) - g.ascent;
     at
 }
 

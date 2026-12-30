@@ -34,7 +34,7 @@ mod tests;
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{Group, Item, NodeKey};
-use typecore_font::ChosenFaces;
+use typecore_font::{AdvanceGrid, ChosenFaces};
 use typecore_model::chartex::{
     ChartExData, ChartExKind, palette as chartex_palette, read, stated_points,
 };
@@ -164,7 +164,8 @@ pub fn draw<'a>(
     let script = script_fonts(&schemes);
     let fonts = r.text.as_ref().map(|t| t.fonts);
     let chosen = fonts.map(|f| ChosenFaces::of(f.resolver, look::chosen_faces(&schemes, &data)));
-    let measurer = chart_measurer(chosen_fonts(fonts, chosen.as_ref()), &script);
+    let fonts = chosen_fonts(fonts, chosen.as_ref());
+    let measurer = chart_measurer(fonts, &script, AdvanceGrid::Eighths);
     let palette = chartex_palette(&schemes, &extended.chart)?;
     let marks = r.graphic_parts.then(|| key.to_owned());
     let mut env = chart_env(

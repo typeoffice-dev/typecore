@@ -63,7 +63,7 @@ fn pt(px: f64) -> f64 {
 /// states, its letters as wide as `advances` says and what it says itself in the language of the
 /// PowerPoint that drew them, and fails where one is not as PowerPoint drew it.
 pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) -> String) {
-    let mut letters = Letters::of(advances);
+    let letters = Letters::of(advances);
     let slides: Vec<Value> = serde_json::from_str(readings).expect("the readings");
     let mut misses = Vec::new();
     for (i, slide) in slides.iter().enumerate() {
@@ -78,7 +78,6 @@ pub(crate) fn every_slide(readings: &str, advances: &str, part: impl Fn(&Value) 
         let near =
             right - left < DOT || states(slide).iter().any(|state| state.starts_with(CLOSER));
         let within = if near { LINE_WITHIN } else { BOX_WITHIN };
-        letters.at(slide["size"].as_f64().expect("a size"));
         let missed: Vec<String> = rig.with_letters(&data, &letters, |chart| {
             let layout = chart_layout(chart, w, h).expect("a layout");
             let items = chart_items(chart, w, h).expect("a chart");
@@ -156,7 +155,7 @@ fn words(items: &[Item], slide: &Value, letters: &Letters) -> Vec<String> {
         let far = |word: &Value| {
             let [x, y] = place(word);
             begins(&run, text(&word[0]), |part| {
-                letters.length(part, pt(run.size), face)
+                pt(letters.length(part, pt(run.size), face))
             })
             .iter()
             .map(|(at, within)| {

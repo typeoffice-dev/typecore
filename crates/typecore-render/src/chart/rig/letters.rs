@@ -7,7 +7,7 @@ use typecore_font::text_measurer::{FaceExtents, FontStyle, TextMeasurer};
 use typecore_font::text_model::RunProperties;
 
 use crate::chart::common::pt_px;
-use crate::chart::text::holds_east_asian;
+use crate::chart::text::{TEXT_GRID, holds_east_asian};
 
 /// The face PowerPoint draws the East Asian words of a text in that states none for them.
 const EAST_ASIAN_FACE: &str = "Malgun Gothic";
@@ -28,57 +28,37 @@ const FACES: [(&str, f64, f64, f64, bool); 11] = [
     ("SimSun", 0.859_375, 0.140_625, 1.140_625, true),
 ];
 
-/// The parts of a point PowerPoint 16.114 measures the text of a chart in: a letter advances the nearest of
-/// them, and the ascent and the descent of a line are the ones under them. The plots of the decks of
-/// `testing/powerpoint-probes/chart-drawing` stand by these within 0.0001 pt, where they stand by the
-/// numbers of the faces themselves within 0.02.
-const PARTS_OF_A_POINT: f64 = 200.0;
-
-/// The faces PowerPoint drew a deck with: their lines and the advances of the letters in it.
-pub(crate) struct Letters {
-    advances: BTreeMap<String, BTreeMap<char, f64>>,
-    /// The size of the text the lines are measured at, pt; `None` for their shares of any size.
-    size: Option<f64>,
-}
+/// The faces PowerPoint drew a deck with: the advances of the letters in it, em.
+pub(crate) struct Letters(BTreeMap<String, BTreeMap<char, f64>>);
 
 impl Letters {
     /// The letters of a deck whose `advances.json` holds `advances`.
     pub(crate) fn of(advances: &str) -> Self {
-        Self {
-            advances: serde_json::from_str(advances).expect("the advances"),
-            size: None,
-        }
+        Self(serde_json::from_str(advances).expect("the advances"))
     }
 
-    /// Measures the lines at `size` pt from here on.
-    pub(super) fn at(&mut self, size: f64) {
-        self.size = Some(size);
-    }
-
-    /// How far `text` advances at `size` pt in `face`, pt.
+    /// How far `text` advances at `size` pt in `face`, px.
     pub(super) fn length(&self, text: &str, size: f64, face: &str) -> f64 {
+        self.set(text, size, [Some(face), None], false)
+    }
+
+    /// How far `text` advances at `size` pt in the first of `faces` that holds each letter, px.
+    fn set(&self, text: &str, size: f64, faces: [Option<&str>; 2], bold: bool) -> f64 {
         text.chars()
-            .map(|letter| self.advance(letter, [Some(face), None], false))
-            .map(|em| nearest(em * size))
+            .map(|letter| self.advance(letter, faces, bold) * pt_px(size))
+            .map(|px| TEXT_GRID.snap_px(px))
             .sum()
     }
 
-    fn extents(&self, family: Option<&str>) -> FaceExtents {
+    fn extents(family: Option<&str>) -> FaceExtents {
         let (_, ascent, descent, hhea_line, east_asian) = FACES
             .into_iter()
             .find(|face| Some(face.0) == family)
             .unwrap_or_else(|| panic!("no lines for {family:?}"));
-        let measured = |share: f64| {
-            self.size.map_or(share, |size| {
-                (share * size * PARTS_OF_A_POINT).floor() / PARTS_OF_A_POINT / size
-            })
-        };
-        let gap = (hhea_line - ascent - descent).max(0.0);
-        let (ascent, descent) = (measured(ascent), measured(descent));
         FaceExtents {
             ascent,
             descent,
-            hhea_line: ascent + descent + measured(gap),
+            hhea_line,
             east_asian,
         }
     }
@@ -88,10 +68,8 @@ impl Letters {
     fn advance(&self, letter: char, faces: [Option<&str>; 2], bold: bool) -> f64 {
         let held = |face: Option<&str>| {
             let face = face?;
-            let strong = bold
-                .then(|| self.advances.get(&format!("{face} Bold")))
-                .flatten();
-            let letters = strong.or_else(|| self.advances.get(face))?;
+            let strong = bold.then(|| self.0.get(&format!("{face} Bold"))).flatten();
+            let letters = strong.or_else(|| self.0.get(face))?;
             letters.get(&letter).copied()
         };
         faces
@@ -100,11 +78,6 @@ impl Letters {
             .find_map(held)
             .unwrap_or_else(|| panic!("no advance for {letter:?} in {faces:?}"))
     }
-}
-
-/// The length `pt` as PowerPoint measures the advance of a letter, pt.
-fn nearest(pt: f64) -> f64 {
-    (pt * PARTS_OF_A_POINT).round() / PARTS_OF_A_POINT
 }
 
 impl TextMeasurer for Letters {
@@ -116,25 +89,27 @@ impl TextMeasurer for Letters {
         font_family: Option<&str>,
         font_family_ea: Option<&str>,
     ) -> f64 {
-        let advances = text
-            .chars()
-            .map(|letter| self.advance(letter, [font_family, font_family_ea], style.bold));
-        pt_px(advances.map(|em| nearest(em * font_size_pt)).sum())
+        self.set(
+            text,
+            font_size_pt,
+            [font_family, font_family_ea],
+            style.bold,
+        )
     }
 
     fn get_line_height_ratio(&self, font_family: Option<&str>, _: Option<&str>) -> f64 {
-        let face = self.extents(font_family);
+        let face = Self::extents(font_family);
         face.ascent + face.descent
     }
 
     /// The share of the ascent in the line, as that of a line 1.2 em high.
     fn get_ascender_ratio(&self, font_family: Option<&str>, _: Option<&str>) -> f64 {
-        let face = self.extents(font_family);
+        let face = Self::extents(font_family);
         1.2 * face.ascent / (face.ascent + face.descent)
     }
 
     fn face_extents(&self, font_family: Option<&str>, _: Option<&str>) -> Option<FaceExtents> {
-        Some(self.extents(font_family))
+        Some(Self::extents(font_family))
     }
 
     fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
@@ -143,7 +118,7 @@ impl TextMeasurer for Letters {
             props.font_family_ea.as_deref(),
         );
         let of_letter = |letter: char| {
-            let held = self.extents(latin).east_asian;
+            let held = Self::extents(latin).east_asian;
             if held || !holds_east_asian(letter.encode_utf8(&mut [0; 4])) {
                 latin
             } else {
@@ -152,10 +127,7 @@ impl TextMeasurer for Letters {
         };
         let mut families: Vec<_> = text.chars().map(of_letter).collect();
         families.dedup();
-        families
-            .into_iter()
-            .map(|family| self.extents(family))
-            .collect()
+        families.into_iter().map(Self::extents).collect()
     }
 }
 

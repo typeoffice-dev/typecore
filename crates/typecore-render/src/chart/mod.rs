@@ -46,7 +46,7 @@ use std::mem;
 use std::rc::Rc;
 
 use typecore_draw::{Group, Item, NodeKey, Point};
-use typecore_font::{ChosenFaces, ScriptFontContext};
+use typecore_font::{AdvanceGrid, ChosenFaces, ScriptFontContext};
 use typecore_font::{HeuristicTextMeasurer, MemoisingMeasurer, PairedTextMeasurer, TextMeasurer};
 use typecore_model::chart::{palette as chart_palette, read, stated_points};
 use typecore_model::element::ElementView;
@@ -60,7 +60,7 @@ use self::common::blanks::settle;
 use self::context::{Chart, Env, Sink};
 use self::picture::MAX_CHART_COPIES;
 use self::style::StyleLook;
-use self::text::chart_theme;
+use self::text::{TEXT_GRID, chart_theme};
 use crate::error::RenderError;
 use crate::renderer::{ChartPart, GraphicPartBox, Part, Place, Renderer};
 use crate::spec::Paints;
@@ -160,7 +160,7 @@ pub fn draw<'a>(
     let script = script_fonts(&schemes);
     let fonts = r.text.as_ref().map(|t| t.fonts);
     let chosen = fonts.map(|f| ChosenFaces::of(f.resolver, text::chosen_faces(&schemes, &data)));
-    let measurer = chart_measurer(chosen_fonts(fonts, chosen.as_ref()), &script);
+    let measurer = chart_measurer(chosen_fonts(fonts, chosen.as_ref()), &script, TEXT_GRID);
     let marks = r.graphic_parts.then(|| key.to_owned());
     let mut env = chart_env(
         r,
@@ -285,22 +285,20 @@ pub(crate) fn chosen_fonts<'m>(
     })
 }
 
-/// The measurer a chart's text is laid out and drawn by: the page's faces with `script`,
-/// memoised; a heuristic one when no fonts were given, which lays the chart out and draws
-/// no text.
+/// The measurer a chart's text is laid out and drawn by: the page's faces with `script`, their
+/// advances on `grid`, memoised; a heuristic one when no fonts were given, which lays the
+/// chart out and draws no text.
 pub(crate) fn chart_measurer<'m>(
     fonts: Option<TextFonts<'m>>,
     script: &'m ScriptFontContext,
+    grid: AdvanceGrid,
 ) -> Box<dyn TextMeasurer + 'm> {
-    match fonts {
-        Some(fonts) => Box::new(MemoisingMeasurer::new(Box::new(PairedTextMeasurer::new(
-            fonts.resolver,
-            script,
-            fonts.mapping,
-            fonts.platform,
-        )))),
-        None => Box::new(HeuristicTextMeasurer),
-    }
+    let Some(fonts) = fonts else {
+        return Box::new(HeuristicTextMeasurer);
+    };
+    let faces = PairedTextMeasurer::new(fonts.resolver, script, fonts.mapping, fonts.platform)
+        .with_advance_grid(grid);
+    Box::new(MemoisingMeasurer::new(Box::new(faces)))
 }
 
 /// What a chart part on the page `r` draws is drawn against: the page's palette, the

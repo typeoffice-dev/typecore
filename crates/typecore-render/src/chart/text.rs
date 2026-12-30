@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_font::text_measurer::FaceExtents;
-use typecore_font::{ScriptFontContext, split_by_script};
+use typecore_font::{AdvanceGrid, ScriptFontContext, split_by_script};
 use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ManualLayout, stated_turn};
 use typecore_model::resolve::{Palette, Theme};
 use typecore_model::schema::a;
@@ -32,6 +32,33 @@ use crate::ui_language::unit_name;
 /// The face body text is measured in where nothing states one and the theme names no
 /// minor font.
 pub(crate) const UNSTATED_BODY_FACE: &str = "Calibri";
+
+/// The steps PowerPoint 16.114 for Mac measures the text of a chart in: a letter advances the
+/// nearest of them to its face's own advance, and the ascent and the descent of a line are the
+/// ones under the face's ([`steps_under`]). The plot areas of the decks of
+/// `testing/powerpoint-probes/chart-drawing` stand by these within 0.0001 pt, where they stand
+/// by the numbers of the faces themselves within 0.02.
+pub(crate) const TEXT_GRID: AdvanceGrid = AdvanceGrid::TwoHundredths;
+
+/// How little under a whole step a length still counts as it, in steps: float noise only.
+const WHOLE_STEP: f64 = 1e-6;
+
+/// `share` of a line of `size` px as a chart measures it: down to a step of [`TEXT_GRID`], again
+/// as a share of the size.
+pub(crate) fn steps_under(share: f64, size: f64) -> f64 {
+    if size <= 0.0 {
+        return share;
+    }
+    let step = TEXT_GRID.step_px();
+    (share * size / step + WHOLE_STEP).floor() * step / size
+}
+
+/// `px` at the nearest whole point, a length halfway between two at the longer one, as the first
+/// line of a title in 8 pt Arial, 7.5 pt under the top of its text, stood 8 pt under it
+/// (`testing/powerpoint-probes/chart-plot-area`).
+pub(crate) fn whole_points(px: f64) -> f64 {
+    pt_px((px / pt_px(1.0) + 0.5 + WHOLE_STEP).floor())
+}
 
 /// The size a unit label stated as rich text draws at when its runs state none: 18 pt, as
 /// a chart title does.
@@ -213,13 +240,15 @@ impl Chart<'_, '_> {
     /// (`testing/powerpoint-probes/chart-plot-area`, [`crate::chart::layout`]).
     pub(crate) fn body_metrics(&self, body: Option<&a::TextBody>) -> FaceExtents {
         let face = self.body_face(body);
-        self.face_metrics(Some(&face), self.theme_minor_font_ea.as_deref())
+        let ea = self.theme_minor_font_ea.as_deref();
+        self.face_metrics((Some(&face), ea), self.body_size_px(body))
     }
 
     /// The vertical metrics of the face `look` is measured in.
     pub(crate) fn look_metrics(&self, look: &TextLook) -> FaceExtents {
         let look = measured(look);
-        self.face_metrics(look.face.as_deref(), look.ea_face.as_deref())
+        let faces = (look.face.as_deref(), look.ea_face.as_deref());
+        self.face_metrics(faces, pt_px(look.size_pt))
     }
 
     /// How far a line of body text stating `body` stands its baseline below its top, px.
@@ -317,12 +346,16 @@ impl Chart<'_, '_> {
         width(self.measurer(), &text.label_lines())
     }
 
-    /// The vertical metrics a chart lays its text out by in `latin` (and `ea`), as shares
-    /// of the size: the face's own, or where the measurer holds no faces, the extent and
-    /// the ascent its ratios give.
-    pub(crate) fn face_metrics(&self, latin: Option<&str>, ea: Option<&str>) -> FaceExtents {
+    /// The vertical metrics a chart lays its text of `size` px out by in the faces `latin` and
+    /// `ea`, as shares of the size: the face's own, or where the measurer holds no faces, the
+    /// extent and the ascent its ratios give, each down to a step of [`TEXT_GRID`].
+    pub(crate) fn face_metrics(
+        &self,
+        (latin, ea): (Option<&str>, Option<&str>),
+        size: f64,
+    ) -> FaceExtents {
         let measurer = self.measurer();
-        measurer.face_extents(latin, ea).unwrap_or_else(|| {
+        let face = measurer.face_extents(latin, ea).unwrap_or_else(|| {
             let line = measurer.get_line_height_ratio(latin, ea);
             let ascent = measurer.get_ascender_ratio(latin, ea);
             FaceExtents {
@@ -331,7 +364,16 @@ impl Chart<'_, '_> {
                 hhea_line: line,
                 east_asian: false,
             }
-        })
+        });
+        let ascent = steps_under(face.ascent, size);
+        let descent = steps_under(face.descent, size);
+        let gap = (face.hhea_line - face.ascent - face.descent).max(0.0);
+        FaceExtents {
+            ascent,
+            descent,
+            hhea_line: ascent + descent + steps_under(gap, size),
+            east_asian: face.east_asian,
+        }
     }
 
     /// The height of a title's lines one under the other, px: each line its size times
@@ -368,16 +410,13 @@ impl Chart<'_, '_> {
     /// padding, within the 0.24 pt PowerPoint's PDF states positions on.
     pub(crate) fn title_ascent(&self, text: &ChartText) -> f64 {
         text.label_lines().first().map_or(0.0, |line| {
-            let metrics = self.title_metrics(line);
-            let size_pt = line_size_px(line) / pt_px(1.0);
-            let line = metrics.face_line();
-            pt_px((size_pt * (line.line - line.descent)).round())
+            let face = self.title_metrics(line).face_line();
+            whole_points(line_size_px(line) * (face.line - face.descent))
         })
     }
 
     fn title_metrics(&self, line: &[LabelRun]) -> FaceExtents {
-        let (latin, ea) = line_faces(line);
-        self.face_metrics(latin, ea)
+        self.face_metrics(line_faces(line), line_size_px(line))
     }
 
     /// How far the first baseline of `text` stands lower than a Latin line's, px: a line
