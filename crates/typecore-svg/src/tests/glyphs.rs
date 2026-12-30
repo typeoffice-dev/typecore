@@ -125,3 +125,29 @@ fn a_linked_run_is_wrapped_in_its_link() {
         Some("https://example.com")
     );
 }
+
+/// The line round letters is at least a px wide, however thin it states itself, and the stroke that
+/// emboldens a face as wide as it states.
+#[test]
+fn a_line_round_letters_is_at_least_a_px_wide() {
+    let face = dejavu();
+    let width = |width: f64, coverage: Coverage| {
+        let mut list = run_of("H", 12.0, 0.0, &face);
+        let Item::Glyphs(run) = &mut list.items[0] else {
+            panic!("a run");
+        };
+        let mut stroke = Stroke::new(Paint::Solid(color("0000FF", 1.0)), width).expect("a stroke");
+        stroke.coverage = coverage;
+        run.stroke = Some(stroke);
+        let svg = write_svg(&list, std::slice::from_ref(&face), &Names).expect("written");
+        let doc = Document::parse(&svg).expect("parsed");
+        only(&doc, "path")
+            .attribute("stroke-width")
+            .map(str::to_owned)
+    };
+    assert_eq!(width(0.0, Coverage::Eighths).as_deref(), Some("1"));
+    assert_eq!(width(0.05, Coverage::Eighths).as_deref(), Some("1"));
+    assert_eq!(width(2.5, Coverage::Eighths).as_deref(), Some("2.5"));
+    assert_eq!(width(0.3, Coverage::Area).as_deref(), Some("0.3"));
+    assert_eq!(width(0.0, Coverage::Area), None);
+}

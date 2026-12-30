@@ -54,6 +54,6 @@ pub use node::{Address, Jump, Link, NodeKey, Run};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture, SvgOrigin};
-pub use style::{Coverage, Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
+pub use style::{Coverage, Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke, whole_width};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};
 pub use warp::{MAX_WARP_CELLS, Warp, WarpCell};

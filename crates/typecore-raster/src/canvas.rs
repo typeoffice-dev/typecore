@@ -17,7 +17,7 @@ use crate::convert;
 use crate::curves::{cut, tolerance};
 use crate::error::RasterError;
 use crate::image_cache::ImageCache;
-use crate::outline::{Fit, line_fit};
+use crate::outline::{Fit, line_fit, placed_width};
 use crate::output::UndrawnPicture;
 use crate::sampled;
 use crate::{MAX_PIXELS, MAX_SIDE};
@@ -337,7 +337,7 @@ impl<'f> Painter<'f> {
         if !self.set_paint(target, list, &stroke.paint, at)? {
             return Ok(());
         }
-        let style = convert::stroke(stroke);
+        let mut style = convert::stroke(stroke);
         let sampled = stroke.coverage == Coverage::Eighths;
         // A crisp, anchored, outside or inset stroke is drawn on the
         // target's pixels as PowerPoint draws an outline, a connector, a
@@ -345,7 +345,7 @@ impl<'f> Painter<'f> {
         // the line it is moved with when there is one; a map scaling the
         // axes apart draws it smooth.
         let on_target = match (edges, self.fit) {
-            (EdgeMode::Smooth, _) => None,
+            (EdgeMode::Smooth | EdgeMode::Whole, _) => None,
             (_, Some(fit)) => Some(fit),
             (_, None) => line_fit(edges, path, style.width, at, frame),
         };
@@ -390,7 +390,11 @@ impl<'f> Painter<'f> {
                         draw_stroke(target, kurbo::Affine::IDENTITY, moved, &device, sampled);
                     }
                     None => {
-                        draw_stroke(target, self.moved(at), style, path, sampled);
+                        let through = self.moved(at);
+                        style.width = placed_width(edges, style.width, through, sampled);
+                        if style.width > 0.0 {
+                            draw_stroke(target, through, style, path, sampled);
+                        }
                     }
                 }
             }
@@ -417,14 +421,14 @@ impl<'f> Painter<'f> {
             self.fill(target, list, &outline, fill, self.moved(at), false)?;
         }
         if let Some(stroke) = &run.stroke {
-            self.stroke(
-                target,
-                list,
-                &outline,
-                stroke,
-                at,
-                (EdgeMode::Smooth, None, None),
-            )?;
+            // A line round the letters is whole pixels wide; the strokes that
+            // embolden a face without a bold of its own are as wide as they
+            // state.
+            let edges = match stroke.coverage {
+                Coverage::Eighths => EdgeMode::Whole,
+                Coverage::Area => EdgeMode::Smooth,
+            };
+            self.stroke(target, list, &outline, stroke, at, (edges, None, None))?;
         }
         Ok(())
     }

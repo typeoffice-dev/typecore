@@ -262,11 +262,14 @@ pub(crate) fn render_path(
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
     let path = &item.path;
+    // A line of no width is the thinnest line of a picture and nothing on a
+    // page (`typecore_draw::Stroke`), where PDF's own width 0 is a hairline.
+    let stroke = item.stroke.as_ref().filter(|s| s.width() > 0.0);
     push_transform(&mut canvas.content, at);
 
     // Two solid paints in the usual order are one path object filled and
     // stroked at once.
-    if let (Some(fill), Some(stroke)) = (&item.fill, &item.stroke)
+    if let (Some(fill), Some(stroke)) = (&item.fill, stroke)
         && let (Paint::Solid(fc), Paint::Solid(sc)) = (&fill.paint, &stroke.paint)
         && !item.stroke_first
     {
@@ -301,7 +304,7 @@ pub(crate) fn render_path(
         Ok(())
     };
     let draw_stroke = |canvas: &mut Canvas, walk: &mut Walk<'_, '_>| -> Result<(), PageError> {
-        let Some(stroke) = &item.stroke else {
+        let Some(stroke) = stroke else {
             return Ok(());
         };
         match &stroke.paint {

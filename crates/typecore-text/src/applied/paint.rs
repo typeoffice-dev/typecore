@@ -46,8 +46,8 @@ pub enum TextFill<'a> {
 /// A line around or under glyphs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLine<'a> {
-    /// The width in EMU: the line's `w`, else one point, as the text model's outline
-    /// reads it.
+    /// The width in EMU: the line's `w`, else three quarters of a point, as the text
+    /// model's outline reads it.
     pub width: i64,
     /// The line's fill; `None` where the line states none.
     pub fill: Option<TextFill<'a>>,

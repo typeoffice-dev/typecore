@@ -154,14 +154,11 @@ impl Paints<'_> {
     /// shape's are: PowerPoint 16.114 for Mac drew a 24 pt outline in `lgCheck` with
     /// both colours, and black for a missing foreground and white for a missing
     /// background (`testing/powerpoint-probes/not-drawn`, `pattern`). A line of width 0
-    /// is not stroked (PowerPoint 16.114, measured from its PDF).
+    /// is the thinnest there is (`typecore_draw::Stroke`).
     pub fn outline(&self, line: &AppliedLine<'_>) -> Result<Option<OutlineSpec>, RenderError> {
         let Some(applied) = &line.fill else {
             return Ok(None);
         };
-        if line.width.as_ref().is_some_and(|w| w.value == 0) {
-            return Ok(None);
-        }
         let placeholder = applied.value.placeholder_color.map(SchemaColor::from);
         let fill = match applied.value.value {
             Fill::Solid(s) => LineFill::Solid(self.palette.solid(s, placeholder)?),

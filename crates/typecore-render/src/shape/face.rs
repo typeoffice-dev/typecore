@@ -172,7 +172,7 @@ impl Face<'_> {
                     };
                     let stroke = match mask {
                         None => stroke.map(|s| self.sampled(s)),
-                        Some(_) => stroke,
+                        Some(_) => stroke.map(outline::by_area),
                     };
                     let snap = stroke.as_ref().and_then(|stroke| self.snap(path, stroke));
                     let crisp_fill = |paint: Paint| {
@@ -251,7 +251,7 @@ impl Face<'_> {
                         let stroke = self.stroke(path, drawn_scale)?;
                         let stroke = match mask {
                             None => stroke.map(|s| self.sampled(s)),
-                            Some(_) => stroke,
+                            Some(_) => stroke.map(outline::by_area),
                         };
                         snaps.push(stroke.as_ref().and_then(|stroke| self.snap(path, stroke)));
                         if let Some(stroke) = stroke {
@@ -314,8 +314,8 @@ impl Face<'_> {
     }
 
     /// `stroke` counted by eight samples where the face's line takes them
-    /// ([`Face::sampled_line`]); a line split or stopped by a mask is drawn
-    /// by the caller without this.
+    /// ([`Face::sampled_line`]); a line split or stopped by a mask is counted
+    /// by its area instead ([`outline::by_area`]).
     fn sampled(&self, mut stroke: Stroke) -> Stroke {
         if self.sampled_line {
             stroke.coverage = Coverage::Eighths;

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use pdf_writer::types::BlendMode;
 use pdf_writer::{Content, Name, Ref};
 use typecore_draw::{
-    Affine, Clip, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item, Link, Mask,
-    MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Warp,
+    Affine, Clip, Coverage, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item,
+    Link, Mask, MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Stroke, Warp,
 };
 use typecore_font::{FontFace, OutlineCommand};
 use typecore_image::{PictureWork, SvgFonts, SvgPicture};
@@ -248,10 +248,11 @@ pub(crate) fn render_run_in(
     let face = face.clone();
     let commands = run_outline(run, &face);
     if let Some(path) = outline_path(&commands) {
+        let to_page = canvas.base.then(at);
         let item = PathItem {
             path,
             fill: run.fill.clone(),
-            stroke: run.stroke.clone(),
+            stroke: run.stroke.clone().map(|s| in_whole_points(s, to_page)),
             stroke_first: false,
             edges: EdgeMode::Smooth,
             frame: None,
@@ -269,6 +270,20 @@ pub(crate) fn render_run_in(
         }
     }
     Ok(())
+}
+
+/// `stroke`, the line round a run's letters, as wide as PowerPoint writes it: whole points of the
+/// page `to_page` maps the run onto, at least one, where a path's line is as wide as it states. The
+/// stroke that emboldens a face without a bold of its own keeps its width.
+///
+/// PowerPoint 16.114 wrote every width from 0 to 1 pt as 1 pt and 1.5 pt as 2 round letters
+/// (`testing/powerpoint-probes/text-outline-width`).
+fn in_whole_points(stroke: Stroke, to_page: Affine) -> Stroke {
+    let [a, b, c, d, ..] = to_page.matrix();
+    match stroke.coverage {
+        Coverage::Eighths => stroke.whole(libm::sqrt((a * d - b * c).abs())),
+        Coverage::Area => stroke,
+    }
 }
 
 /// Draw one group. A filter sends the whole group to the raster backend, and so does an item added

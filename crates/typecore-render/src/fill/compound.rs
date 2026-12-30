@@ -93,12 +93,17 @@ pub fn stroke_mask(
     h: f64,
     defaults: &DrawingDefaults,
 ) -> Result<Option<Mask>, DrawError> {
-    let gaps = gaps(outline.compound);
+    // A line of width 0 is a pixel wide, with no gap in it.
+    let gaps = if width_px > 0.0 {
+        gaps(outline.compound)
+    } else {
+        &[]
+    };
     let cut = |end: Option<ArrowEnd>| end.map(|e| line_cut_px(e, width_px)).filter(|s| *s > 0.0);
     let (head_cut, tail_cut) = (cut(outline.head), cut(outline.tail));
     if (gaps.is_empty() && head_cut.is_none() && tail_cut.is_none())
         || !width_px.is_finite()
-        || width_px <= 0.0
+        || width_px < 0.0
         || paths.is_empty()
     {
         return Ok(None);
@@ -281,7 +286,8 @@ fn end_cuts(
 
 /// A black box over the last `cut_px` of a line ending at `tip`, coming from
 /// `inner`, and over its cap beyond the tip, so the stroke stops square
-/// where PowerPoint stops it under an arrowhead.
+/// where PowerPoint stops it under an arrowhead. A line thinner than a pixel
+/// is drawn one wide, so the box is at least as wide as one.
 fn end_cut(
     inner: Point,
     tip: Point,
@@ -294,9 +300,10 @@ fn end_cut(
         return Ok(None);
     }
     let (ux, uy) = (dx / len, dy / len);
-    let (nx, ny) = (-uy * width_px, ux * width_px);
+    let reach = width_px.max(1.0);
+    let (nx, ny) = (-uy * reach, ux * reach);
     let back = Point::new(tip.x - ux * cut_px, tip.y - uy * cut_px);
-    let out = Point::new(tip.x + ux * width_px, tip.y + uy * width_px);
+    let out = Point::new(tip.x + ux * reach, tip.y + uy * reach);
     let corners = [
         Point::new(back.x + nx, back.y + ny),
         Point::new(out.x + nx, out.y + ny),

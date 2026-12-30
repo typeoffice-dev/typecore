@@ -197,11 +197,14 @@ fn hostile_geometry_keeps_the_mask_bounded() {
     .expect("valid")
     .expect("a mask");
     assert!(!wide.items.is_empty());
-    // A width of nothing draws nothing.
-    assert_eq!(
-        stroke_mask(&o, &[&line()], 0.0, 200.0, 100.0, &ROUND_JOINS),
-        Ok(None)
-    );
+    // A width that is no length draws nothing.
+    for width in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            stroke_mask(&o, &[&line()], width, 200.0, 100.0, &ROUND_JOINS),
+            Ok(None),
+            "{width}"
+        );
+    }
     // A curve reaching 1e11 px is dropped from the side regions.
     let far = Path::new(vec![
         El::MoveTo(P::new(0.0, 0.0)),
@@ -278,4 +281,32 @@ fn the_line_is_cut_under_its_head() {
         )
         .count();
     assert_eq!(black_fills, 1);
+}
+
+/// A line of width 0 has no gap to cut in it and stops under its head, the
+/// box cutting it as wide as the pixel it is drawn in.
+#[test]
+fn a_line_of_width_0_only_stops_under_its_head() {
+    let m = stroke_mask(
+        &triangle_tail(),
+        &[&line()],
+        0.0,
+        200.0,
+        100.0,
+        &ROUND_JOINS,
+    )
+    .expect("valid")
+    .expect("a mask");
+    assert_eq!(m.items.len(), 2, "the line kept, but for its end");
+    let cut = m
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Path(p) if p.fill.as_ref().map(|f| &f.paint) == Some(&grey(0)) => {
+                Some(p.path.to_kurbo().bounding_box())
+            }
+            _ => None,
+        })
+        .expect("a cut");
+    assert!(cut.y0 <= -1.0 && cut.y1 >= 1.0, "{cut:?}");
 }

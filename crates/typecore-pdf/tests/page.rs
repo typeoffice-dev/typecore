@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use typecore_color::Rgb;
 use typecore_draw::{
-    Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
-    Opacity, Paint, PathItem, Picture, Rect, Stroke, SvgOrigin,
+    Affine, Clip, Coverage, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData,
+    ImageFormat, Item, Opacity, Paint, PathItem, Picture, Point, Rect, Stroke, SvgOrigin,
 };
 use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, UnshownMark, export};
 use typecore_pdf_inspect::{contains, count, document_text, inflated_streams, page_content};
 
-use common::{color, dejavu, export_one, filled, jpeg, png, rect, slide, solid};
+use common::{color, dejavu, export_one, filled, jpeg, png, rect, run, slide, solid};
 
 fn picture(list: &mut DisplayList, image: ImageData, dest: Rect) -> Item {
     let id = list.add_image(image).expect("an id");
@@ -415,4 +415,65 @@ fn a_picture_that_does_not_decode_is_marked_with_the_callers_icon_and_words() {
         contains(ops.as_bytes(), b"0.92156863 0.28235295 0.24705882 rg"),
         "{ops}"
     );
+}
+
+/// The widths a page's content sets for its strokes, in the order it sets them.
+fn widths(ops: &str) -> Vec<&str> {
+    ops.lines().filter_map(|op| op.strip_suffix(" w")).collect()
+}
+
+/// A path's line is as wide as it states, and one of width 0 is not written: PDF draws `0 w` as thin
+/// as a device can, where PowerPoint writes nothing.
+#[test]
+fn a_line_of_no_width_is_not_written() {
+    let framed = |x: f64, width: f64| {
+        let stroke = Stroke::new(Paint::Solid(color("FF0000", 1.0)), width).expect("a stroke");
+        Item::Path(PathItem::stroked(rect(x, 80.0, 60.0, 60.0), stroke))
+    };
+    let thin = export_one(&slide(vec![framed(10.0, 0.0), framed(100.0, 0.05)]));
+    let ops = page_content(&thin.pdf, "405");
+    assert_eq!(widths(&ops), ["0.05"], "{ops}");
+    let none = export_one(&slide(vec![framed(10.0, 0.0)]));
+    let ops = page_content(&none.pdf, "405");
+    assert!(!ops.contains("\nS\n"), "{ops}");
+}
+
+/// The line round letters is whole points wide, at least one, as PowerPoint writes it, whatever a
+/// group's scale makes of a px; the stroke emboldening a face is as wide as it states.
+#[test]
+fn a_line_round_letters_is_whole_points_wide() {
+    let face = dejavu();
+    let width_of = |px: f64, coverage: Coverage, scale: f64| {
+        let mut list = slide(Vec::new());
+        let mut run = run(&mut list, &face, "H", 48.0, Point::new(40.0, 100.0));
+        let mut stroke = Stroke::new(Paint::Solid(color("FF0000", 1.0)), px).expect("a stroke");
+        stroke.coverage = coverage;
+        run.stroke = Some(stroke);
+        let mut group = Group::new(vec![Item::Glyphs(run)]);
+        group.transform = Affine::scale(scale, scale);
+        list.items = vec![Item::Group(group)];
+        let page = PdfPage::new(&list, std::slice::from_ref(&face));
+        let out = export(&[page], &PdfOptions::default()).expect("exported");
+        let ops = page_content(&out.pdf, "405");
+        let widths = widths(&ops);
+        assert_eq!(widths.len(), 1, "{ops}");
+        let width: f64 = widths[0].parse().expect("a width");
+        // The page maps a px onto three quarters of a point.
+        width * scale * 0.75
+    };
+    for (pt, written) in [
+        (0.0, 1.0),
+        (500.0 / 12_700.0, 1.0),
+        (0.75, 1.0),
+        (1.5, 2.0),
+        (2.0, 2.0),
+        (3.0, 3.0),
+    ] {
+        for scale in [1.0, 0.5] {
+            let got = width_of(pt / 0.75 / scale, Coverage::Eighths, scale);
+            assert!((got - written).abs() < 1e-4, "{pt} pt at {scale}: {got}");
+        }
+    }
+    let bold = width_of(0.72, Coverage::Area, 1.0);
+    assert!((bold - 0.54).abs() < 1e-4, "{bold}");
 }

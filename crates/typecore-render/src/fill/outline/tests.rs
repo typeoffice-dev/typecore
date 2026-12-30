@@ -187,13 +187,28 @@ fn an_unstated_join_is_round() {
 }
 
 #[test]
-fn a_line_of_no_width_draws_nothing() {
+fn a_line_whose_width_is_no_length_draws_nothing() {
+    let mut o = solid_outline();
+    for width in [-1.0, f64::NAN, f64::INFINITY] {
+        o.width = width;
+        assert_eq!(
+            stroke(&o, &square(), 1.0, 1.0, None, &ROUND_JOINS),
+            Ok(None),
+            "{width}"
+        );
+    }
+}
+
+/// `w="0"` is the thinnest line there is, not none, and has no length to cut
+/// its dashes from (`testing/powerpoint-probes/text-outline-width`).
+#[test]
+fn a_line_of_width_0_is_kept_and_solid() {
     let mut o = solid_outline();
     o.width = 0.0;
-    assert_eq!(
-        stroke(&o, &square(), 1.0, 1.0, None, &ROUND_JOINS),
-        Ok(None)
-    );
+    o.dash = DashStyle::Dash;
+    let s = drawn(&o, 1.0);
+    assert_eq!(s.width(), 0.0);
+    assert_eq!(s.dash, None);
 }
 
 #[test]

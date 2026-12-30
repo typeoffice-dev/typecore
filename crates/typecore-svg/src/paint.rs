@@ -38,13 +38,13 @@ impl Writer<'_> {
     }
 
     /// The ` stroke…="…"` attributes of `stroke`; nothing for none, SVG's
-    /// default.
+    /// default, and for one of no width, which SVG draws as none.
     pub(crate) fn stroke_attrs(
         &mut self,
         out: &mut String,
         stroke: Option<&Stroke>,
     ) -> Result<(), SvgError> {
-        let Some(stroke) = stroke else {
+        let Some(stroke) = stroke.filter(|s| s.width() > 0.0) else {
             return Ok(());
         };
         let (value, opacity) = self.paint(&stroke.paint)?;

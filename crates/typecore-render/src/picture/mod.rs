@@ -304,8 +304,9 @@ pub(crate) fn body(
 }
 
 /// `path`, one closed outline, moved out by `by`: the outer edge of a line
-/// twice `by` wide along it, its corners rounded. `None` for a path of more
-/// than one subpath, open, or with no outer edge.
+/// twice `by` wide along it, its corners rounded, and `path` itself for a
+/// line of no width. `None` for a path of more than one subpath, open, or
+/// with no outer edge.
 fn grown(path: &Path, by: f64) -> Result<Option<Path>, DrawError> {
     // A closing line of no length but not none (an ellipse traced back to a
     // point a rounding error from its start) has no direction, and the
@@ -345,8 +346,11 @@ fn grown(path: &Path, by: f64) -> Result<Option<Path>, DrawError> {
         .iter()
         .filter(|el| matches!(el, PathEl::MoveTo(_)))
         .count();
-    if !closed || moves != 1 || by.is_nan() || by <= 0.0 {
+    if !closed || moves != 1 || by.is_nan() || by < 0.0 {
         return Ok(None);
+    }
+    if by == 0.0 {
+        return Ok(Some(path.clone()));
     }
     let style = kurbo::Stroke::new(2.0 * by).with_join(kurbo::Join::Round);
     let line = kurbo::stroke(

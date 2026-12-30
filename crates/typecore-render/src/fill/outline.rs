@@ -1,7 +1,7 @@
 //! A line (`a:ln`) as a display list stroke: its paint, width, dashes, caps
 //! and corners as PowerPoint draws them.
 
-use typecore_draw::{Affine, Dash, DrawError, LineCap, LineJoin, Paint, Path, Stroke};
+use typecore_draw::{Affine, Coverage, Dash, DrawError, LineCap, LineJoin, Paint, Path, Stroke};
 use typecore_model::resolve::DrawingDefaults;
 
 use super::gradient::gradient_paint;
@@ -59,7 +59,9 @@ pub fn drawn_dashes(lengths: &[f64], capped: bool, drawn_width: f64) -> Vec<f64>
 /// the dashes keep the stated width's proportions. A patterned line lays its
 /// tiles against the page through `to_page`, the map from the path's space to
 /// page pixels, as a pattern fill does; `None` tiles from the path's own
-/// origin. `None` for a line of no width or whose paint draws nothing.
+/// origin. `None` for a line whose paint draws nothing or whose width is no
+/// length; one of width 0 is solid, whatever dash it states, as PowerPoint
+/// 16.114 draws it (`testing/powerpoint-probes/text-outline-width`).
 pub fn stroke(
     outline: &OutlineSpec,
     path: &Path,
@@ -70,7 +72,7 @@ pub fn stroke(
 ) -> Result<Option<Stroke>, DrawError> {
     let width_px = outline.width * stroke_scale;
     let drawn_width = width_px * drawn_scale;
-    if drawn_width.is_nan() || drawn_width <= 0.0 || !drawn_width.is_finite() {
+    if drawn_width < 0.0 || !drawn_width.is_finite() {
         return Ok(None);
     }
     let paint = match &outline.fill {
@@ -109,6 +111,18 @@ pub fn stroke(
         Some(Cap::Butt) | None => LineCap::Butt,
     };
     Ok(Some(with_join(stroke, outline, defaults)?))
+}
+
+/// `stroke` counted by the area it covers, as a line split or stopped by a mask and the arms of an
+/// arrowhead are. One of width 0 covers none and is counted by samples, which keep it a pixel wide
+/// ([`Coverage::Eighths`]).
+pub(crate) fn by_area(mut stroke: Stroke) -> Stroke {
+    stroke.coverage = if stroke.width() > 0.0 {
+        Coverage::Area
+    } else {
+        Coverage::Eighths
+    };
+    stroke
 }
 
 /// `stroke` with the corners `outline` states: its join, the product's (`defaults`) where it

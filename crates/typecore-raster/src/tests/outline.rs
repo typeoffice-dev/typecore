@@ -1,8 +1,11 @@
 //! Lines drawn as PowerPoint draws them: a connector's moved whole, a
 //! picture's outside its frame, and the width and dashes every such line
-//! keeps (`testing/powerpoint-probes/axis-edges`, `outlines`).
+//! keeps (`testing/powerpoint-probes/axis-edges`, `outlines`); and how thin a
+//! line may be (`testing/powerpoint-probes/text-outline-width`).
 
-use typecore_draw::{EdgeMode, PathBuilder, Stroke};
+use typecore_draw::{
+    Affine, Coverage, EdgeMode, FaceRef, Glyph, GlyphRun, Group, PathBuilder, Point, Stroke,
+};
 use vello_cpu::kurbo::{self, Shape};
 
 use super::*;
@@ -275,4 +278,144 @@ fn a_picture_line_on_other_geometry_fits_the_box_of_the_rectangle_rule() {
         assert!((got - want).abs() < 1e-6, "{b:?}");
     }
     assert_eq!(target.width, 2.0);
+}
+
+/// A line from `from` to `to`, `width` wide, drawn on a 40 by 40 target
+/// scaled by `scale`.
+fn straight(
+    (from, to): ((f64, f64), (f64, f64)),
+    (width, coverage): (f64, Coverage),
+    edges: EdgeMode,
+    scale: f64,
+) -> Raster {
+    let mut b = PathBuilder::new();
+    b.move_to(from.0, from.1).line_to(to.0, to.1);
+    let mut stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), width).expect("a stroke");
+    stroke.coverage = coverage;
+    let mut l = DisplayList::new(40.0 / scale, 40.0 / scale).expect("a list");
+    l.items = vec![Item::Path(PathItem {
+        edges,
+        ..PathItem::stroked(b.finish().expect("a line"), stroke)
+    })];
+    render(&l, &[], scale).expect("drawn")
+}
+
+/// How many pixels wide a line crossing the row `y` of `raster` is: what its
+/// pixels cover, added up.
+fn across(raster: &Raster, y: u32) -> f64 {
+    (0..raster.width())
+        .map(|x| f64::from(px(raster, x, y)[3]) / 255.0)
+        .sum()
+}
+
+#[test]
+fn a_whole_line_stays_where_its_path_puts_it() {
+    // The chart's gridline a pixel wide about 20.3: rows 19 and 20 cover two
+    // and six samples of eight of it.
+    let level = ((5.0, 20.3), (35.0, 20.3));
+    for width in [0.0, 0.05, 1.2] {
+        let raster = straight(level, (width, Coverage::Eighths), EdgeMode::Whole, 1.0);
+        covers(&raster, 20, 18, &[0, 64, 191, 0], false, "a pixel");
+    }
+    let raster = straight(level, (2.6, Coverage::Eighths), EdgeMode::Whole, 1.0);
+    covers(&raster, 20, 17, &[0, 64, 255, 255, 191, 0], false, "three");
+}
+
+#[test]
+fn a_line_counted_by_samples_is_at_least_a_pixel_wide() {
+    // An upright line that keeps its place, on a target of four pixels to a
+    // unit: as wide as it states from a quarter of a unit up, and a pixel
+    // under that, where one counted by area fades.
+    let upright = ((5.0, 1.0), (5.0, 9.0));
+    let wide = |width: f64, coverage: Coverage| {
+        across(
+            &straight(upright, (width, coverage), EdgeMode::Smooth, 4.0),
+            20,
+        )
+    };
+    for (width, pixels) in [
+        (0.0, 1.0),
+        (0.01, 1.0),
+        (0.25, 1.0),
+        (0.5, 2.0),
+        (0.75, 3.0),
+    ] {
+        let drawn = wide(width, Coverage::Eighths);
+        assert!((drawn - pixels).abs() < 0.02, "{width}: {drawn} pixels");
+    }
+    assert_eq!(wide(0.0, Coverage::Area), 0.0);
+    let faded = wide(0.05, Coverage::Area);
+    assert!((faded - 0.2).abs() < 0.03, "{faded} pixels");
+}
+
+#[test]
+fn a_line_of_no_width_is_a_pixel_of_the_target_it_is_fitted_to() {
+    let mut l = DisplayList::new(40.0, 40.0).expect("a list");
+    let mut stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 0.0).expect("a stroke");
+    stroke.coverage = Coverage::Eighths;
+    l.items = vec![Item::Path(PathItem {
+        edges: EdgeMode::Crisp,
+        frame: Some(Rect::new(10.0, 10.0, 20.0, 20.0)),
+        ..PathItem::stroked(rect(10.0, 10.0, 20.0, 20.0), stroke)
+    })];
+    covers(&drawn(&l), 20, 8, &[0, 0, 255, 0], true, "left side");
+}
+
+/// An `H` of 32 px outlined `width` wide and not filled, drawn through `at`
+/// with `coverage`.
+fn outlined_letter((width, coverage): (f64, Coverage), at: Affine) -> Raster {
+    let faces = faces();
+    let mut l = DisplayList::new(40.0, 40.0).expect("a list");
+    let face = l
+        .add_face(FaceRef {
+            family: "DejaVu Sans".to_owned(),
+            weight: 400,
+            italic: false,
+        })
+        .expect("a face");
+    let glyph = Glyph {
+        id: faces[0].glyph_index('H').expect("an H").0,
+        cluster: 0,
+        x: 0.0,
+        y: 0.0,
+        advance: 24.0,
+        rotate: 0.0,
+    };
+    let mut run = GlyphRun::new(
+        face,
+        32.0,
+        Point::new(6.0, 32.0),
+        "H".to_owned(),
+        vec![glyph],
+    )
+    .expect("a run");
+    let mut stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), width).expect("a stroke");
+    stroke.coverage = coverage;
+    run.stroke = Some(stroke);
+    let mut group = Group::new(vec![Item::Glyphs(run)]);
+    group.transform = at;
+    l.items = vec![Item::Group(group)];
+    render(&l, &faces, 1.0).expect("drawn")
+}
+
+#[test]
+fn a_line_round_letters_is_whole_pixels_wide_and_at_least_one() {
+    // The row through the upper half of the H's two stems crosses the line
+    // four times.
+    for (width, pixels) in [(0.0, 1.0), (0.05, 1.0), (1.4, 1.0), (1.5, 2.0), (2.4, 2.0)] {
+        let raster = outlined_letter((width, Coverage::Eighths), Affine::IDENTITY);
+        let ink = across(&raster, 13) / 4.0;
+        assert!((ink - pixels).abs() < 0.03, "{width}: {ink} pixels");
+    }
+    // Slanted letters keep the area their line covers: the slant gives a
+    // pixel as much as an upright letter's.
+    let slanted = Affine::translate(8.0, 0.0).then(Affine::skew_x(-12.0));
+    let ink = across(&outlined_letter((0.05, Coverage::Eighths), slanted), 13) / 4.0;
+    assert!((0.95..1.1).contains(&ink), "slanted: {ink} pixels");
+    // The stroke that emboldens a face is as wide as it states.
+    let ink = across(
+        &outlined_letter((0.5, Coverage::Area), Affine::IDENTITY),
+        13,
+    ) / 4.0;
+    assert!((ink - 0.5).abs() < 0.03, "{ink} pixels");
 }

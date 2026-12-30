@@ -10,12 +10,14 @@ use typecore_draw::{
 
 use typecore_color::{ResolvedColor, Rgb};
 
+use super::outline::by_area;
 use crate::spec::OutlineSpec;
 use crate::spec::line::{ArrowEnd, ArrowSize, ArrowType, LineFill};
 
 /// The least stroke width an arrowhead is sized by, in pixels: 2 pt.
 /// PowerPoint drew a medium triangle 6 pt wide on every line from 0.25 to 2
-/// pt (`lines` probe document, slide 24), three times 2 pt.
+/// pt (`lines` probe document, slide 24), three times 2 pt, and one as large
+/// on a line of width 0 (`testing/powerpoint-probes/text-outline-width`).
 const LEAST_SIZING_WIDTH_PX: f64 = 2.0 * 96.0 / 72.0;
 
 /// An arrowhead's size, in multiples of the width it is sized by: a
@@ -116,13 +118,13 @@ fn closed_path(points: &[(f64, f64)]) -> Result<Path, DrawError> {
 /// One arrowhead of a stroke `width_px` wide, its tip at the origin and its
 /// body back along the negative x axis, painted with `paint`. Every head is
 /// drawn at its own size, not scaled by the stroke. `None` for a width that
-/// is not a finite number, which has no head to size.
+/// is no length, which has no head to size.
 pub fn head_shape(
     end: ArrowEnd,
     paint: &Paint,
     width_px: f64,
 ) -> Result<Option<PathItem>, DrawError> {
-    if !width_px.is_finite() || width_px <= 0.0 {
+    if !width_px.is_finite() || width_px < 0.0 {
         return Ok(None);
     }
     let unit = width_px.max(LEAST_SIZING_WIDTH_PX);
@@ -172,7 +174,7 @@ pub fn head_shape(
             let mut stroke = Stroke::new(paint.clone(), width_px)?.with_miter_limit(10.0)?;
             stroke.cap = LineCap::Round;
             stroke.join = LineJoin::Miter;
-            PathItem::stroked(b.finish()?, stroke)
+            PathItem::stroked(b.finish()?, by_area(stroke))
         }
     }))
 }

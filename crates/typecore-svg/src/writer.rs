@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use typecore_draw::{
-    Affine, Compose, DisplayList, FillRule, GlyphRun, Group, ImageData, Item, Link, MaskKind,
-    PathEl, PathItem, Picture, Warp,
+    Affine, Compose, Coverage, DisplayList, FillRule, GlyphRun, Group, ImageData, Item, Link,
+    MaskKind, PathEl, PathItem, Picture, Warp,
 };
 use typecore_font::FontFace;
 use typecore_image::PictureWork;
@@ -209,7 +209,14 @@ impl<'l> Writer<'l> {
         glyphs::path_data(out, &outline);
         out.push('"');
         self.fill_attrs(out, run.fill.as_ref())?;
-        self.stroke_attrs(out, run.stroke.as_ref())?;
+        // The line PowerPoint draws round letters is never thinner than a
+        // pixel (`Coverage::Eighths`), and SVG cannot tell its viewer so: a
+        // pixel of the page stands for it.
+        let line = run.stroke.clone().map(|line| match line.coverage {
+            Coverage::Eighths => line.at_least(1.0),
+            Coverage::Area => line,
+        });
+        self.stroke_attrs(out, line.as_ref())?;
         out.push_str("/>");
         if link.is_some() {
             out.push_str("</a>");

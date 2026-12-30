@@ -21,11 +21,13 @@
 //!   `E + 1 - floor(n / 2)` on the right and bottom, `E` the edge rounded
 //!   to a whole pixel; a compound one ([`EdgeMode::InsetCompound`]) a whole
 //!   pixel further in.
+//! - The line round letters and a chart's lines ([`EdgeMode::Whole`]): the
+//!   path left where it is ([`placed_width`]).
 //!
 //! A line's arrowheads and the mask splitting it into compound lines move
 //! with it ([`Fit`], `typecore_draw::Snap`).
 
-use typecore_draw::EdgeMode;
+use typecore_draw::{EdgeMode, whole_width};
 use vello_cpu::kurbo::{self, BezPath};
 
 /// How near two target coordinates or scales are to be one.
@@ -140,7 +142,8 @@ impl Fit {
     /// that cuts a compound line's gap, an open arrowhead) as the target
     /// draws them: the path through the fit's map, the width `widen` times
     /// the stated one on the target, unscaled by the map, so a gap keeps its
-    /// fraction of the line's whole width across a box the map stretches.
+    /// fraction of the line's whole width across a box the map stretches. A
+    /// stroke of no width is as wide as the line, which has none either.
     /// `None` when `at` scales the two axes apart.
     pub(crate) fn moved_stroke(
         &self,
@@ -150,7 +153,12 @@ impl Fit {
     ) -> Option<(BezPath, kurbo::Stroke)> {
         let scale = uniform_scale(at)?;
         let width = style.width * scale;
-        let target = target_style(style, scale, width * self.widen);
+        let drawn = if width > 0.0 {
+            width * self.widen
+        } else {
+            self.width
+        };
+        let target = target_style(style, scale, drawn);
         let mut device = self.map * at * path.clone();
         if self.keep_tip
             && style.join == kurbo::Join::Miter
@@ -166,18 +174,45 @@ impl Fit {
     /// The fit with the strokes moved with the line widened as the line
     /// is: for its mask, or, with `keep_tip`, for its arrowheads.
     pub(crate) fn widened(self, stated: f64, keep_tip: bool) -> Self {
+        let on_target = stated * self.scale;
         Self {
-            widen: self.width / (stated * self.scale),
+            // A line of no width states none to widen the strokes moved with
+            // it by.
+            widen: if on_target > 0.0 {
+                self.width / on_target
+            } else {
+                1.0
+            },
             keep_tip,
             ..self
         }
     }
 }
 
+/// The width, in the units of its path, of a line stated `stated` wide that
+/// stays where its path puts it on the target `at` maps the path onto: whole
+/// pixels for [`EdgeMode::Whole`], and for another one at least a pixel where
+/// it is `sampled` (`typecore_draw::Coverage::Eighths`).
+///
+/// A map that scales the axes apart is read by the area it gives a pixel, and
+/// one onto a line or a point leaves the width as it is.
+pub(crate) fn placed_width(edges: EdgeMode, stated: f64, at: kurbo::Affine, sampled: bool) -> f64 {
+    let scale = libm::sqrt(at.determinant().abs());
+    if !scale.is_finite() || scale <= SAME {
+        return stated;
+    }
+    match edges {
+        EdgeMode::Whole => whole_width(stated, scale) / scale,
+        _ if sampled => stated.max(scale.recip()),
+        _ => stated,
+    }
+}
+
 /// The fit of a line `width` wide along `path` whose edges are drawn by
 /// `edges`, `at` mapping its space onto the target and `frame` the box its
-/// geometry was laid out in: `None` for a smooth line, or when `at` scales
-/// the two axes apart, which gives a stroke two widths.
+/// geometry was laid out in: `None` for a line that stays where its path
+/// puts it, or when `at` scales the two axes apart, which gives a stroke two
+/// widths.
 ///
 /// - [`EdgeMode::Crisp`]: the geometry fitted to `frame` (the path's bounds
 ///   when `None`) with each of its edges moved to where its band centres.
@@ -212,7 +247,7 @@ pub(crate) fn line_fit(
     };
     let bounds = kurbo::Shape::bounding_box(&(at * path.clone()));
     let map = match edges {
-        EdgeMode::Smooth => return None,
+        EdgeMode::Smooth | EdgeMode::Whole => return None,
         EdgeMode::Crisp => {
             let from = device_box(frame, bounds, at);
             let to = kurbo::Rect::new(

@@ -39,10 +39,11 @@ fn a_triangle_is_sized_in_stroke_widths() {
     assert_eq!(points(&h), [(0.0, 0.0), (-20.0, -4.0), (-20.0, 4.0)]);
 }
 
-/// Slide 24: a stroke under 2 pt sizes its head as a 2 pt one does.
+/// Slide 24: a stroke under 2 pt sizes its head as a 2 pt one does, and so
+/// does one of width 0 (`testing/powerpoint-probes/text-outline-width`).
 #[test]
 fn a_thin_stroke_sizes_its_head_as_two_points() {
-    for width_px in [0.25 * 4.0 / 3.0, 1.0, 2.0 * 4.0 / 3.0] {
+    for width_px in [0.0, 0.25 * 4.0 / 3.0, 1.0, 2.0 * 4.0 / 3.0] {
         let h = head(
             ArrowType::Triangle,
             ArrowSize::Med,

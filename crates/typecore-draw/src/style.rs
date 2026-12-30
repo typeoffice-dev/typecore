@@ -4,7 +4,7 @@
 //! `typeslides-render` draws each as paths of its own, so a backend has no
 //! marker or decoration to place.
 
-use crate::error::{DrawError, finite, positive};
+use crate::error::{DrawError, finite, non_negative};
 use crate::paint::Paint;
 
 /// Which points a self-crossing path's fill covers.
@@ -52,6 +52,11 @@ pub enum EdgeMode {
     /// (`testing/powerpoint-probes/axis-edges`, `outlines`). A fill draws
     /// smooth.
     Anchored,
+    /// A chart's line as PowerPoint draws it, and what it draws round letters
+    /// whatever way they are turned: whole device pixels wide, at least one
+    /// ([`whole_width`]), where its path puts it and anti-aliased
+    /// (`testing/powerpoint-probes/text-outline-width`). A fill draws smooth.
+    Whole,
     /// A picture's line, its path the picture's frame moved out by half the
     /// line's width, as PowerPoint draws it: whole device pixels wide, each
     /// axis-aligned side centred on the frame's edge rounded to a whole pixel
@@ -112,7 +117,23 @@ pub enum Coverage {
     /// (`testing/powerpoint-probes/axis-edges`, `coverage`). A line it draws
     /// as a filled outline, split into compound lines or stopped under its
     /// arrowheads, takes the area. A backend drawing no pixels ignores it.
+    ///
+    /// Such a line is never thinner than a pixel, a smooth one ([`EdgeMode::Smooth`]) being
+    /// as wide as it states otherwise: PowerPoint 16.114 drew the line of a square turned by
+    /// 30 degrees one pixel wide from 0 to 2,000 EMU and 1.15 at 3,175, where the rules of a table,
+    /// which take the area, faded with their width (`testing/powerpoint-probes/text-outline-width`).
     Eighths,
+}
+
+/// How wide PowerPoint draws a line stated `width` wide on a target of `scale` units to one of its
+/// own, whose lines take whole ones: at least one.
+///
+/// Its pictures of 330 pixels to the inch and its PDFs, whose letters are outlined in whole points,
+/// show it for widths from 0 to 2 pt (PowerPoint 16.114,
+/// `testing/powerpoint-probes/text-outline-width`).
+#[must_use]
+pub fn whole_width(width: f64, scale: f64) -> f64 {
+    (width * scale).round().max(1.0)
 }
 
 /// The shape of a stroke's open ends.
@@ -185,8 +206,12 @@ impl Dash {
 /// The stroke of a path's outline.
 ///
 /// Invariants, checked by [`Stroke::new`] and [`Stroke::with_miter_limit`]:
-/// the width is above zero (a zero-width stroke draws nothing, and the
-/// caller drops it) and the miter limit is at least 1.
+/// the width is not below zero and the miter limit is at least 1.
+///
+/// A stroke of width 0 is the thinnest line there is: a backend drawing pixels draws it a pixel
+/// wide where it draws no line thinner ([`EdgeMode`], [`Coverage::Eighths`]) and not at all
+/// elsewhere, and one drawing none leaves it out. PowerPoint 16.114 shows a shape's `a:ln w="0"` so in
+/// its pictures and writes nothing of it into its PDF.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     /// What paints the stroke.
@@ -209,10 +234,10 @@ impl Stroke {
     ///
     /// # Errors
     ///
-    /// [`DrawError::NotPositive`] or [`DrawError::NotFinite`] when `width`
-    /// is not a length above zero.
+    /// [`DrawError::Negative`] or [`DrawError::NotFinite`] when `width` is
+    /// not a length.
     pub fn new(paint: Paint, width: f64) -> Result<Self, DrawError> {
-        positive(width, "a stroke width")?;
+        non_negative(width, "a stroke width")?;
         Ok(Self {
             paint,
             width,
@@ -222,6 +247,26 @@ impl Stroke {
             dash: None,
             coverage: Coverage::Area,
         })
+    }
+
+    /// The stroke as wide as [`whole_width`] draws it on a target of `scale` units to one of its
+    /// own, its dashes as long as they were; unchanged where `scale` is not above zero.
+    #[must_use]
+    pub fn whole(mut self, scale: f64) -> Self {
+        let width = whole_width(self.width, scale) / scale;
+        if scale > 0.0 && width.is_finite() {
+            self.width = width;
+        }
+        self
+    }
+
+    /// The stroke at least `least` px wide, its dashes as long as they were.
+    #[must_use]
+    pub fn at_least(mut self, least: f64) -> Self {
+        if least.is_finite() {
+            self.width = self.width.max(least);
+        }
+        self
     }
 
     /// The stroke with a miter limit of `limit`.
@@ -288,14 +333,43 @@ mod tests {
     }
 
     #[test]
-    fn a_stroke_has_a_width_above_zero() {
+    fn a_stroke_has_a_width_not_below_zero() {
         assert_eq!(Stroke::new(black(), 1.5).map(|s| s.width()), Ok(1.5));
+        assert_eq!(Stroke::new(black(), 0.0).map(|s| s.width()), Ok(0.0));
         assert_eq!(
-            Stroke::new(black(), 0.0),
-            Err(DrawError::NotPositive("a stroke width"))
+            Stroke::new(black(), -2.0),
+            Err(DrawError::Negative("a stroke width"))
         );
-        assert!(Stroke::new(black(), -2.0).is_err());
         assert!(Stroke::new(black(), f64::NAN).is_err());
+    }
+
+    #[test]
+    fn a_whole_width_is_at_least_one_and_a_half_goes_up() {
+        // Points on a picture of 330 pixels to the inch, from none to 6.
+        let on_picture = |pt: f64| whole_width(pt, 330.0 / 72.0);
+        assert_eq!(
+            [0.0, 0.04, 0.25, 0.375, 0.625, 1.0, 6.0].map(on_picture),
+            [1.0, 1.0, 1.0, 2.0, 3.0, 5.0, 28.0]
+        );
+        // On a page whose lines are whole points.
+        assert_eq!(
+            [0.0, 0.75, 1.5, 2.0].map(|pt| whole_width(pt, 1.0)),
+            [1.0, 1.0, 2.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn a_stroke_is_widened_in_its_own_px() {
+        let stroke = |width: f64| Stroke::new(black(), width).expect("valid");
+        // Three quarters of a point to a px: 1.5 pt becomes 2 pt.
+        assert_eq!(stroke(2.0).whole(0.75).width(), 2.0 / 0.75);
+        assert_eq!(stroke(0.0).whole(0.75).width(), 1.0 / 0.75);
+        for nothing in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(stroke(2.0).whole(nothing).width(), 2.0);
+        }
+        assert_eq!(stroke(0.05).at_least(1.0).width(), 1.0);
+        assert_eq!(stroke(3.0).at_least(1.0).width(), 3.0);
+        assert_eq!(stroke(3.0).at_least(f64::INFINITY).width(), 3.0);
     }
 
     #[test]
