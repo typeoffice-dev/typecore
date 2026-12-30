@@ -149,6 +149,11 @@ impl Warp {
         &mut self.source
     }
 
+    /// What the source is laid onto, to change in place (a caller printing without colour).
+    pub fn surface_mut(&mut self) -> &mut Surface {
+        &mut self.surface
+    }
+
     /// The part of the source the surface shows, in the source group's parent space.
     #[must_use]
     pub fn area(&self) -> Rect {

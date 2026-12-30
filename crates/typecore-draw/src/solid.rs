@@ -366,6 +366,23 @@ impl Solid {
         })
     }
 
+    /// The solid with `tone` applied to each colour its planes have of their own; what they show
+    /// of the drawing is the drawing's to change.
+    #[must_use]
+    pub fn toned(&self, tone: impl Fn(ResolvedColor) -> ResolvedColor) -> Self {
+        let plane = |plane: &Plane| Plane {
+            paint: match plane.paint {
+                PlanePaint::Drawing => PlanePaint::Drawing,
+                PlanePaint::Colour(colour) => PlanePaint::Colour(tone(colour)),
+            },
+            ..plane.clone()
+        };
+        Self {
+            planes: self.planes.iter().map(plane).collect(),
+            ..self.clone()
+        }
+    }
+
     /// The planes, in no order.
     #[must_use]
     pub fn planes(&self) -> &[Plane] {
