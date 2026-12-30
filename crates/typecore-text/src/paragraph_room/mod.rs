@@ -177,12 +177,34 @@ pub fn picture_bullet_size_px(props: &ParagraphProperties, text_font_size_pt: f6
     Some(bullet_font_size_pt(props, text_font_size_pt) * PICTURE_BULLET_SCALE * PX_PER_PT)
 }
 
+/// Whether the bullet of `props` is an automatic number.
+fn is_number(props: &ParagraphProperties) -> bool {
+    matches!(props.bullet, Some(BulletType::AutoNum { .. }))
+}
+
+/// The weight and the slant the bullet of `props` is drawn in beside
+/// `first_run`: a number is bold and slanted as the run is, a character
+/// stands upright and of the plain weight whatever the run states.
+///
+/// Measured in PowerPoint 16.114 for Mac
+/// (`testing/powerpoint-probes/bullet-look`): a character in Arial and in the
+/// run's face, and `1.` in either, beside a plain run, a bold one, a slanted
+/// one and one of both.
+#[must_use]
+pub fn bullet_style(props: &ParagraphProperties, first_run: Option<&RunProperties>) -> FontStyle {
+    let followed = first_run.filter(|_| is_number(props));
+    FontStyle {
+        bold: followed.is_some_and(|run| run.bold == Some(true)),
+        italic: followed.is_some_and(|run| run.italic == Some(true)),
+    }
+}
+
 /// How wide a bullet draws, in pixels.
 ///
-/// Measured in the face the bullet is drawn in: its `buFont`, falling back
-/// to the first run's families, and the first run's weight. `chain` is
-/// the `font-family` chain the bullet is written with, for a
-/// browser-backed measurer; a measurer reading faces ignores it.
+/// Measured in the face the bullet is drawn in ([`bullet_as_drawn`]),
+/// falling back to the first run's families, in the weight and the slant of
+/// [`bullet_style`]. `chain` is the `font-family` chain the bullet is written
+/// with, for a browser-backed measurer; a measurer reading faces ignores it.
 #[must_use]
 pub fn bullet_width_px(
     bullet_text: &str,
@@ -201,10 +223,7 @@ pub fn bullet_width_px(
     measurer.measure_text_width_with_chain(
         &bullet_text,
         size_pt,
-        FontStyle {
-            bold: first_run.is_some_and(|run| run.bold.unwrap_or(false)),
-            italic: false,
-        },
+        bullet_style(props, first_run),
         family,
         family_ea,
         chain,
@@ -213,6 +232,10 @@ pub fn bullet_width_px(
 
 /// What a bullet of `props` draws: its text and the face its `buFont` names for it, or the text a
 /// symbol face's characters stand for and no face, so the first run's faces draw it.
+///
+/// A number is drawn in the first run's faces whatever `buFont` names: PowerPoint 16.114 for Mac
+/// drew `1.` beside a Calibri run in Calibri under a `buFont` of Arial, of Wingdings and of a theme
+/// slot (`testing/powerpoint-probes/bullet-look`).
 ///
 /// A symbol face (Wingdings, Symbol and the like, [`symbol_equivalents`]) draws pictures at
 /// Latin codes: where no face answers for it, its letters are not drawn but the Unicode
@@ -228,23 +251,20 @@ pub fn bullet_as_drawn<'a>(
     size_pt: f64,
     measurer: &dyn TextMeasurer,
 ) -> (Cow<'a, str>, Option<&'a str>) {
-    let face = props.bullet_font.as_deref();
+    let face = props.bullet_font.as_deref().filter(|_| !is_number(props));
     let Some(symbol) = face.filter(|f| is_symbol_face(f)) else {
         return (Cow::Borrowed(text), face);
     };
     if measurer.measures_by_ratio() {
         return (Cow::Borrowed(text), face);
     }
-    let style = FontStyle {
-        bold: first_run.is_some_and(|run| run.bold.unwrap_or(false)),
-        italic: false,
-    };
+    let style = bullet_style(props, first_run);
     let drawn_in = |text: &str, family: Option<String>, family_ea: Option<String>| {
         let props = RunProperties {
             font_family: family,
             font_family_ea: family_ea,
             bold: Some(style.bold),
-            italic: Some(false),
+            italic: Some(style.italic),
             ..RunProperties::default()
         };
         measurer.measure_run_glyphs(text, size_pt, style, &props, None)
@@ -289,7 +309,7 @@ pub fn bullet_as_drawn<'a>(
 /// The size the first line's text of `para` is drawn at, in points.
 fn first_run_size_pt(para: &Paragraph, default_font_size: f64, font_scale: f64) -> f64 {
     first_text_run(para)
-        .and_then(|run| run.properties.font_size.map(Pt::raw))
+        .and_then(|run| run.properties.line_size().map(Pt::raw))
         .unwrap_or(default_font_size)
         * font_scale
 }

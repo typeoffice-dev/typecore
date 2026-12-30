@@ -284,13 +284,7 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
         request.correction,
     );
     let placed = |body: &TextBody, layout: &BodyLayout| {
-        placement(
-            body,
-            layout,
-            request.kinsoku,
-            request.is_table_cell,
-            placement_measurer,
-        )
+        placement(body, layout, request.kinsoku, placement_measurer)
     };
     // The paragraphs the frame cuts off whole, where a caret in them stands.
     let mut cut_off = Vec::new();
@@ -350,7 +344,6 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
         layout.font_scale,
         layout.ln_spc_reduction,
         layout.default_ascender_ratio,
-        request.is_table_cell,
         FirstLineWrap {
             should_wrap: layout.should_wrap,
             column: &WrapColumn::new(layout.text_width).with_kinsoku(request.kinsoku),
@@ -511,7 +504,7 @@ impl Body<'_> {
         ) * self.layout.font_scale
     }
 
-    /// The size a line's text is drawn at: its first run stating one, or
+    /// The size a line's text is set at: its first run stating one, or
     /// the default, scaled.
     pub(super) fn line_size_pt<'p>(
         &self,
@@ -519,7 +512,7 @@ impl Body<'_> {
     ) -> f64 {
         props
             .into_iter()
-            .find_map(|p| p.font_size.map(Pt::raw))
+            .find_map(|p| p.line_size().map(Pt::raw))
             .unwrap_or(self.layout.default_font_size)
             * self.layout.font_scale
     }

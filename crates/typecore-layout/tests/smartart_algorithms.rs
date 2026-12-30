@@ -863,6 +863,49 @@ fn text_turning_with_a_quarter_turned_shape_takes_the_shapes_text_rectangle_in_i
         s.rotation
     );
     assert!(s.text_frame.cy < s.frame.cy);
+    assert_eq!(s.text_turn, 0.0);
+}
+
+/// One node of a shape turned `turn` degrees whose text turns as `auto` says, as the turns
+/// of its shape and of its text past it.
+fn turns(turn: i32, auto: &str) -> (f64, f64) {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx">{auto}</dgm:alg><dgm:shape type="rect" rot="{turn}"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode>"#
+    );
+    let shapes = run(&[leaf("A")], &root, 7_200_000.0, 3_600_000.0);
+    let t = shapes.iter().find(|s| s.name == "t").unwrap();
+    (t.rotation.rem_euclid(360.0), t.text_turn)
+}
+
+/// The words of a node stay upright by turning back as far as their shape turned, as the
+/// quadrants of the built-in `cycle4` state it (90 with -90, 180 with 180, 270 with 90).
+#[test]
+fn upright_text_turns_back_as_far_as_its_shape_turned() {
+    for (turn, back) in [
+        (0, 0.0),
+        (90, 270.0),
+        (180, 180.0),
+        (270, 90.0),
+        (30, 330.0),
+    ] {
+        assert_eq!(turns(turn, ""), (f64::from(turn), back));
+    }
+}
+
+#[test]
+fn text_that_turns_with_its_shape_states_no_turn_unless_gravity_rights_it() {
+    let grav = r#"<dgm:param type="autoTxRot" val="grav"/>"#;
+    let none = r#"<dgm:param type="autoTxRot" val="none"/>"#;
+    for (turn, righted) in [
+        (90, 0.0),
+        (135, 180.0),
+        (180, 180.0),
+        (270, 0.0),
+        (295, 0.0),
+    ] {
+        assert_eq!(turns(turn, grav), (f64::from(turn), righted));
+        assert_eq!(turns(turn, none), (f64::from(turn), 0.0));
+    }
 }
 
 /// A composite holding a shape `s` 60 by 20 mm and a text node `t` over it whose right edge

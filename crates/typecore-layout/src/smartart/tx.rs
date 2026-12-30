@@ -401,6 +401,20 @@ pub(crate) fn upright_text(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     param(e, n, P::AutoTxRot, "upr") == "upr"
 }
 
+/// How far the text of `n` turns past its shape, turned `degrees`: back by as much where it
+/// stays upright, half a turn where gravity (`grav`) keeps it from standing on its head, and
+/// not at all where it turns with the shape.
+pub(crate) fn text_turn(e: &Engine<'_, '_, '_, '_>, n: usize, degrees: f64) -> f64 {
+    let turned = degrees.rem_euclid(360.0);
+    if upright_text(e, n) {
+        (-turned).rem_euclid(360.0)
+    } else if turned > 90.0 && turned < 270.0 && param(e, n, P::AutoTxRot, "upr") == "grav" {
+        180.0
+    } else {
+        0.0
+    }
+}
+
 /// Whether `n` has a rule letting its `k` grow without bound (`rule type="h" val="INF"`).
 pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
     let rules = &e.tree.nodes[n].rules;

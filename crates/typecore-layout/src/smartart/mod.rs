@@ -73,6 +73,8 @@ pub struct Shape {
     pub sp_pr: Option<Box<a::ShapeProperties>>,
     /// The rectangle the text is laid out in (`dsp:txXfrm`), before the insets.
     pub text_frame: Frame,
+    /// How far the text turns past its shape, in degrees, clockwise (`dsp:txXfrm@rot`).
+    pub text_turn: f64,
     pub text: Option<Text>,
 }
 
@@ -357,6 +359,8 @@ pub fn lay_out(
             }
             _ => tx::text_frame(&preset_name, frame, &guides),
         };
+        let rotation = s.rot + s.turn + def.rot;
+        let words = carrier.or(sharer).unwrap_or(n);
         let shape = Shape {
             model_id,
             name: node.name.clone(),
@@ -372,7 +376,7 @@ pub fn lay_out(
                 .collect(),
             preset: preset_name,
             frame,
-            rotation: s.rot + s.turn + def.rot,
+            rotation,
             flip_h: false,
             flip_v: false,
             geometry,
@@ -380,6 +384,7 @@ pub fn lay_out(
             path: r.path.clone(),
             sp_pr: def.sp_pr.clone().map(Box::new),
             text_frame,
+            text_turn: tx::text_turn(&e, words, rotation),
             text: if line.is_some() && carrier.is_none() {
                 None
             } else if text.is_none() && node.kind() == Some(dgm::AlgorithmType::Conn) {

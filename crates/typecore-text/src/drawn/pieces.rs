@@ -18,7 +18,7 @@ use super::spread::{Cluster, Opening, is_letter};
 use super::upright::{Upright, digit_pairs};
 use super::{DrawnGlyph, DrawnPiece, MATH_REFUSED, PieceKind};
 use crate::math_measurer::math_markup;
-use crate::paragraph_room::{bullet_as_drawn, bullet_font_size_pt};
+use crate::paragraph_room::{bullet_as_drawn, bullet_font_size_pt, bullet_style};
 use crate::text_block::PX_PER_PT;
 use crate::text_wrap::{char_tracking_px, tracked_run_width};
 
@@ -50,6 +50,12 @@ impl Sizing {
     /// The size a run of `props` is drawn at, in pt.
     pub(super) fn of(self, props: &RunProperties) -> f64 {
         props.font_size.map_or(self.default_font_size, Pt::raw) * self.font_scale
+    }
+
+    /// The size a run of `props` has its line, its decorations and its
+    /// highlight measured by, in pt ([`RunProperties::line_size`]).
+    pub(super) fn of_line(self, props: &RunProperties) -> f64 {
+        props.line_size().map_or(self.default_font_size, Pt::raw) * self.font_scale
     }
 }
 
@@ -603,10 +609,9 @@ pub(super) fn shifted(mut piece: DrawnPiece, dx: f64) -> DrawnPiece {
 }
 
 /// A bullet's glyphs drawn from `x` on `baseline` beside text of
-/// `text_size_pt`, and its size: in the face its `buFont` names, else the
-/// first run's families and weight, which is the face its width was
-/// measured in ([`crate::paragraph_room::bullet_width_px`]); unkerned and
-/// untracked. A number written in a right-to-left script reads in its
+/// `text_size_pt`, and its size: in the face, the weight and the slant its
+/// width was measured in ([`bullet_as_drawn`], [`bullet_style`]), else the
+/// first run's families; unkerned and untracked. A number written in a right-to-left script reads in its
 /// paragraph's direction ([`visual_chars`]).
 pub(super) fn bullet_glyphs(
     measurer: &dyn TextMeasurer,
@@ -617,17 +622,13 @@ pub(super) fn bullet_glyphs(
     (x, baseline): (f64, f64),
 ) -> (Vec<DrawnGlyph>, f64) {
     let size = bullet_font_size_pt(para, text_size_pt);
-    let bold = first_run.is_some_and(|run| run.bold.unwrap_or(false));
-    let style = FontStyle {
-        bold,
-        italic: false,
-    };
+    let style = bullet_style(para, first_run);
     let shaped_in = |text: &str, family: Option<String>, family_ea: Option<String>| {
         let props = RunProperties {
             font_family: family,
             font_family_ea: family_ea,
-            bold: Some(bold),
-            italic: Some(false),
+            bold: Some(style.bold),
+            italic: Some(style.italic),
             ..RunProperties::default()
         };
         measurer.measure_run_glyphs(text, size, style, &props, None)

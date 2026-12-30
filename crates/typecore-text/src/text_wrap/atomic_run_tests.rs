@@ -253,7 +253,6 @@ fn a_block_sets_an_equation_larger_than_its_text_as_text_of_its_size() {
         margin_top: 0.0,
         margin_bottom: 0.0,
         anchor: crate::text_block::BlockAnchor::Top,
-        is_table_cell: false,
         spc_first_last_para: false,
         face_lines: false,
     };
@@ -289,7 +288,6 @@ fn a_block_sets_a_line_of_only_an_equation_at_the_floor_ratio() {
         margin_top: 0.0,
         margin_bottom: 0.0,
         anchor: crate::text_block::BlockAnchor::Top,
-        is_table_cell: false,
         spc_first_last_para: false,
         face_lines: false,
     };
@@ -331,7 +329,6 @@ fn a_block_places_an_equation_line_by_its_parts_above_and_below() {
         margin_top: 0.0,
         margin_bottom: 0.0,
         anchor: crate::text_block::BlockAnchor::Top,
-        is_table_cell: false,
         spc_first_last_para: false,
         face_lines: false,
     };

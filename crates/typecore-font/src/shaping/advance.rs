@@ -31,7 +31,7 @@ pub enum AdvanceGrid {
     /// Eighths of a point ([`ADVANCE_GRID_PX`]): the text of shapes.
     #[default]
     Eighths,
-    /// 200ths of a point: the text of charts.
+    /// 200ths of a point: the text of charts and of diagrams.
     ///
     /// Measured in PowerPoint 16.114 for Mac from the glyph origins of its
     /// PDF export: the data labels `North · Q1 · 18` and `Product A, Q1, 12`
@@ -39,6 +39,11 @@ pub enum AdvanceGrid {
     /// 200th of a point (`N` 6.455, `o` 5.275, `1` 5.07) and end within
     /// 0.001 pt of their sum, 0.06 to 0.2 from that of the eighths, and the
     /// plot areas beside such labels stand by the same sums.
+    ///
+    /// The words of a diagram's drawing stand the same way: 198 lines of
+    /// Arial, Century Schoolbook and Times New Roman from 8 to 43 pt end
+    /// within 0.05 pt of the sums of their own advances and up to 0.49 from
+    /// those of the eighths.
     TwoHundredths,
 }
 

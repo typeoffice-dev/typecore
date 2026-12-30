@@ -13,7 +13,7 @@ use typecore_draw::{
     Paint, Picture, Point, Rect, Stops,
 };
 use typecore_font::decoration::DecorationMetrics;
-use typecore_font::{FontFace, TextMeasurer};
+use typecore_font::{FontFace, FontStyle, TextMeasurer};
 use typecore_text::EquationFace;
 use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::drawn::{
@@ -40,6 +40,41 @@ pub(super) const PX_PER_PT: f64 = 96.0 / 72.0;
 
 /// The slant a synthesized italic takes, in degrees.
 const ITALIC_SLANT_DEGREES: f64 = 12.0;
+
+/// `run`, whose glyphs are `face`'s, drawn in `style` on `baseline` at `size_px`: a face that is
+/// not bold is widened by a stroke under the letters where nothing else outlines them
+/// ([`bold_stroke`]), and one that does not slant on its own is slanted about the baseline.
+fn styled(
+    run: GlyphRun,
+    face: &FontFace,
+    style: FontStyle,
+    (baseline, size_px): (f64, f64),
+) -> Result<Vec<Item>, RenderError> {
+    let mut drawn = Vec::new();
+    if run.stroke.is_none()
+        && synthesizes_bold(style.bold, face)
+        && let Some(fill) = &run.fill
+    {
+        let mut under = run.clone();
+        under.stroke = Some(bold_stroke(fill.paint.clone(), size_px)?);
+        under.fill = None;
+        // One link, one area.
+        under.link = None;
+        under.hover = None;
+        drawn.push(Item::Glyphs(under));
+    }
+    if run.fill.is_some() || run.stroke.is_some() {
+        drawn.push(Item::Glyphs(run));
+    }
+    if !style.italic || face.draws_italic() {
+        return Ok(drawn);
+    }
+    let mut group = Group::new(drawn);
+    let slant = libm::tan(ITALIC_SLANT_DEGREES.to_radians());
+    group.transform =
+        Affine::translate(slant * baseline, 0.0).then(Affine::skew_x(-ITALIC_SLANT_DEGREES));
+    Ok(vec![Item::Group(group)])
+}
 
 /// What a body's lines are drawn into and painted with.
 pub(crate) struct Painter<'p, 'a> {
@@ -90,7 +125,7 @@ impl<'a> Painter<'_, 'a> {
         Ok(items)
     }
 
-    /// A bullet's glyphs in its own colour, else its text's, or its
+    /// A bullet's glyphs in its own colour, else its text's, with its text's outline, or its
     /// picture.
     pub(crate) fn bullet(
         &mut self,
@@ -104,36 +139,32 @@ impl<'a> Painter<'_, 'a> {
                 size_pt,
                 baseline,
                 glyphs,
+                style,
                 follows,
             } => {
                 // A bullet stating its own colour keeps it; one stating none
                 // takes its run's fill, a gradient laid over the line among
                 // them, as PowerPoint 16.113 for Mac paints it.
                 let own = self.paints.get(paragraph).and_then(|p| p.bullet);
-                let fill = match (own, follows) {
+                let followed = follows.map(|run| self.paint(paragraph, run));
+                let fill = match (own, &followed) {
                     (Some(color), _) => Some(Paint::Solid(color)),
-                    (None, Some(run)) => {
-                        let paint = self.paint(paragraph, *run);
-                        self.text_paint(&paint, line)?
-                    }
+                    (None, Some(paint)) => self.text_paint(paint, line)?,
                     (None, None) => Some(Paint::Solid(UNSTATED)),
                 };
-                let Some(fill) = fill else {
-                    return Ok(Vec::new());
-                };
+                let stroke = followed.as_ref().map(outline).transpose()?.flatten();
                 let x = glyphs.first().map_or(0.0, |g| g.x);
-                let runs = self.glyph_runs(text, glyphs, (x, *baseline), size_pt * PX_PER_PT)?;
-                Ok(runs
-                    .into_iter()
-                    .map(|(run, _)| {
-                        let mut run = run;
-                        run.fill = Some(Fill {
-                            paint: fill.clone(),
-                            rule: FillRule::NonZero,
-                        });
-                        Item::Glyphs(run)
-                    })
-                    .collect())
+                let size_px = size_pt * PX_PER_PT;
+                let mut items = Vec::new();
+                for (mut run, face) in self.glyph_runs(text, glyphs, (x, *baseline), size_px)? {
+                    run.fill = fill.clone().map(|paint| Fill {
+                        paint,
+                        rule: FillRule::NonZero,
+                    });
+                    run.stroke = stroke.clone();
+                    items.extend(styled(run, &face, *style, (*baseline, size_px))?);
+                }
+                Ok(items)
             }
             DrawnBullet::Picture {
                 x,
@@ -175,7 +206,7 @@ impl<'a> Painter<'_, 'a> {
         }
         let mut behind = Vec::new();
         if let Some(color) = paint.highlight {
-            let size_px = piece.size_pt * PX_PER_PT;
+            let size_px = piece.run_size_pt() * PX_PER_PT;
             let (top, band) = match line.highlight_band {
                 Some(band) => (line.baseline, band),
                 // No line measured: 0.85 of the size above the baseline and
@@ -189,48 +220,25 @@ impl<'a> Painter<'_, 'a> {
         let stroke = outline(&paint)?;
         let (link, hover) = self.links.map(|l| l.of(&paint)).unwrap_or_default();
         let size_px = piece.size_pt * PX_PER_PT;
-        for (run, face) in self.glyph_runs(
+        let style = FontStyle {
+            bold: piece.props.bold.unwrap_or(false),
+            // A glyph standing upright is not slanted.
+            italic: piece.kind == PieceKind::Text && piece.props.italic.unwrap_or(false),
+        };
+        for (mut run, face) in self.glyph_runs(
             &piece.text,
             &piece.glyphs,
             (piece.x, piece.baseline),
             size_px,
         )? {
-            let fill = text_paint.clone().map(|paint| Fill {
+            run.fill = text_paint.clone().map(|paint| Fill {
                 paint,
                 rule: FillRule::NonZero,
             });
-            let bold = stroke.is_none()
-                && piece.props.bold.unwrap_or(false)
-                && synthesizes_bold(true, &face);
-            let mut drawn = Vec::new();
-            if bold && let Some(fill) = &fill {
-                let mut under = run.clone();
-                under.stroke = Some(bold_stroke(fill.paint.clone(), size_px)?);
-                drawn.push(Item::Glyphs(under));
-            }
-            let mut over = run;
-            over.fill = fill;
-            over.stroke = stroke.clone();
-            // The glyphs a synthesized bold draws under these carry none: one link, one area.
-            over.link = link.clone();
-            over.hover = hover.clone();
-            if over.fill.is_some() || over.stroke.is_some() {
-                drawn.push(Item::Glyphs(over));
-            }
-            // A face that does not slant on its own is slanted 12 degrees
-            // about the baseline; a glyph standing upright is not.
-            if piece.kind == PieceKind::Text
-                && piece.props.italic.unwrap_or(false)
-                && !face.draws_italic()
-            {
-                let mut group = Group::new(drawn);
-                let slant = libm::tan(ITALIC_SLANT_DEGREES.to_radians());
-                group.transform = Affine::translate(slant * piece.baseline, 0.0)
-                    .then(Affine::skew_x(-ITALIC_SLANT_DEGREES));
-                letters.push(Item::Group(group));
-            } else {
-                letters.extend(drawn);
-            }
+            run.stroke = stroke.clone();
+            run.link = link.clone();
+            run.hover = hover.clone();
+            letters.extend(styled(run, &face, style, (piece.baseline, size_px))?);
         }
         let decorated = piece.props.underline.is_some_and(|u| u.is_drawn())
             || piece.props.strike.is_some_and(|s| s.is_drawn());
@@ -248,7 +256,7 @@ impl<'a> Painter<'_, 'a> {
             let text = text_paint.clone().unwrap_or(Paint::Solid(UNSTATED));
             let mut rects = decoration_rects(
                 (piece.x, piece.baseline, piece.width),
-                size_px,
+                piece.run_size_pt() * PX_PER_PT,
                 &piece.props,
                 &metrics,
                 &LinePaints {

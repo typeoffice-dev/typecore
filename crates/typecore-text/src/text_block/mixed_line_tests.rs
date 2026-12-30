@@ -7,7 +7,7 @@ use typecore_font::text_model::ParagraphProperties;
 /// Where a top-anchored box with no extra spacing draws a first
 /// baseline of ratio `ratio` at `size` pt, in whole points.
 fn drawn(size: f64, ratio: f64) -> f64 {
-    baseline_on_whole_point_pt(first_baseline_offset_pt(size, ratio, 1.0, false))
+    baseline_on_whole_point_pt(first_baseline_offset_pt(size, ratio, 1.0))
 }
 
 /// Each face's single-line share, 1.2 of the size split by its win
@@ -104,12 +104,8 @@ fn a_break_in_another_face_joins_the_line_it_ends() {
         (arial, meiryo, 88.08),
         (meiryo, calibri, 86.88),
     ] {
-        let ours = baseline_on_whole_point_pt(first_baseline_offset_pt(
-            100.0,
-            mixed(&[text, brk]),
-            1.0,
-            false,
-        ));
+        let ours =
+            baseline_on_whole_point_pt(first_baseline_offset_pt(100.0, mixed(&[text, brk]), 1.0));
         assert!(
             (ours - drawn).abs() <= 0.12 + 1e-9,
             "text {text:.4} break {brk:.4}: ours {ours}, PowerPoint {drawn}"
@@ -175,7 +171,6 @@ fn place(paragraphs: &[Paragraph], width: f64) -> Vec<PlacedLine> {
         margin_top: 0.0,
         margin_bottom: 0.0,
         anchor: BlockAnchor::Top,
-        is_table_cell: false,
         spc_first_last_para: false,
         face_lines: false,
     };
@@ -283,15 +278,14 @@ fn a_wrapped_first_line_takes_its_own_faces() {
     let placed = place(&paragraph, 45.0);
     assert_eq!(placed.len(), 2, "{placed:?}");
     let ms_gothic = share(0.859, 0.141);
-    let first = baseline_on_whole_point_pt(first_baseline_offset_pt(100.0, ms_gothic, 1.0, false));
+    let first = baseline_on_whole_point_pt(first_baseline_offset_pt(100.0, ms_gothic, 1.0));
     assert!(
         (placed[0].baseline / PX_PER_PT - first).abs() < 1e-9,
         "{} pt, MS Gothic's share puts it at {first}",
         placed[0].baseline / PX_PER_PT
     );
     let both = mixed(&[ms_gothic, share(0.952, 0.269)]);
-    let paragraph_whole =
-        baseline_on_whole_point_pt(first_baseline_offset_pt(100.0, both, 1.0, false));
+    let paragraph_whole = baseline_on_whole_point_pt(first_baseline_offset_pt(100.0, both, 1.0));
     assert_ne!(
         first, paragraph_whole,
         "the premise: the two shares set two points"

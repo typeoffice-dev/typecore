@@ -55,7 +55,8 @@ where
             props.font_family.as_deref(),
             props.font_family_ea.as_deref(),
         );
-        let mut height = font_size * ratio;
+        let line_size = props.line_size().map_or(default_font_size, Pt::raw) * font_scale;
+        let mut height = line_size * ratio;
         if let Some(own) = measurer.atomic_run_box(props, font_size) {
             height = height.max(own.height() / PX_PER_PT);
         }

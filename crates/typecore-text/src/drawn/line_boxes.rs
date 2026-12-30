@@ -46,7 +46,6 @@ pub fn first_baseline(
     font_scale: f64,
     ln_spc_reduction: f64,
     default_ascender_ratio: f64,
-    is_table_cell: bool,
     wrap: FirstLineWrap<'_>,
     measurer: &dyn TextMeasurer,
 ) -> FirstBaseline {
@@ -104,7 +103,7 @@ pub fn first_baseline(
     // A line holding an equation is set with a ratio no lower than the
     // equation line's own, as PowerPoint sets it.
     let ascender_ratio = first_atomic.ascender_ratio(line_ascender);
-    let text_pt = first_baseline_offset_pt(size_pt, ascender_ratio, spacing, is_table_cell);
+    let text_pt = first_baseline_offset_pt(size_pt, ascender_ratio, spacing);
     let atomic_pt = first_atomic.first_offset_pt(
         text_pt,
         spacing * size_pt * SINGLE_LINE_PITCH_EM,

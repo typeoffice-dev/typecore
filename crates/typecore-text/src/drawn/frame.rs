@@ -137,7 +137,6 @@ pub fn placement(
     body: &TextBody,
     layout: &BodyLayout,
     kinsoku: &Kinsoku,
-    is_table_cell: bool,
     measurer: &dyn TextMeasurer,
 ) -> Vec<PlacedLine> {
     let bp = &body.body_properties;
@@ -158,7 +157,6 @@ pub fn placement(
                 VerticalAnchor::B => BlockAnchor::Bottom,
                 VerticalAnchor::T => BlockAnchor::Top,
             },
-            is_table_cell,
             spc_first_last_para: bp.spc_first_last_para,
             face_lines: bp.face_lines,
         },

@@ -109,7 +109,7 @@ fn the_largest_run_on_a_line_sets_its_box() {
             .collect();
         let prepared = prepare(&b, size).body;
         let layout = body_layout(&prepared, size, &kinsoku, &Faces, 1.0);
-        let placed: Vec<f64> = placement(&prepared, &layout, &kinsoku, false, &Faces)
+        let placed: Vec<f64> = placement(&prepared, &layout, &kinsoku, &Faces)
             .iter()
             .map(|l| l.baseline / PX_PER_PT)
             .collect();

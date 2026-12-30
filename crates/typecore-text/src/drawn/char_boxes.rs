@@ -20,6 +20,7 @@
 //! characters.
 
 use typecore_draw::Rect;
+use typecore_font::caps::small_capital;
 use typecore_font::text_model::TextBody;
 
 use super::{DrawnBody, DrawnLine, DrawnPiece, PieceKind};
@@ -335,8 +336,5 @@ fn matched(
 /// Whether the drawn character `d` shows the source character `c`: the
 /// same, the hyphen of a soft hyphen a line breaks at, or its capital.
 fn shows(d: char, c: char) -> bool {
-    text_wrap::shows(d, c) || {
-        let mut upper = c.to_uppercase();
-        upper.next() == Some(d) && upper.next().is_none()
-    }
+    text_wrap::shows(d, c) || small_capital(c) == d
 }

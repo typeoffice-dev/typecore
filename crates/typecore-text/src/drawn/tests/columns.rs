@@ -78,7 +78,7 @@ fn columns_pt(body: &TextBody) -> Vec<f64> {
             1.0,
         );
         let columns = ColumnMeasurer::new(&HeuristicTextMeasurer);
-        let placed = placement(&prepared, &layout, &kinsoku, false, &columns);
+        let placed = placement(&prepared, &layout, &kinsoku, &columns);
         shifts_of(&prepared, &layout, &placed)
             .iter()
             .map(|s| s.dy)

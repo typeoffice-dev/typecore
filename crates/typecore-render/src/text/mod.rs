@@ -51,8 +51,8 @@ use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, NodeKey, Path, Rect};
 use typecore_font::text_model::{AutoFit, BodyProperties, TextBody};
 use typecore_font::{
-    CjkPlatform, FontMapping, FontResolver, Kinsoku, MemoisingMeasurer, PairedTextMeasurer,
-    ScriptFontContext, TextMeasurer,
+    AdvanceGrid, CjkPlatform, FontMapping, FontResolver, Kinsoku, MemoisingMeasurer,
+    PairedTextMeasurer, ScriptFontContext, TextMeasurer,
 };
 use typecore_model::element::{ElementText, ElementView};
 use typecore_model::geometry::warp as warp_definition;
@@ -156,26 +156,39 @@ impl<'a> TextState<'a> {
 
     /// The measurer the words of a part whose theme names `script` are measured and drawn
     /// with: its runs measured once each, in this drawing or, through the memo, in any
-    /// drawing before it.
+    /// drawing before it, their advances on `grid`.
     fn measurer<'m>(
         &'m self,
         script: &'m ScriptFontContext,
+        grid: AdvanceGrid,
     ) -> MemoisingMeasurer<'m, dyn TextMeasurer + 'm> {
         let fonts = self.fonts;
-        let paired = PairedTextMeasurer::new(fonts.resolver, script, fonts.mapping, fonts.platform);
+        let paired = PairedTextMeasurer::new(fonts.resolver, script, fonts.mapping, fonts.platform)
+            .with_advance_grid(grid);
         let math: Box<dyn TextMeasurer + 'm> =
             Box::new(MathMeasurer::new(Box::new(paired), &self.equations));
         match self.memo {
             // Everything the measurer answers from besides the chain: the theme's script
-            // fonts and the platform whose glyph links it reads.
+            // fonts, the platform whose glyph links it reads and the grid.
             Some(memo) => {
                 let context = memo
                     .measure()
-                    .context(&format!("{script:?}\u{1}{:?}", fonts.platform));
+                    .context(&format!("{script:?}\u{1}{:?}\u{1}{grid:?}", fonts.platform));
                 MemoisingMeasurer::sharing(math, memo.measure(), context)
             }
             None => MemoisingMeasurer::new(math),
         }
+    }
+}
+
+/// The steps the advances of a body's letters stand on: eighths of a point in a shape's words, and
+/// the 200ths a chart's take in the words of a diagram's drawing, which stand at their faces' own
+/// advances (`BodyProperties::face_lines`; PowerPoint 16.114).
+fn grid_of(body: &BodyProperties) -> AdvanceGrid {
+    if body.face_lines {
+        AdvanceGrid::TwoHundredths
+    } else {
+        AdvanceGrid::Eighths
     }
 }
 
@@ -187,7 +200,10 @@ pub fn measuring<R>(
     f: impl FnOnce(&mut MeasureContext<'_>) -> R,
 ) -> R {
     let script = script_fonts(theme);
-    let mut ctx = MeasureContext::new(Box::new(state.measurer(&script)), state.kinsoku.clone());
+    let mut ctx = MeasureContext::new(
+        Box::new(state.measurer(&script, AdvanceGrid::Eighths)),
+        state.kinsoku.clone(),
+    );
     f(&mut ctx)
 }
 
@@ -469,7 +485,7 @@ pub fn laid_out<'a>(
         1.0,
     );
     let script = script_fonts(theme);
-    let measurer = state.measurer(&script);
+    let measurer = state.measurer(&script, grid_of(&body.body_properties));
     let request = DrawRequest {
         body: &body,
         width: body_frame.width,
@@ -588,7 +604,7 @@ pub fn body_items<'p>(
         input.place.stroke_scale,
     );
     let script = script_fonts(theme);
-    let measurer = state.measurer(&script);
+    let measurer = state.measurer(&script, grid_of(&body.body_properties));
     let paints = input.paints;
     let highlighted = |paragraph: usize, run: usize| {
         paints

@@ -215,6 +215,14 @@ fn label<'d>(colors: &'d dgm::ColorTransform, name: &str) -> Option<&'d dgm::CTS
         .find(|l| l.name.as_deref() == Some(name))
 }
 
+/// The `rot` attribute of a turn of `degrees`, none for a whole turn.
+fn turn(degrees: f64) -> String {
+    match (degrees.rem_euclid(360.0) * 60_000.0).round() as i64 {
+        0 | 21_600_000 => String::new(),
+        rot => format!(r#" rot="{rot}""#),
+    }
+}
+
 /// One shape: its box, preset, fill and line by its style label, the quick style's
 /// references, its text and its text rectangle.
 fn shape(
@@ -244,14 +252,7 @@ fn shape(
     };
     let text = tint.and_then(|t| take(t.tx_fill_clr_lst.as_ref()));
     let f = s.frame;
-    let rot = if s.rotation.rem_euclid(360.0) != 0.0 {
-        format!(
-            r#" rot="{}""#,
-            (s.rotation.rem_euclid(360.0) * 60_000.0).round() as i64
-        )
-    } else {
-        String::new()
-    };
+    let rot = turn(s.rotation);
     let flips = format!(
         "{}{}",
         if s.flip_h { r#" flipH="1""# } else { "" },
@@ -323,9 +324,10 @@ fn shape(
         Some(t) => {
             let tf = s.text_frame;
             format!(
-                r#"{}<dsp:txXfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></dsp:txXfrm>"#,
+                r#"{}<dsp:txXfrm{}><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></dsp:txXfrm>"#,
                 text_body("dsp:txBody", &t.paragraphs, t.insets, t.anchor)
                     .replace(&format!(" {A}"), ""),
+                turn(s.text_turn),
                 tf.x,
                 tf.y,
                 tf.cx,
@@ -451,6 +453,19 @@ mod tests {
                 .unwrap()
                 .contains(r#"<a:lumOff val="-706"/>"#)
         );
+    }
+
+    #[test]
+    fn a_turn_is_written_in_sixty_thousandths_and_a_whole_one_not_at_all() {
+        for (degrees, written) in [
+            (0.0, ""),
+            (360.0, ""),
+            (359.999_999_9, ""),
+            (90.0, r#" rot="5400000""#),
+            (-90.0, r#" rot="16200000""#),
+        ] {
+            assert_eq!(turn(degrees), written, "{degrees}");
+        }
     }
 
     #[test]

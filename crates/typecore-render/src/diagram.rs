@@ -10,7 +10,8 @@
 //! shape with its geometry, fill, line and effects and no text, then its text on a
 //! rectangle at `dsp:txXfrm` that draws no fill, line or effects and keeps the shape's
 //! style for its font and colour (SlideGlance 1's `split_diagram_text`). The text rectangle
-//! takes its own turn and flips from `dsp:txXfrm`.
+//! turns by its shape's turn and that of `dsp:txXfrm` together: the words PowerPoint keeps
+//! upright on a turned node state the turn back. Its flips are those of `dsp:txXfrm`.
 //!
 //! The drawing's own `dsp:spTree` stands at the frame's origin at the frame's size, so its
 //! children are drawn in the frame's space directly. The product finds the pictures its shapes

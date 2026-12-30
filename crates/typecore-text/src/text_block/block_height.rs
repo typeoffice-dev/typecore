@@ -166,6 +166,12 @@ pub struct BlockLine {
     /// Space before the line in px: the paragraph spacing above a
     /// paragraph's first line, 0 for every other line.
     pub gap_before: f64,
+    /// How much farther than its box the line reaches below its baseline, in
+    /// px, when it reaches its single line's descent there: above zero for a
+    /// line spaced below single, whose box a quarter of its pitch cuts short
+    /// of the descent, and below zero for one whose box a quarter of its
+    /// pitch takes past it.
+    pub foot: f64,
 }
 
 /// A text block laid out in a column.
@@ -173,11 +179,7 @@ pub struct BlockLine {
 pub struct BlockLayout {
     /// Every line's advance and every gap between paragraphs, in px.
     pub height: f64,
-    /// How much farther than its box the last line reaches below its
-    /// baseline, in px, when it reaches its single line's descent there:
-    /// above zero for a line spaced below single, whose box a quarter of
-    /// its pitch cuts short of the descent, and below zero for one whose
-    /// box a quarter of its pitch takes past it.
+    /// The last line's [`BlockLine::foot`].
     pub foot: f64,
     /// The widest line, in px.
     pub width: f64,
@@ -282,12 +284,12 @@ pub fn layout_paragraphs_with(
             gap = prev_space_after_px.max(space_before_px);
         }
         total += gap;
-        if let Some((first, _, _)) = own.first_mut() {
+        if let Some((first, _)) = own.first_mut() {
             first.gap_before = gap;
         }
         ends.push(spacing);
-        for (line, below, single_below) in own {
-            foot = single_below - below;
+        for (line, below) in own {
+            foot = line.foot;
             // A line takes the room of its own box, so the block is the
             // sum of its lines' boxes and its paragraph gaps.
             widest = widest.max(line.width);

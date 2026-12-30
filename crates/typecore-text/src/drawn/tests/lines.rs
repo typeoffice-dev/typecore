@@ -1,6 +1,7 @@
 //! Lines stepped to their baselines and set across at their alignment, with
 //! their bullets (SlideGlance 1's `text/path_mode` and `text/body` tests).
 
+use typecore_font::FontStyle;
 use typecore_font::text_model::{
     AutoNumScheme, BulletType, ParagraphAlignment, ParagraphProperties, TabStop, TabStopAlignment,
     VerticalAnchor, WrapMode,
@@ -366,17 +367,76 @@ fn a_bullet_takes_its_runs_face_and_size_and_its_own_scale() {
     assert!((half[0].advance * 2.0 - glyphs[0].advance).abs() < 0.01);
 }
 
-/// pptxgenjs writes `buFont="+mj-lt"` beside `buAutoNum`; a number whose
-/// `buFont` no face answers for is drawn in the run's face.
+/// A number takes its run's face, weight and slant whatever its `buFont`
+/// names; a character takes its own face and neither the weight nor the
+/// slant. The room each is given is its own glyphs'.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/bullet-look`).
 #[test]
-fn a_number_is_drawn_in_its_runs_face_when_its_own_is_missing() {
-    let mut para = numbered(18.0, "x");
-    para.properties.bullet_font = Some("Calibri Light".to_owned());
-    let drawn = draw(&body(vec![para]));
-    let Some(DrawnBullet::Text { glyphs, .. }) = &drawn.lines[0].bullet else {
-        panic!("a number");
+fn a_number_is_drawn_as_its_run_is_and_a_character_upright_and_plain() {
+    let mut resolver = typecore_font::BufferFontResolver::new();
+    for (family, file) in [
+        ("Liberation Sans", "LiberationSans-Regular.ttf"),
+        ("Liberation Sans Italic", "LiberationSans-Italic.ttf"),
+        ("Liberation Serif", "LiberationSerif-Regular.ttf"),
+    ] {
+        resolver.insert(family, app_font(file));
+    }
+    for (family, file) in [
+        ("Liberation Sans", "LiberationSans-Bold.ttf"),
+        ("Liberation Serif", "LiberationSerif-Bold.ttf"),
+    ] {
+        resolver.insert_bold_variant(family, app_font(file));
+    }
+    let scripts = typecore_font::ScriptFontContext::empty();
+    let mapping = typecore_font::FontMapping::new();
+    let measurer = typecore_font::PairedTextMeasurer::new(
+        &resolver,
+        &scripts,
+        &mapping,
+        typecore_font::CjkPlatform::Other,
+    );
+    let bullet_of = |bullet: BulletType, bold: bool, italic: bool| {
+        let props = ParagraphProperties {
+            bullet: Some(bullet),
+            bullet_font: Some("Liberation Serif".to_owned()),
+            ..ParagraphProperties::default()
+        };
+        let mut r = run("x", 18.0);
+        r.properties.font_family = Some("Liberation Sans".to_owned());
+        r.properties.bold = Some(bold);
+        r.properties.italic = Some(italic);
+        let drawn = draw_in(
+            &body(vec![paragraph(props, vec![r])]),
+            (540.0, 960.0),
+            &measurer,
+        );
+        let line = &drawn.lines[0];
+        let Some(DrawnBullet::Text { glyphs, style, .. }) = &line.bullet else {
+            panic!("a bullet of text");
+        };
+        // With no indent the words follow the bullet.
+        let end = glyphs.last().map_or(0.0, |g| g.x + g.advance);
+        assert!((line.pieces[0].glyphs[0].x - end).abs() < 1e-6);
+        let words = line.pieces[0].glyphs[0].face.clone();
+        (glyphs[0].face.clone(), *style, words)
     };
-    assert_eq!(glyphs.len(), 2, "1 and .");
+    let number = || BulletType::AutoNum {
+        scheme: AutoNumScheme::ArabicPeriod,
+        start_at: 1,
+    };
+    let character = || BulletType::Char {
+        char: "\u{2022}".to_owned(),
+    };
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (face, style, words) = bullet_of(number(), bold, italic);
+        assert!(face.same_face(&words), "{bold} {italic}");
+        assert_eq!(style, FontStyle { bold, italic });
+        let (face, style, _) = bullet_of(character(), bold, italic);
+        assert_eq!(face.family_name().as_deref(), Some("Liberation Serif"));
+        assert!(face.effective_weight() < 700 && !face.draws_italic());
+        assert_eq!(style, FontStyle::default());
+    }
 }
 
 /// The box a line's gradients are laid over runs across its words: leading

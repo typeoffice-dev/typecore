@@ -24,9 +24,6 @@ pub struct BlockBox {
     pub margin_bottom: f64,
     /// `t`, `ctr` or `b`, as `<a:bodyPr @anchor>` says it.
     pub anchor: BlockAnchor,
-    /// A table cell's words take half the extra leading of their first
-    /// line, whatever the anchor; see `render_text_body`.
-    pub is_table_cell: bool,
     /// `<a:bodyPr @spcFirstLastPara>`: a block held at the middle or the
     /// foot counts the first paragraph's space before and the last's
     /// space after in its height.

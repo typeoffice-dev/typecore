@@ -33,27 +33,16 @@ pub const DEFAULT_LINE_SPACING: f64 = 1.0;
 /// ([`crate::TextMeasurer::get_ascender_ratio`]), and `spacing` the
 /// first paragraph's line spacing factor.
 ///
-/// A block that is not a table cell puts its first baseline the line's
-/// whole pitch less the part of it below the baseline
-/// ([`below_baseline_pt`]), so its first line is the same box every later
-/// line is, whether the block is held at the top, the middle or the foot
-/// (`testing/powerpoint-probes/anchored-spacing`). A table cell keeps
-/// half of what its spacing adds to the single line above its first
-/// baseline, whatever its anchor.
+/// The first baseline stands the line's whole pitch less the part of it
+/// below the baseline ([`below_baseline_pt`]) under the block's top, so the
+/// first line is the same box every later line is, whether the block is held
+/// at the top, the middle or the foot, in a text box
+/// (`testing/powerpoint-probes/anchored-spacing`) and in a table's cell
+/// (`testing/powerpoint-probes/cell-spacing`).
 #[must_use]
-pub fn first_baseline_offset_pt(
-    size_pt: f64,
-    ascender_ratio: f64,
-    spacing: f64,
-    is_table_cell: bool,
-) -> f64 {
+pub fn first_baseline_offset_pt(size_pt: f64, ascender_ratio: f64, spacing: f64) -> f64 {
     let pitch = spacing * size_pt * SINGLE_LINE_PITCH_EM;
-    if is_table_cell {
-        let change = pitch - size_pt * SINGLE_LINE_PITCH_EM;
-        size_pt * ascender_ratio + 0.5 * change
-    } else {
-        pitch - below_baseline_pt(size_pt, ascender_ratio, pitch)
-    }
+    pitch - below_baseline_pt(size_pt, ascender_ratio, pitch)
 }
 
 /// A line's pitch in points, the distance from its baseline to the
@@ -389,7 +378,7 @@ pub fn get_paragraph_font_size(
 ) -> f64 {
     for run in &para.runs {
         if run_has_content(run, default_font_size, font_scale, measurer)
-            && let Some(size) = run.properties.font_size
+            && let Some(size) = run.properties.line_size()
         {
             return size.raw();
         }

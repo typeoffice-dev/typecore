@@ -17,35 +17,43 @@
 //!
 //! `small` is the one that needs a size. A letter that was already
 //! uppercase draws unchanged; a letter that was lowercase draws as its
-//! uppercase form at a reduced size, so the run is split at every place
-//! the two alternate. The reduction is a single, stated ratio, the
-//! x-height to cap-height of DejaVu Sans, rather than the
-//! actually-resolved face's own metric. Reading the resolved face here
-//! would mean rebuilding the same candidate list and resolver call the
-//! drawing code further down the pipeline already makes for the same
-//! run, and running that resolution twice is the class of defect
-//! "pairing means one lookup, not two lookups configured alike" names.
-//! A fixed ratio keeps the measured size and the drawn size in agreement
-//! by construction, because both come from the one `font_size` this
-//! pass writes onto the sub-run; the known cost is that a small-caps
-//! run drawn in a face far from DejaVu's proportions is not sized as
-//! precisely as PowerPoint's own choice of face would size it.
+//! uppercase form at [`SMALL_CAPS_SHARE`] of the size, so the run is split
+//! at every place the two alternate. Its line stays as high as the run's
+//! own size makes it ([`RunProperties::capital_size`]). A raised or lowered
+//! run is not split: its letters are capitals of the one size its script
+//! has. Measured in PowerPoint 16.114 for Mac
+//! (`testing/powerpoint-probes/small-capitals`).
+//!
+//! [`RunProperties::capital_size`]: crate::text_model::RunProperties::capital_size
 
-use crate::text_model::{Paragraph, TextBody, TextCaps, TextRun};
+use typecore_units::{HundredthPt, Pt};
 
 use crate::line_metrics::DEFAULT_FONT_SIZE;
+use crate::text_model::{Paragraph, TextBody, TextCaps, TextRun};
 
-/// The reference face every `small` run is scaled against, chosen
-/// because it is the one face this crate can always resolve.
-const SMALL_CAPS_REFERENCE_FACE: &str = "DejaVu Sans";
+/// How large a small capital is drawn and how far its run's tracking moves the letter behind it,
+/// as a share of the run's own.
+const SMALL_CAPS_SHARE: f64 = 0.8;
 
-/// The x-height to cap-height ratio of [`SMALL_CAPS_REFERENCE_FACE`],
-/// read from the crate's own measured metric table rather than
-/// transcribed, so a later correction to that table reaches here too.
-fn small_caps_scale() -> f64 {
-    let metric = crate::font_metric::metric_for_family(SMALL_CAPS_REFERENCE_FACE)
-        .expect("DejaVu Sans is a permanent row of the static metric table");
-    f64::from(metric.x_height_ratio) / f64::from(metric.cap_height_ratio)
+/// The tracking of a small capital whose run states `tracking`.
+fn small_tracking(tracking: HundredthPt) -> HundredthPt {
+    // A tracking is a few thousand hundredths of a point at most.
+    #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let share = (tracking.raw() as f64 * SMALL_CAPS_SHARE).round() as i64;
+    HundredthPt::new(share)
+}
+
+/// The letter a lowercase `ch` is drawn as in small capitals: its capital
+/// where that is one letter, the first letter of a Latin ligature's, and
+/// `ch` itself where the capital is written with several (`\u{df}`).
+#[must_use]
+pub fn small_capital(ch: char) -> char {
+    let mut capital = ch.to_uppercase();
+    match (capital.next(), capital.next()) {
+        (Some(one), None) => one,
+        (Some(first), Some(_)) if ('\u{fb00}'..='\u{fb06}').contains(&ch) => first,
+        _ => ch,
+    }
 }
 
 /// Resolve every run's `@cap` into literal text and size, leaving a run
@@ -108,11 +116,17 @@ fn all_caps_run(mut run: TextRun) -> TextRun {
 
 /// `cap="small"`: split the run at every place a lowercase letter meets
 /// a character that is not one, so the lowercase stretches draw smaller
-/// than the rest. A run with no lowercase letter at all comes back
-/// unsplit, `caps` cleared and nothing else touched.
+/// than the rest. A run with no lowercase letter at all, and a raised or
+/// lowered one, comes back unsplit at its own size.
 fn small_caps_runs(run: &TextRun, out: &mut Vec<TextRun>) {
     let effective_size = run.properties.font_size.map_or(DEFAULT_FONT_SIZE, |s| s.0);
-    let small_size = effective_size * small_caps_scale();
+    if run.properties.baseline != 0.0 {
+        let mut raised = run.clone();
+        raised.text = run.text.chars().map(small_capital).collect();
+        raised.properties.caps = None;
+        out.push(raised);
+        return;
+    }
     let mut current = String::new();
     let mut current_is_lower = false;
     let mut first = true;
@@ -123,11 +137,10 @@ fn small_caps_runs(run: &TextRun, out: &mut Vec<TextRun>) {
         let mut properties = run.properties.clone();
         properties.caps = None;
         let text = if is_lower {
-            properties.font_size = Some(typecore_units::Pt(small_size));
-            std::mem::take(current)
-                .chars()
-                .flat_map(char::to_uppercase)
-                .collect()
+            properties.font_size = Some(Pt::new(effective_size * SMALL_CAPS_SHARE));
+            properties.capital_size = Some(Pt::new(effective_size));
+            properties.char_spacing = properties.char_spacing.map(small_tracking);
+            std::mem::take(current).chars().map(small_capital).collect()
         } else {
             std::mem::take(current)
         };
@@ -153,7 +166,6 @@ fn small_caps_runs(run: &TextRun, out: &mut Vec<TextRun>) {
 mod tests {
     use super::*;
     use crate::text_model::{ParagraphProperties, RunProperties};
-    use typecore_units::Pt;
 
     fn run(text: &str, caps: Option<TextCaps>, font_size: Option<Pt>) -> TextRun {
         TextRun {
@@ -235,16 +247,62 @@ mod tests {
         assert_eq!(texts, vec!["P", "OWER", "P", "OINT"]);
         assert_eq!(runs[0].properties.font_size, Some(Pt(20.0)));
         assert_eq!(runs[2].properties.font_size, Some(Pt(20.0)));
-        let shrunk = small_caps_scale() * 20.0;
-        assert_eq!(runs[1].properties.font_size, Some(Pt(shrunk)));
-        assert_eq!(runs[3].properties.font_size, Some(Pt(shrunk)));
-        assert!(
-            shrunk < 20.0,
-            "the small-caps letters are smaller than the caps beside them"
-        );
+        assert_eq!(runs[1].properties.font_size, Some(Pt(16.0)));
+        assert_eq!(runs[3].properties.font_size, Some(Pt(16.0)));
         for r in runs {
             assert_eq!(r.properties.caps, None, "the rule is already spent");
+            assert_eq!(r.properties.line_size(), Some(Pt(20.0)));
         }
+    }
+
+    /// Measured in PowerPoint 16.114 for Mac
+    /// (`testing/powerpoint-probes/small-capitals`).
+    #[test]
+    fn a_small_capital_is_one_letter() {
+        let drawn = |text: &str| {
+            let run = run(text, Some(TextCaps::Small), Some(Pt(20.0)));
+            let body = resolve_caps(body_of(vec![run]));
+            body.paragraphs[0].runs[0].text.clone()
+        };
+        assert_eq!(drawn("\u{e9}\u{3b1}\u{434}"), "\u{c9}\u{391}\u{414}");
+        assert_eq!(drawn("\u{df}"), "\u{df}");
+        assert_eq!(drawn("\u{fb01}"), "F");
+        assert_eq!(drawn("\u{131}"), "I");
+    }
+
+    /// Measured in PowerPoint 16.114 for Mac
+    /// (`testing/powerpoint-probes/small-capitals`): `Ab cd Ef` at 20 pt
+    /// under `spc="200"` starts its letters 2 pt behind a capital and a
+    /// space and 1.6 pt behind a small capital.
+    #[test]
+    fn small_capitals_are_tracked_by_the_share_they_are_drawn_at() {
+        let mut tracked = run("Ab", Some(TextCaps::Small), Some(Pt(20.0)));
+        tracked.properties.char_spacing = Some(HundredthPt::new(200));
+        let out = resolve_caps(body_of(vec![tracked]));
+        let spacing: Vec<_> = out.paragraphs[0]
+            .runs
+            .iter()
+            .map(|r| r.properties.char_spacing)
+            .collect();
+        assert_eq!(
+            spacing,
+            [Some(HundredthPt::new(200)), Some(HundredthPt::new(160))]
+        );
+    }
+
+    /// Measured in PowerPoint 16.114 for Mac
+    /// (`testing/powerpoint-probes/small-capitals`): the letters of a run
+    /// raised by 30 % all stand at the size of its script.
+    #[test]
+    fn a_raised_small_caps_run_keeps_one_size() {
+        let mut raised = run("Ab cd", Some(TextCaps::Small), Some(Pt(12.0)));
+        raised.properties.baseline = 30.0;
+        let out = resolve_caps(body_of(vec![raised]));
+        let runs = &out.paragraphs[0].runs;
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].text, "AB CD");
+        assert_eq!(runs[0].properties.font_size, Some(Pt(12.0)));
+        assert_eq!(runs[0].properties.caps, None);
     }
 
     #[test]
@@ -275,6 +333,6 @@ mod tests {
         let body = body_of(vec![large, run("small", Some(TextCaps::Small), None)]);
         let out = resolve_caps(body);
         let shrunk = out.paragraphs[0].runs[1].properties.font_size;
-        assert_eq!(shrunk, Some(Pt(DEFAULT_FONT_SIZE * small_caps_scale())));
+        assert_eq!(shrunk, Some(Pt(DEFAULT_FONT_SIZE * SMALL_CAPS_SHARE)));
     }
 }

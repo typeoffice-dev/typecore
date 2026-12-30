@@ -38,6 +38,11 @@ pub struct RunProperties {
     /// Font size (`<a:rPr @sz>`, which OOXML stores as 100ths of a point; the
     /// parser converts to [`Pt`] on the way in).
     pub font_size: Option<Pt>,
+    /// The size of the run a small capital was cut from, where its own
+    /// [`Self::font_size`] is smaller: what its line, its decorations and
+    /// its highlight are measured by ([`Self::line_size`]). `None` for a
+    /// run set at the size it states.
+    pub capital_size: Option<Pt>,
     /// `<a:latin @typeface>`.
     pub font_family: Option<String>,
     /// `<a:ea @typeface>`.
@@ -137,6 +142,15 @@ pub struct RunProperties {
     /// column the paragraph is laid out in, so it is neither read from a
     /// file nor written to one: an equation's text cannot state it.
     pub math_wrap_width: Option<Pt>,
+}
+
+impl RunProperties {
+    /// The size the run's line, its decorations and its highlight are
+    /// measured by: its own, or for small capitals that of their run.
+    #[must_use]
+    pub fn line_size(&self) -> Option<Pt> {
+        self.capital_size.or(self.font_size)
+    }
 }
 
 token_enum! {

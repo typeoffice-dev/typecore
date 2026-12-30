@@ -220,16 +220,15 @@ impl<'t> LineSpans<'t> {
 
 /// One paragraph's lines: its wrap, each line's room in the block, its
 /// advance to the next baseline, its width and where its words sit in the
-/// paragraph's text, each with the part of its box below its baseline and
-/// the part a line set at single spacing would reach below it, in px; and the face lines
-/// its spacing is taken of ([`spacing_faces`]). Every line's `gap_before` is left zero for
+/// paragraph's text, each with the part of its box below its baseline, in
+/// px; and the face lines its spacing is taken of ([`spacing_faces`]). Every line's `gap_before` is left zero for
 /// the caller to set.
 pub(super) fn paragraph_lines(
     para: &Paragraph,
     idx: usize,
     at: &ParagraphLayout,
     measurer: &dyn TextMeasurer,
-) -> (Vec<(BlockLine, f64, f64)>, SpacingFaces) {
+) -> (Vec<(BlockLine, f64)>, SpacingFaces) {
     let at = at.clone();
     let ParagraphLayout {
         default_font_size,
@@ -334,9 +333,9 @@ pub(super) fn paragraph_lines(
                 height: pitch,
                 advance: pitch,
                 gap_before: 0.0,
+                foot: single_below - below,
             },
             below,
-            single_below,
         ));
     }
     let spacing = spacing_faces(para, &wrapped, face_lines, measurer);

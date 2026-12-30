@@ -163,7 +163,6 @@ pub fn place_paragraphs(
         first_font_size,
         first_atomic.ascender_ratio(first_ascender),
         first_spacing,
-        at.is_table_cell,
     );
     let pitch = first_spacing * first_font_size * SINGLE_LINE_PITCH_EM;
     let first_offset = first_atomic.first_offset_pt(text_offset, pitch, first_font_size, ascender);

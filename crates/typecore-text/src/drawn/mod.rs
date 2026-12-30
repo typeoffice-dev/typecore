@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use typecore_draw::Affine;
 use typecore_font::text_model::{RunProperties, TextBody};
-use typecore_font::{FontFace, Kinsoku, TextMeasurer};
+use typecore_font::{FontFace, FontStyle, Kinsoku, TextMeasurer};
 
 use crate::math_measurer::EquationFace;
 use crate::writing::Writing;
@@ -68,8 +68,8 @@ pub struct DrawRequest<'a> {
     /// The counter-scale the sizes are drawn at: an enclosing group's own
     /// scale, undone, since text keeps its stated size.
     pub correction: f64,
-    /// A table cell's words take half the extra leading of their first
-    /// line, whatever the anchor.
+    /// Whether the box is a table's cell, whose stacked columns break
+    /// between words and are not moved across it by its anchor.
     pub is_table_cell: bool,
     /// The deck's line-breaking rules.
     pub kinsoku: &'a Kinsoku,
@@ -183,6 +183,9 @@ pub enum DrawnBullet {
         size_pt: f64,
         baseline: f64,
         glyphs: Vec<DrawnGlyph>,
+        /// The weight and the slant it is drawn in, whether or not its faces
+        /// have them ([`crate::paragraph_room::bullet_style`]).
+        style: FontStyle,
         /// The run (as the body states it) whose fill a bullet stating no
         /// colour of its own takes: the paragraph's first run with text.
         follows: Option<usize>,
@@ -253,6 +256,23 @@ pub struct DrawnPiece {
     pub size_pt: f64,
     /// Every glyph, in the order the shaper gave them.
     pub glyphs: Vec<DrawnGlyph>,
+}
+
+impl DrawnPiece {
+    /// The size, in pt at the drawn scale, its decorations and its highlight
+    /// are measured by: that of its run, however small `@cap` draws its
+    /// letters ([`RunProperties::line_size`]).
+    ///
+    /// Measured in PowerPoint 16.114 for Mac
+    /// (`testing/powerpoint-probes/small-capitals`): one line under and one
+    /// through the capitals and the small capitals of a run.
+    #[must_use]
+    pub fn run_size_pt(&self) -> f64 {
+        match (self.props.line_size(), self.props.font_size) {
+            (Some(line), Some(own)) if own.raw() > 0.0 => self.size_pt * line.raw() / own.raw(),
+            _ => self.size_pt,
+        }
+    }
 }
 
 /// One glyph placed.

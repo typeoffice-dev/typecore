@@ -16,7 +16,7 @@ impl<S: SegmentLike> SegmentLike for &S {
 fn size_of<S: SegmentLike>(segment: &S, default_font_size: f64) -> f64 {
     segment
         .properties()
-        .font_size
+        .line_size()
         .map_or(default_font_size, Pt::raw)
 }
 

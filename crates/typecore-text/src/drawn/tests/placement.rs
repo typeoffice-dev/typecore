@@ -117,7 +117,7 @@ fn placed_lines_are_the_lines_the_renderer_draws() {
         let lines = drawn(&body, size, correction, &kinsoku, &measurer).lines;
         let prepared = prepare(&body, size).body;
         let layout = body_layout(&prepared, size, &kinsoku, &measurer, correction);
-        let placed = placement(&prepared, &layout, &kinsoku, false, &measurer);
+        let placed = placement(&prepared, &layout, &kinsoku, &measurer);
         if placed.len() != lines.len() {
             failures.push(format!(
                 "{name}: {} lines placed, {} drawn",
@@ -178,7 +178,7 @@ fn placed_lines_break_where_the_deck_says_they_break() {
         .sum();
     let prepared = prepare(&b, size).body;
     let layout = body_layout(&prepared, size, &kinsoku, &measurer, 1.0);
-    let placed = placement(&prepared, &layout, &kinsoku, false, &measurer);
+    let placed = placement(&prepared, &layout, &kinsoku, &measurer);
     let first = placed.first().expect("a placed first line");
     assert_eq!(first.line.end - first.line.start, first_drawn);
     // `X` may not open the second line, so the first line gives up the
@@ -235,7 +235,7 @@ fn placed_lines_are_held_by_the_first_and_last_spacing_as_drawn() {
                 let lines = drawn(&body, size, 1.0, &kinsoku, &measurer).lines;
                 let prepared = prepare(&body, size).body;
                 let layout = body_layout(&prepared, size, &kinsoku, &measurer, 1.0);
-                let placed = placement(&prepared, &layout, &kinsoku, false, &measurer);
+                let placed = placement(&prepared, &layout, &kinsoku, &measurer);
                 if placed.len() != lines.len() {
                     failures.push(format!(
                         "{name}: {} lines placed, {} drawn",

@@ -12,7 +12,7 @@ use super::paragraph::{Item, Line, LineFigures, ParagraphPass};
 use super::pieces::{bullet_glyphs, shifted_all, text_width};
 use super::{DrawnBullet, DrawnLine};
 use crate::paragraph_room::{
-    first_text_run, picture_bullet_size_px, run_draws_something, start_aligned,
+    bullet_style, first_text_run, picture_bullet_size_px, run_draws_something, start_aligned,
 };
 use crate::text_block::{PX_PER_PT, SegmentLike};
 use crate::text_wrap::hangs_past_line;
@@ -39,7 +39,7 @@ impl ParagraphPass<'_> {
             .map(|(text, props, _)| (text, props))
             .chain(line_break.map(|props| ("", props)))
             .flat_map(|(text, props)| {
-                let size = sizing.of(props);
+                let size = sizing.of_line(props);
                 self.ctx
                     .measurer
                     .drawn_decoration_metrics(text, props)
@@ -59,7 +59,7 @@ impl ParagraphPass<'_> {
             .iter()
             .map(|s| {
                 s.properties()
-                    .font_size
+                    .line_size()
                     .map_or(layout.default_font_size, typecore_units::Pt::raw)
             })
             .fold(0.0, f64::max)
@@ -167,12 +167,12 @@ impl ParagraphPass<'_> {
     /// baseline `baseline`: its glyphs, or its picture.
     fn bullet(&self, text_size_pt: f64, baseline: f64, x: f64) -> Option<DrawnBullet> {
         if let Some(text) = &self.bullet_text {
-            let first = first_text_run(self.para);
+            let first = first_text_run(self.para).map(|r| &r.properties);
             let (glyphs, size_pt) = bullet_glyphs(
                 self.ctx.measurer,
                 text,
                 &self.para.properties,
-                first.map(|r| &r.properties),
+                first,
                 text_size_pt,
                 (x, baseline),
             );
@@ -187,6 +187,7 @@ impl ParagraphPass<'_> {
                 size_pt,
                 baseline,
                 glyphs,
+                style: bullet_style(&self.para.properties, first),
                 follows,
             });
         }

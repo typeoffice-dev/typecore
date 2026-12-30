@@ -40,8 +40,8 @@ fn all_caps_draws_capitals_at_one_size_in_one_piece() {
 }
 
 /// `PowerPoint` splits into `P`, `OWER`, `P`, `OINT`: the capitals at the
-/// run's own size, the rest smaller, every piece naming the one run the
-/// deck stated.
+/// run's own size, the rest at 0.8 of it, every piece naming the one run the
+/// deck stated and measuring its lines and its highlight by that run's size.
 #[test]
 fn small_caps_splits_the_run_where_the_casing_changes() {
     let drawn = caps(Some(TextCaps::Small));
@@ -50,9 +50,23 @@ fn small_caps_splits_the_run_where_the_casing_changes() {
     assert_eq!(texts, ["P", "OWER", "P", "OINT"]);
     assert!(all.iter().all(|p| p.run == 0));
     assert!((all[0].size_pt - 20.0).abs() < 1e-9);
-    assert!(all[1].size_pt < 20.0);
+    assert!((all[1].size_pt - 16.0).abs() < 1e-9);
+    assert!(all.iter().all(|p| (p.run_size_pt() - 20.0).abs() < 1e-9));
     assert_eq!(all[0].glyphs[0].id, all[2].glyphs[0].id);
     assert!((all[0].width - all[2].width).abs() < 1e-9);
+}
+
+/// A line of small letters alone is as high as one of capitals, and its baseline stands where
+/// theirs does (`testing/powerpoint-probes/small-capitals`: 24 pt from line to line at 20 pt).
+#[test]
+fn a_line_of_small_capitals_stands_as_the_runs_size_sets_it() {
+    let baselines = |caps: Option<TextCaps>| -> Vec<f64> {
+        let mut words = run("small\nsmall", 20.0);
+        words.properties.caps = caps;
+        let drawn = draw(&one_paragraph(vec![words]));
+        drawn.lines.iter().map(|line| line.baseline).collect()
+    };
+    assert_eq!(baselines(Some(TextCaps::Small)), baselines(None));
 }
 
 /// `@kern` applies kerning at sizes from its threshold up: `AV` at 18 pt

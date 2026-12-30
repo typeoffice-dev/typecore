@@ -125,6 +125,20 @@ fn a_tab_is_one_box_and_a_capital_counts_as_the_letter_it_draws() {
     assert!((tab.rect.right() - boxes[2].rect.x).abs() < 1e-9);
 }
 
+/// `\u{df}` keeps its letter in small capitals and a ligature is drawn as its first letter's
+/// capital, so each is one box of the character it is written as.
+#[test]
+fn small_capitals_have_a_box_for_each_character_written() {
+    let written = "Stra\u{df}e \u{fb01}x";
+    let mut b = body(vec![paragraph(
+        ParagraphProperties::default(),
+        vec![run(written, 18.0)],
+    )]);
+    b.paragraphs[0].runs[0].properties.caps = Some(TextCaps::Small);
+    let (_, boxes) = boxes(&b, (960.0, 540.0));
+    assert_eq!(text(&boxes), written);
+}
+
 #[test]
 fn a_vertical_bodys_boxes_run_down_its_column() {
     let mut b = body(vec![paragraph(

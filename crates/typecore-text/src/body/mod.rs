@@ -100,8 +100,9 @@ pub struct TextRequest {
     pub compat_ln_spc: bool,
     pub insets: Insets,
     pub anchor: BlockAnchor,
-    /// A table cell's words take half the extra leading of their first line, whatever
-    /// the anchor.
+    /// Whether the words are a table cell's, whose row is as high as they reach: to the
+    /// last line's single descent, however its spacing cuts its box
+    /// (`testing/powerpoint-probes/cell-spacing`).
     pub is_table_cell: bool,
     /// `a:bodyPr@spcFirstLastPara`: a block held at the middle or the foot counts the
     /// first paragraph's space before and the last's space after in its height.
@@ -184,7 +185,8 @@ pub struct PlacedBlock {
     /// its paragraph's margins, indent and bullet take beside it.
     pub width: f64,
     /// The room every line takes together, in px: the sum over the lines of the gap
-    /// before each and its own height.
+    /// before each and its own height, and for a table's cell the last line's
+    /// [`BlockLine::foot`](crate::BlockLine::foot).
     pub height: f64,
     pub lines: Vec<PlacedLine>,
 }
@@ -410,7 +412,6 @@ impl<'a> MeasureContext<'a> {
                 margin_top: request.insets.top,
                 margin_bottom: request.insets.bottom,
                 anchor: request.anchor,
-                is_table_cell: request.is_table_cell,
                 spc_first_last_para: request.spc_first_last_para,
                 face_lines: request.face_lines,
             },
@@ -458,10 +459,15 @@ impl<'a> MeasureContext<'a> {
                         .map_or(0.0, |room| room.beside_line(first))
             })
             .fold(0.0_f64, f64::max);
-        let height = lines
+        let boxes: f64 = lines
             .iter()
             .map(|placed| placed.line.gap_before + placed.line.height)
             .sum();
+        let foot = lines
+            .last()
+            .filter(|_| request.is_table_cell)
+            .map_or(0.0, |placed| placed.line.foot);
+        let height = boxes + foot;
         let block = PlacedBlock {
             width,
             height,

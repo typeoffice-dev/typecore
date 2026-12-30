@@ -66,8 +66,7 @@ fn the_first_baseline_divides_the_first_line_box() {
         (30.0, malgun, 3.0, 80.88),
     ];
     for (size, ascender, spacing, drawn) in readings {
-        let ours =
-            baseline_on_whole_point_pt(first_baseline_offset_pt(size, ascender, spacing, false));
+        let ours = baseline_on_whole_point_pt(first_baseline_offset_pt(size, ascender, spacing));
         assert!(
             (ours - drawn).abs() <= SNAP_PT + 1e-9,
             "{size} pt at {spacing}: ours {ours}, PowerPoint {drawn}"
@@ -128,7 +127,7 @@ fn a_deep_descent_keeps_the_leading_above_until_a_quarter_of_the_box_passes_it()
         (kartika, 1.3, 110.0),
     ];
     for (ascender, spacing, drawn) in readings {
-        let ours = first_baseline_offset_pt(100.0, ascender, spacing, false);
+        let ours = first_baseline_offset_pt(100.0, ascender, spacing);
         assert!(
             (ours - drawn).abs() <= 0.5,
             "ascender {ascender} at {spacing}: ours {ours}, PowerPoint {drawn}"
@@ -152,8 +151,7 @@ fn an_exact_line_height_takes_the_same_first_line_box() {
         (40.0, calibri, 19.2, 14.0),
     ] {
         let spacing = height / (size * SINGLE_LINE_PITCH_EM);
-        let ours =
-            baseline_on_whole_point_pt(first_baseline_offset_pt(size, ascender, spacing, false));
+        let ours = baseline_on_whole_point_pt(first_baseline_offset_pt(size, ascender, spacing));
         assert!(
             (ours - drawn).abs() <= SNAP_PT + 1e-9,
             "{size} pt under {height} pt: ours {ours}, PowerPoint {drawn}"
@@ -174,7 +172,7 @@ fn a_smaller_line_steps_by_the_boxes_either_side_of_the_baselines() {
         let pitch = |size: f64| size * SINGLE_LINE_PITCH_EM * spacing;
         let below_prev = below_baseline_pt(above_size, calibri, pitch(above_size));
         let below_this = below_baseline_pt(below_size, calibri, pitch(below_size));
-        let first = first_baseline_offset_pt(above_size, calibri, spacing, false);
+        let first = first_baseline_offset_pt(above_size, calibri, spacing);
         let second = first + below_prev + pitch(below_size) - below_this;
         baseline_on_whole_point_pt(second) - baseline_on_whole_point_pt(first)
     };

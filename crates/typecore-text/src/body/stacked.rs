@@ -117,6 +117,7 @@ fn column_lines(
                     height: column.pitch,
                     advance: column.pitch,
                     gap_before: 0.0,
+                    foot: 0.0,
                 },
                 baseline: left + column.x + column.pitch / 2.0,
                 top: left + column.x,
