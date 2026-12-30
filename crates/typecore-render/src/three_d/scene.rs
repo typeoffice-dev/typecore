@@ -6,7 +6,7 @@ use typecore_draw::{Affine, Clip, DrawError, Item, Path, Shade};
 use super::bevel::{self, BevelLight};
 use super::budget::{self, Solids};
 use super::camera::Projection;
-use super::contour::contour_of;
+use super::contour::Contour;
 use super::light::{Lighting, Vec3};
 use super::outline::{Cut, Outline};
 use super::relief::Relief;
@@ -20,7 +20,7 @@ use crate::spec::FillSpec;
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Scene {
     /// Painted after the face, in the face's coordinates (inside
-    /// [`Scene::face_transform`]): the bevel and the contour.
+    /// [`Scene::face_transform`]): the bevel.
     pub over: Vec<Item>,
     /// The shade lighting the face (its fill and its line).
     pub face_shade: Option<Shade>,
@@ -54,14 +54,15 @@ pub(super) struct Stage {
     pub front: bool,
     /// The depth of the face it sees.
     pub plane: f64,
-    /// Whether depth moves a point on the page.
+    /// Whether the solid is seen in depth: depth moves a point on the page, or a contour reaches
+    /// out of its front.
     pub in_depth: bool,
 }
 
 impl Stage {
     /// The stage of `three_d` for a shape `width` by `height`.
     pub(super) fn of(three_d: &ThreeD, width: f64, height: f64) -> Self {
-        let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
+        let projection = three_d.projection(width, height);
         let lighting = Lighting::new(
             &three_d.scene.rig,
             &three_d.scene.direction,
@@ -77,7 +78,7 @@ impl Stage {
             },
             front,
             plane: three_d.plane(front),
-            in_depth: projection.turns_depth(),
+            in_depth: projection.turns_depth() || Contour::of(three_d).is_some(),
             projection,
         }
     }
@@ -95,8 +96,8 @@ impl Stage {
         surface_shade(&self.lighting, self.front, self.view(self.plane))
     }
 
-    /// The top and the bottom bevel of `three_d` where the camera may show them: both for one
-    /// that moves depth, that of the face it sees for another.
+    /// The top and the bottom bevel of `three_d` where the camera may show them: both for a solid
+    /// seen in depth, that of the face it sees for another.
     pub(super) fn bevels<'s>(&self, three_d: &'s ThreeD) -> [Option<&'s BevelSpec>; 2] {
         let shape = &three_d.shape;
         [
@@ -150,7 +151,7 @@ pub(crate) fn scene(
     out.face_shade = Some(stage.face_shade());
     out.face_transform = three_d.face_transform(width, height);
     let bevel = three_d.shape.bevel_top.as_ref();
-    let Some(cut) = Cut::of(three_d, outline, bevel.is_some(), false, solids)? else {
+    let Some(cut) = Cut::of(three_d, outline, bevel.is_some(), solids)? else {
         return Ok(out);
     };
     if !solids.take(budget::flat(&cut)) {
@@ -164,7 +165,6 @@ pub(crate) fn scene(
             out.face_path = projected_path(&cut.polygons, projection, plane, width, height)?;
         }
     }
-    out.over.extend(contour_of(three_d, outline, &cut)?);
     if let Some(bevel) = bevel {
         let light = BevelLight {
             relief: stage.relief(bevel, outline, false, plane),

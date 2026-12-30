@@ -5,6 +5,7 @@ use typecore_draw::{Clip, DrawError, Path};
 
 use super::body::{self, Line};
 use super::budget::Solids;
+use super::contour;
 use super::spec::ThreeD;
 use crate::polygons::{self, Cutting, Polygon};
 use crate::spec::FillSpec;
@@ -13,8 +14,6 @@ use crate::spec::FillSpec;
 pub(crate) struct Outline<'a> {
     /// Every path the geometry fills or strokes.
     pub paths: &'a [&'a Path],
-    /// The paths it strokes, which a contour follows.
-    pub strokes: &'a [&'a Path],
     /// The area the geometry encloses, which cuts the bevel.
     pub clip: &'a Clip,
     /// The shape's own fill: the bevel is lit from its colour, and a solid
@@ -35,25 +34,22 @@ pub(super) struct Cut {
     /// What the solid is raised along, finer: the edge moved out to the outer side of the shape's
     /// line, each facing out of the solid on the left of its run; none for a face alone.
     pub fine: Vec<Polygon>,
-    /// What the contour follows: in depth, and along the outer side of a line, finer. None for a
-    /// solid seen straight on whose contour runs along the shape's own edge.
-    pub strokes: Vec<Polygon>,
 }
 
 impl Cut {
-    /// `outline` cut for a solid that is `bevelled`, or `raised` in depth; `None` where `solids`
-    /// has fewer planes left than the cutting is worth. What it was worth is taken from them.
+    /// `outline` cut for the solid of `three_d`, or where none is `raised` for the face alone;
+    /// `None` where `solids` has fewer planes left than the cutting is worth. What it was worth is
+    /// taken from them.
     pub(super) fn of(
         three_d: &ThreeD,
         outline: &Outline<'_>,
-        bevelled: bool,
         raised: bool,
         solids: &mut Solids<'_>,
     ) -> Result<Option<Self>, DrawError> {
         let Some(mut cutting) = solids.cutting() else {
             return Ok(None);
         };
-        let Some(cut) = Self::within(three_d, outline, bevelled, raised, &mut cutting)? else {
+        let Some(cut) = Self::within(three_d, outline, raised, &mut cutting)? else {
             solids.refuse();
             return Ok(None);
         };
@@ -64,7 +60,6 @@ impl Cut {
     fn within(
         three_d: &ThreeD,
         outline: &Outline<'_>,
-        bevelled: bool,
         raised: bool,
         cutting: &mut Cutting,
     ) -> Result<Option<Self>, DrawError> {
@@ -73,39 +68,35 @@ impl Cut {
         else {
             return Ok(None);
         };
-        let fine = if bevelled {
-            bevel_outline(outline, cutting)?
+        let contoured = three_d.shape.contour_width > 0.0;
+        let fine = if raised {
+            solid_outline(outline, contoured, cutting)?
         } else {
             Some(Vec::new())
         };
-        let strokes = if raised {
-            polygons::polygons(outline.strokes, cutting)?
-        } else if three_d.shape.contour_width > 0.0 && outline.reaches_out() {
-            outline.fine(outline.strokes, cutting)?
-        } else {
-            Some(Vec::new())
-        };
-        let strokes = strokes
-            .filter(|strokes| outline.moves(strokes, cutting))
-            .map(|strokes| outline.outer_side(&strokes));
-        Ok(fine.zip(strokes).map(|(fine, strokes)| Self {
-            polygons,
-            fine,
-            strokes,
-        }))
+        Ok(fine.map(|fine| Self { polygons, fine }))
     }
 }
 
-/// The outline a bevel is drawn along. A bevel's strip along each
-/// flattened edge is lit as one plane, so a curve is flattened finely
-/// enough that neighbouring strips turn by at most about 2 degrees on a
-/// circle as wide as the shape's shorter side; at the outline's own
-/// tolerance a domed 3D bubble showed its strips as facets.
-fn bevel_outline(
+/// The outline a solid is raised along, `contoured` or not. A bevel's
+/// strip along each flattened edge is lit as one plane, so a curve is
+/// flattened finely enough that neighbouring strips turn by at most
+/// about 2 degrees on a circle as wide as the shape's shorter side; at
+/// the outline's own tolerance a domed 3D bubble showed its strips as
+/// facets.
+fn solid_outline(
     outline: &Outline<'_>,
+    contoured: bool,
     cutting: &mut Cutting,
 ) -> Result<Option<Vec<Polygon>>, DrawError> {
-    let fine = outline.fine(outline.paths, cutting)?;
+    let radius = outline.width.min(outline.height) / 2.0;
+    let bevel = (radius * BEVEL_TURN).clamp(MIN_TOLERANCE, polygons::TOLERANCE);
+    let tolerance = if contoured {
+        bevel.min(contour::TOLERANCE)
+    } else {
+        bevel
+    };
+    let fine = polygons::polygons_within(outline.paths, tolerance, cutting)?;
     Ok(fine
         .filter(|fine| outline.moves(fine, cutting))
         .map(|fine| outline.solid(&body::oriented(fine))))
@@ -130,38 +121,10 @@ impl Outline<'_> {
         }
     }
 
-    /// `polygons` moved out to the outer side of the shape's line.
-    fn outer_side(&self, polygons: &[Polygon]) -> Vec<Polygon> {
-        match &self.line {
-            Some(line) => body::grown(polygons, line.outside, line),
-            None => polygons.to_vec(),
-        }
-    }
-
-    /// Whether the solid ends outside the shape's edge, at its line's outer side.
-    pub(super) fn reaches_out(&self) -> bool {
-        self.line.is_some_and(|line| line.outside > 0.0)
-    }
-
     /// Whether the fill shows past the shape's edge under a clear line.
     pub(super) fn shows_beneath(&self) -> bool {
         self.line
             .is_some_and(|line| line.is_clear() && line.filled && line.beneath() > 0.0)
-    }
-
-    /// `paths` flattened finely enough for a bevel ([`bevel_outline`]);
-    /// `None` where that takes more than `cutting` has left.
-    pub(super) fn fine(
-        &self,
-        paths: &[&Path],
-        cutting: &mut Cutting,
-    ) -> Result<Option<Vec<Polygon>>, DrawError> {
-        let radius = self.width.min(self.height) / 2.0;
-        polygons::polygons_within(
-            paths,
-            (radius * BEVEL_TURN).clamp(MIN_TOLERANCE, polygons::TOLERANCE),
-            cutting,
-        )
     }
 
     /// The area the solid's front covers, `solid` being its outline.

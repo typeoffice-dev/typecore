@@ -109,7 +109,6 @@ fn drawn(coats: Vec<Coat>, planes: u64) -> (Vec<Item>, Notes) {
     let fill = FillSpec::Solid(RED);
     let outline = Outline {
         paths: &[&path],
-        strokes: &[&path],
         clip: &clip,
         fill: &fill,
         line: None,

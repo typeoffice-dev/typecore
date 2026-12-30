@@ -1,7 +1,9 @@
 //! The planes of a solid as its camera shows them: its bevels, cut across their width at the
-//! corners of their profile, the sides of its extrusion, and its face. Each shows the place of
-//! the flat drawing that stands over it, straight through the depth of the solid, or one colour.
+//! corners of their profile, the sides of its extrusion, its face, and the facets of the tubes its
+//! contour is made of. Each shows the place of the flat drawing that stands over it, straight
+//! through the depth of the solid, or one colour.
 
+use typecore_color::ResolvedColor;
 use typecore_draw::{
     DrawError, Plane, PlaneOutline, PlanePaint, Point, Rect, Shade, Shades, Shading, Sight, Solid,
 };
@@ -9,7 +11,7 @@ use typecore_draw::{
 use super::bevel::inset_of;
 use super::body::normals;
 use super::camera::Projection;
-use super::light::{Lighting, Vec3, dot};
+use super::light::{Lighting, Vec3, cross, dot, unit};
 use super::relief::{Place, Relief, Slants};
 use super::wave::{Span, wave};
 use crate::polygons::Polygon;
@@ -278,24 +280,21 @@ impl<'a> Planes<'a> {
         paint: PlanePaint,
     ) -> Result<(), DrawError> {
         for outline in outlines {
-            for (i, &a) in outline.iter().enumerate() {
-                let b = outline[(i + 1) % outline.len()];
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let length = libm::hypot(dx, dy);
-                if length <= f64::EPSILON {
-                    continue;
-                }
-                let (dx, dy) = (dx / length, dy / length);
-                let normal = [dy, -dx, 0.0];
-                let middle = self.within(between(a, b, 0.5), f64::midpoint(near, far));
-                let seen = self.projection.faces_viewer_at(normal, middle);
+            for i in 0..outline.len() {
+                let Side {
+                    ends: (a, b),
+                    along,
+                    normal,
+                    middle,
+                    seen,
+                } = self.side(outline, i, (near, far));
                 if !seen && self.behind == Behind::Nothing {
                     continue;
                 }
                 let laid = Laid {
                     at: a,
                     z: near,
-                    along: [dx, dy, 0.0],
+                    along,
                     across: [0.0, 0.0, -1.0],
                 };
                 let Some(sight) = self.sight(&laid) else {
@@ -324,6 +323,85 @@ impl<'a> Planes<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The side of the extrusion between the depths `near` and `far` along the edge of `outline`
+    /// that starts at its point `i`.
+    fn side(&self, outline: &Polygon, i: usize, (near, far): (f64, f64)) -> Side {
+        let ends = (outline[i], outline[(i + 1) % outline.len()]);
+        let (dx, dy) = (ends.1.0 - ends.0.0, ends.1.1 - ends.0.1);
+        let length = libm::hypot(dx, dy).max(f64::EPSILON);
+        let along = [dx / length, dy / length, 0.0];
+        let normal = [along[1], -along[0], 0.0];
+        let middle = self.within(between(ends.0, ends.1, 0.5), f64::midpoint(near, far));
+        Side {
+            ends,
+            along,
+            normal,
+            middle,
+            seen: self.projection.faces_viewer_at(normal, middle),
+        }
+    }
+
+    /// Whether the solid turns away from the viewer at the point `i` of `outline`: one of the two
+    /// sides that meet there between the depths of `between` faces them and one does not.
+    pub(super) fn turns_away(&self, outline: &Polygon, i: usize, between: (f64, f64)) -> bool {
+        let before = (i + outline.len() - 1) % outline.len();
+        self.side(outline, before, between).seen != self.side(outline, i, between).seen
+    }
+
+    /// The flat facet between `corners`, which faces away from `inner`, in one `colour` whatever
+    /// the light, where the camera may show it. The solid shows it through what is clear.
+    pub(super) fn facet(&mut self, corners: &[Vec3], inner: Vec3, colour: ResolvedColor) {
+        let [first, rest @ ..] = corners else {
+            return;
+        };
+        let from = |p: &Vec3, to: &Vec3| [0, 1, 2].map(|k| to[k] - p[k]);
+        let mut area = [0.0; 3];
+        for pair in rest.windows(2) {
+            let part = cross(from(first, &pair[0]), from(first, &pair[1]));
+            area = [0, 1, 2].map(|k| area[k] + part[k]);
+        }
+        let outward = dot(area, from(&inner, first));
+        let Some(normal) = unit(area.map(|v| if outward < 0.0 { -v } else { v })) else {
+            return;
+        };
+        let count = corners.len() as f64;
+        let middle = [0, 1, 2].map(|k| corners.iter().map(|corner| corner[k]).sum::<f64>() / count);
+        let middle = self.within((middle[0], middle[1]), middle[2]);
+        if dot(normal, self.projection.view_at(middle)) <= SEEN {
+            return;
+        }
+        // Any two directions in it will do.
+        let aside = if normal[0].abs() < 0.8 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let Some(along) = unit(cross(normal, aside)) else {
+            return;
+        };
+        let laid = Laid {
+            at: (first[0], first[1]),
+            z: first[2],
+            along,
+            across: cross(normal, along),
+        };
+        let Some(sight) = self.sight(&laid) else {
+            return;
+        };
+        let shown = corners.iter().map(|&[x, y, z]| self.shown((x, y), z));
+        let outline = match <[Point; 4]>::try_from(shown.collect::<Vec<_>>()) {
+            Ok(corners) => PlaneOutline::Quad(corners),
+            Err(corners) => PlaneOutline::Polygons(vec![corners]),
+        };
+        self.planes.push(Plane {
+            outline,
+            sight,
+            paint: PlanePaint::Colour(colour),
+            shading: None,
+            beneath: true,
+        });
     }
 
     /// The light along the side from `a` to `b` at the depth `z`: `shade` seen from where the eye
@@ -367,6 +445,20 @@ impl<'a> Planes<'a> {
         }
         Solid::new(self.planes, self.shades).map(Some)
     }
+}
+
+/// One side of an extrusion.
+struct Side {
+    /// The ends of the edge it runs along.
+    ends: ((f64, f64), (f64, f64)),
+    /// The direction of the edge.
+    along: Vec3,
+    /// The way it faces.
+    normal: Vec3,
+    /// Its middle, as the camera takes it.
+    middle: Vec3,
+    /// Whether the camera shows it from outside.
+    seen: bool,
 }
 
 /// One plane of a bevel along an edge of the outline.

@@ -19,6 +19,23 @@ pub(crate) fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// The direction square to both `a` and `b`, as long as the area they span.
+#[must_use]
+pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The direction of `v`, one long; `None` for one of no length.
+#[must_use]
+pub(crate) fn unit(v: Vec3) -> Option<Vec3> {
+    let len = dot(v, v).sqrt();
+    (len > f64::EPSILON).then(|| v.map(|v| v / len))
+}
+
 /// The direction an azimuth and an elevation, in degrees, point along.
 fn toward(azimuth: f64, elevation: f64) -> Vec3 {
     let (az, el) = (azimuth.to_radians(), elevation.to_radians());

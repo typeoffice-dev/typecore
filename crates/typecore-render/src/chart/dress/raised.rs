@@ -237,7 +237,6 @@ impl Chart<'_, '_> {
         let Rect { w, h, .. } = figure.bounds();
         let outline = Outline {
             paths: &paths,
-            strokes: &paths,
             clip: &clip,
             fill: &dress.fill,
             line,

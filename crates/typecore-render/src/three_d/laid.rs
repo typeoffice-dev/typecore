@@ -5,15 +5,13 @@
 //! colour all along its depth (`testing/powerpoint-probes/three-d-kinds`). So the drawing and the
 //! planes of the solid are one item, whose backend finds which plane it sees at every place.
 
-use std::mem;
-
 use typecore_draw::{
     DisplayList, DrawError, Group, Item, Path, PlanePaint, Point, Rect, Solid, Warp,
 };
 
 use super::body::{grown, oriented};
 use super::budget::{self, Solids};
-use super::contour::{contour, contour_of};
+use super::contour::Contour;
 use super::look::{Look, Reach};
 use super::open::Open;
 use super::outline::{Cut, Outline};
@@ -21,7 +19,7 @@ use super::planes::{self, Behind, Edge, Planes, SKIRT};
 use super::scene::Stage;
 use super::sheen::face_light;
 use super::spec::{BevelSpec, ThreeD};
-use super::surface::{clipped, lit, projected_path, smooth_clip};
+use super::surface::{clipped, lit, smooth_clip};
 use crate::effects::{grown as wider, items_bbox};
 use crate::error::RenderError;
 use crate::polygons::{Polygon, path_of, polygons};
@@ -54,14 +52,13 @@ pub(super) fn laid(
         };
         let bevelled = stage.bevels(three_d).iter().any(Option::is_some);
         let fine = stage.in_depth || bevelled || outline.shows_beneath();
-        if let Some(mut cut) = Cut::of(three_d, outline, fine, stage.in_depth, solids)? {
+        if let Some(cut) = Cut::of(three_d, outline, fine, solids)? {
             let solid = Raised {
                 three_d,
                 outline,
                 open,
                 stage: &stage,
-                outlines: mem::take(&mut cut.fine),
-                cut: &cut,
+                outlines: cut.fine,
                 size,
             };
             let drawn = if stage.in_depth {
@@ -88,7 +85,7 @@ pub(super) fn raised(
     drawing: Vec<Item>,
     solids: &mut Solids<'_>,
 ) -> Result<Option<Vec<Item>>, DrawError> {
-    let Some(mut cut) = Cut::of(three_d, outline, true, true, solids)? else {
+    let Some(cut) = Cut::of(three_d, outline, true, solids)? else {
         return Ok(None);
     };
     let solid = Raised {
@@ -96,8 +93,7 @@ pub(super) fn raised(
         outline,
         open: None,
         stage,
-        outlines: mem::take(&mut cut.fine),
-        cut: &cut,
+        outlines: cut.fine,
         size: (outline.width, outline.height),
     };
     let Some(area) = boxed(&solid.outlines) else {
@@ -109,9 +105,7 @@ pub(super) fn raised(
     let Some(planes) = solid.planes(clear, sides, solids)? else {
         return Ok(None);
     };
-    let mut items = over(planes, drawing, area)?;
-    items.extend(solid.contour()?);
-    Ok(Some(items))
+    over(planes, drawing, area).map(Some)
 }
 
 /// `drawing`, flat in a box of `size`, on a scene that raises nothing: lit as a sheet of paper is
@@ -174,7 +168,6 @@ struct Raised<'a> {
     outline: &'a Outline<'a>,
     open: Option<&'a Open>,
     stage: &'a Stage,
-    cut: &'a Cut,
     /// The outlines of the solid, each run so that it faces out of it on the left.
     outlines: Vec<Polygon>,
     size: (f64, f64),
@@ -224,7 +217,6 @@ impl Raised<'_> {
             let edge = path_of(&self.outlines)?;
             items = clipped(items, edge.map(smooth_clip));
         }
-        items.extend(contour_of(self.three_d, self.outline, self.cut)?);
         Ok(Some(on_face(self.three_d, self.size, items)))
     }
 
@@ -243,9 +235,7 @@ impl Raised<'_> {
             return Ok(None);
         };
         let drawing = look.drawn(&self.reach(area)?, list, solids.notes)?;
-        let mut items = over(planes, drawing, area)?;
-        items.extend(self.contour()?);
-        Ok(Some(items))
+        Ok(Some(over(planes, drawing, area)?))
     }
 
     /// The planes of the solid as a camera that moves depth on the page sees them, its sides
@@ -263,7 +253,9 @@ impl Raised<'_> {
         let walls = usize::from(shape.extrusion > 0.0);
         let across = edges.iter().map(|(_, edge)| edge.profile.len() + 1);
         let across = across.sum::<usize>() + walls;
-        if !solids.take_item(budget::laid(&self.outlines, across)) {
+        let contour = Contour::of(self.three_d);
+        let tubes = contour.map_or(0, |_| Contour::planes(&self.outlines, walls > 0));
+        if !solids.take_item(budget::laid(&self.outlines, across).saturating_add(tubes)) {
             return Ok(None);
         }
         let behind = if stage.lighting.translucent() {
@@ -285,11 +277,14 @@ impl Raised<'_> {
             }
         }
         if walls > 0 {
-            planes.sides(&self.outlines, self.walls(), &stage.lighting, sides)?;
+            planes.sides(&self.outlines, self.three_d.walls(), &stage.lighting, sides)?;
         }
         let face = face.as_ref().unwrap_or(&self.outlines);
         if !face.is_empty() {
             planes.face(face, stage.plane, face_light(stage, face, self.size)?);
+        }
+        if let Some(contour) = contour {
+            contour.lay(&mut planes, &self.outlines, self.three_d.walls());
         }
         planes.solid().map(Some)
     }
@@ -326,25 +321,6 @@ impl Raised<'_> {
             relief,
             up,
         })
-    }
-
-    /// The depths the sides of the extrusion run between: from the outline of the top bevel to
-    /// that of the bottom one.
-    fn walls(&self) -> (f64, f64) {
-        let shape = &self.three_d.shape;
-        let near = -shape.bevel_top.as_ref().map_or(0.0, |bevel| bevel.height);
-        (near, near - shape.extrusion)
-    }
-
-    /// The contour of the solid in depth, along the outline of the bevel nearer the viewer.
-    fn contour(&self) -> Result<Vec<Item>, DrawError> {
-        let (near, far) = self.walls();
-        let edge = if self.stage.front { near } else { far };
-        let (w, h) = self.size;
-        match projected_path(&self.cut.strokes, &self.stage.projection, edge, w, h)? {
-            Some(path) => contour(self.three_d, &[&path]),
-            None => Ok(Vec::new()),
-        }
     }
 
     /// What the sides show: the extrusion's own colour, else what the shape shows at its edge.
@@ -404,7 +380,8 @@ impl Raised<'_> {
         let corners = ends
             .into_iter()
             .flat_map(|z| area.corners().map(|corner| project(corner, z)));
-        let shown = Rect::covering(corners).map(|shown| wider(shown, PAST_BOX));
+        let past = PAST_BOX + Contour::of(self.three_d).map_or(0.0, |contour| contour.radius);
+        let shown = Rect::covering(corners).map(|shown| wider(shown, past));
         let clip = shown.filter(|shown| shown.has_area());
         let clip = clip.map(Path::rect).transpose()?;
         Ok(clipped(items, clip.map(smooth_clip)))
@@ -486,7 +463,7 @@ fn bends_one_way(outline: &Polygon) -> bool {
 }
 
 /// The box around `outlines`; `None` for one without area.
-fn boxed(outlines: &[Polygon]) -> Option<Rect> {
+pub(super) fn boxed(outlines: &[Polygon]) -> Option<Rect> {
     let points = outlines.iter().flatten().map(|&(x, y)| Point::new(x, y));
     Rect::covering(points).filter(|area| area.has_area())
 }

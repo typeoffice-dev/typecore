@@ -13,7 +13,7 @@
 //! | `a:ln` | paint on the solid, which ends at the line's outer side: bevel, sides and contour start there, and the line is lit by the bevel's slope |
 //! | a picture, a gradient or a pattern | the shape as it is drawn flat, laid over the planes of its solid straight through their depth, each lit by where it faces and seen as the lens shows it ([`laid`]) |
 //! | a line with ends | a solid raised from what the line covers, its caps and its heads with it, and one filled from what each stretch of it bounds with its chord ([`open`]) |
-//! | `@contourW` | a stroke around the solid's front |
+//! | `@contourW` | tubes along the edges of the solid: the outlines of its front and its back, and between them the edges where the outline bends and where a curve turns away from the viewer ([`contour`]) |
 //! | `@prstMaterial="legacyWireframe"` | the solid's edges alone, in black hairlines, with the contour |
 //!
 //! A shape with an `a:sp3d` and no `a:scene3d` is drawn flat: that is
@@ -56,7 +56,8 @@ mod tests;
 use typecore_draw::{Affine, DrawError, Group, Item, Path};
 
 use crate::spec::FillSpec;
-use camera::Projection;
+use camera::{Placing, Projection};
+use contour::Contour;
 use laid::{raised, sheet};
 use look::past_edge;
 use scene::{Stage, scene};
@@ -81,7 +82,7 @@ impl ThreeD {
     /// it: what the shape's text is drawn under, after the scene's own
     /// items. `None` when the camera shows the face as it is.
     pub(crate) fn face_transform(&self, w: f64, h: f64) -> Option<Affine> {
-        let projection = Projection::of(&self.scene, self.placing, w, h);
+        let projection = self.projection(w, h);
         let front = projection.shows_front();
         let plane = self.plane(front);
         let moved = plane != 0.0 && projection.turns_depth();
@@ -94,7 +95,35 @@ impl ThreeD {
 
     /// Whether what the camera shows of a shape `w` by `h` depends on where it looks.
     pub(crate) fn has_pivot(&self, w: f64, h: f64) -> bool {
-        Projection::of(&self.scene, self.placing, w, h).has_pivot()
+        self.projection(w, h).has_pivot()
+    }
+
+    /// The projection its camera gives a shape `w` by `h`. The solid stands as far behind the plane
+    /// of the page as its contour reaches past its front: PowerPoint 16.114 moved a box back by
+    /// half the width of its contour, less the height of a bevel round its front
+    /// (`testing/powerpoint-probes/three-d-kinds`, `edges`).
+    fn projection(&self, w: f64, h: f64) -> Projection {
+        let as_placed = Projection::of(&self.scene, self.placing, w, h);
+        let past = Contour::of(self).map_or(0.0, |contour| contour.radius + self.walls().0);
+        if past <= 0.0 || !as_placed.turns_depth() {
+            return as_placed;
+        }
+        let placing = Placing {
+            lift: self.placing.lift - past,
+            ..self.placing
+        };
+        Projection {
+            placing,
+            ..as_placed
+        }
+    }
+
+    /// The depths the sides of the extrusion run between: from the outline of the top bevel to
+    /// that of the bottom one.
+    fn walls(&self) -> (f64, f64) {
+        let shape = &self.shape;
+        let near = -shape.bevel_top.as_ref().map_or(0.0, |bevel| bevel.height);
+        (near, near - shape.extrusion)
     }
 
     /// Has the camera look at the point `x` and `y` px from the middle of the shape's box.
@@ -173,7 +202,6 @@ pub(crate) fn lit_face(
     let paths = [path];
     let outline = Outline {
         paths: &paths,
-        strokes: &paths,
         clip: &clip,
         fill,
         line: None,

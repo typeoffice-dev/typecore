@@ -8,15 +8,19 @@
 //! curve has a corner at every point of `PowerPoint`'s own flattening of
 //! it ([`polygons::powerpoint_polygons`]): a disc 3 in across drew 136
 //! edges along its side. A bevel with no extrusion is as deep as its
-//! height. A contour and the text are drawn as on any shape.
+//! height. A contour and the text are drawn as on any shape, and nothing
+//! hides the contour's far side.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{DrawError, Item, Paint, PathBuilder, PathItem, Stroke};
+use typecore_draw::{
+    DrawError, Group, Item, Paint, PathBuilder, PathItem, PlanePaint, Stroke, Warp,
+};
 
 use super::budget::Solids;
-use super::camera::Projection;
-use super::contour::contour;
-use super::outline::Outline;
+use super::contour::Contour;
+use super::laid::boxed;
+use super::outline::{Cut, Outline};
+use super::planes::{Behind, Planes};
 use super::spec::ThreeD;
 use crate::polygons;
 use crate::polygons::Polygon;
@@ -40,7 +44,7 @@ pub(crate) fn wireframe(
     }
     let (width, height) = (outline.width, outline.height);
     let polygons = polygons::powerpoint_polygons(outline.paths)?;
-    let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
+    let projection = three_d.projection(width, height);
     let depth = three_d.depth();
     let (cx, cy) = (width / 2.0, height / 2.0);
     let at = |p: (f64, f64), z: f64| {
@@ -83,6 +87,35 @@ pub(crate) fn wireframe(
             Stroke::new(black, WIRE)?,
         )));
     }
-    items.extend(contour(three_d, outline.strokes)?);
+    items.extend(contour(three_d, outline, solids)?);
     Ok(Some(items))
+}
+
+/// The contour of `three_d`'s solid over `outline` by itself; `None` for a solid without one, and
+/// where `solids` has too few planes left for it.
+fn contour(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    solids: &mut Solids<'_>,
+) -> Result<Option<Item>, DrawError> {
+    let Some(contour) = Contour::of(three_d) else {
+        return Ok(None);
+    };
+    let Some(Cut { fine, .. }) = Cut::of(three_d, outline, true, solids)? else {
+        return Ok(None);
+    };
+    let size = (outline.width, outline.height);
+    let projection = three_d.projection(size.0, size.1);
+    let taken = solids.take_item(Contour::planes(&fine, three_d.shape.extrusion > 0.0));
+    let Some(area) = boxed(&fine).filter(|_| taken) else {
+        return Ok(None);
+    };
+    let mut planes = Planes::new(&projection, size, PlanePaint::Drawing, Behind::Nothing);
+    contour.lay(&mut planes, &fine, three_d.walls());
+    let Some(solid) = planes.solid()? else {
+        return Ok(None);
+    };
+    Warp::over(Group::default(), area, solid)
+        .map(Item::Warp)
+        .map(Some)
 }

@@ -149,9 +149,9 @@ fn outlines_beside_one_another_are_counted_by_the_steps_of_comparing_them() {
             .map(|left| PAGE_PLANES - left)
     };
     // Four sides each, the points of all the others looked at for each, the outline cut for the
-    // face, for the sides and for the contour, and the face and its light.
-    assert_eq!(taken(64), Some(256 + 16 + 3 * 4 + 2));
-    assert_eq!(taken(1024), Some(4096 + 4096 + 3 * 64 + 2));
+    // face and for the sides, and the face and its light.
+    assert_eq!(taken(64), Some(256 + 16 + 2 * 4 + 2));
+    assert_eq!(taken(1024), Some(4096 + 4096 + 2 * 64 + 2));
 }
 
 /// A circle a million kilometres across, whose curves are cut into as many lines as a curve may.
@@ -186,7 +186,6 @@ fn a_shape_of_many_immense_paths_takes_what_the_page_has_left() {
     let fill = blue();
     let outline = Outline {
         paths: &paths,
-        strokes: &[],
         clip: &clip,
         fill: &fill,
         line: None,

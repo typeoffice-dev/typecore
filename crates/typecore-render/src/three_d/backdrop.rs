@@ -7,7 +7,7 @@ use typecore_draw::{
 };
 
 use super::camera::Projection;
-use super::light::{self, Vec3};
+use super::light::{Vec3, cross, dot, unit};
 use super::spec::ThreeD;
 
 /// The plane behind an element, as the camera of its scene sees it.
@@ -43,13 +43,13 @@ impl ThreeD {
             None => ([0.0, 0.0, -self.depth()], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
         };
         let n = unit(norm)?;
-        let along = light::dot(up, n);
+        let along = dot(up, n);
         let down = unit([
             up[0] - along * n[0],
             up[1] - along * n[1],
             up[2] - along * n[2],
         ])?;
-        let projection = Projection::of(&self.scene, self.placing, w, h);
+        let projection = self.projection(w, h);
         let origin = [anchor[0] - w / 2.0, anchor[1] - h / 2.0, anchor[2]];
         projection.faces_viewer_at(n, origin).then(|| Backdrop {
             projection,
@@ -110,17 +110,4 @@ impl Backdrop {
             .map(Item::Warp)
             .map(Some)
     }
-}
-
-fn unit(v: Vec3) -> Option<Vec3> {
-    let len = light::dot(v, v).sqrt();
-    (len > f64::EPSILON).then(|| [v[0] / len, v[1] / len, v[2] / len])
-}
-
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }

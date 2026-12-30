@@ -3,14 +3,16 @@
 //! What a shape shows is laid over its solid ([`super::laid`]). One of one opaque colour with a
 //! line of one opaque colour that the camera looks straight at, or that the scene does not raise,
 //! is drawn from paths alone: the face lit (or its projected outline, shaded across it), then the
-//! bevel and the contour in the face's turn.
+//! bevel in the face's turn.
+
+use std::slice;
 
 use typecore_draw::{Affine, DisplayList, EdgeMode, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
 
 use super::body::Line;
 use super::budget::Solids;
-use super::camera::Projection;
+use super::contour::Contour;
 use super::laid::laid;
 use super::look::{Look, PictureLook, Reach};
 use super::open::{Open, has_ends};
@@ -88,18 +90,17 @@ pub(crate) fn composed(
         None => body.outline,
     }
     .map(|path| path.transformed(shown.flip));
-    let (paths, strokes): (Vec<&Path>, Vec<&Path>) = match (&solid, &seen) {
-        (Some(solid), _) if shown.open.is_some() => (vec![solid], vec![solid]),
-        (Some(solid), Drawn::Layers { strokes, .. }) => (vec![solid], strokes.iter().collect()),
-        (_, Drawn::Single(path)) => (vec![path], vec![path]),
-        (_, Drawn::Layers { fills, strokes }) => (
-            fills
-                .iter()
-                .map(|(path, _)| path)
-                .chain(strokes.iter())
-                .collect(),
-            strokes.iter().collect(),
-        ),
+    let strokes: &[Path] = match &seen {
+        Drawn::Single(path) => slice::from_ref(path),
+        Drawn::Layers { strokes, .. } => strokes,
+    };
+    let paths: Vec<&Path> = match (&solid, &seen) {
+        (Some(solid), _) => vec![solid],
+        (None, Drawn::Single(path)) => vec![path],
+        (None, Drawn::Layers { fills, strokes }) => {
+            let fills = fills.iter().map(|(path, _)| path);
+            fills.chain(strokes).collect()
+        }
     };
     let clip = smooth_clip(match &solid {
         Some(solid) if shown.open.is_some() => solid.clone(),
@@ -107,7 +108,6 @@ pub(crate) fn composed(
     });
     let outline = Outline {
         paths: &paths,
-        strokes: &strokes,
         clip: &clip,
         fill: body.fill,
         line: body.line.filter(|_| !shown.open.is_some_and(Open::is_line)),
@@ -121,8 +121,10 @@ pub(crate) fn composed(
             None => look.drawn(&Reach::NONE, list, solids.notes),
         };
     }
-    let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
-    let straight_on = !projection.turns_depth() && projection.shows_front();
+    let projection = three_d.projection(width, height);
+    // The tubes of a contour reach out of the front.
+    let on_page = !projection.turns_depth() && Contour::of(three_d).is_none();
+    let straight_on = on_page && projection.shows_front();
     let colour = shown
         .open
         .filter(|_| straight_on)
@@ -148,7 +150,7 @@ pub(crate) fn composed(
         straight_on && !look.is_clear()
     } else {
         // A line lying flat in a scene bounds no face to show as the camera projects it.
-        !strokes.iter().any(|path| has_ends(path))
+        !strokes.iter().any(has_ends)
     };
     if !paths_alone || shown.open.is_some() || !look.is_one_coloured() {
         return laid(three_d, &look, &outline, shown.open, list, solids);

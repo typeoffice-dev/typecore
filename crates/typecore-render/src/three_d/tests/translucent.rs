@@ -487,36 +487,3 @@ fn an_oblique_camera_draws_a_bevel_in_depth() {
     let right = solid.x + solid.width;
     assert!((right - (2.0 * INCH - 5.0)).abs() < 1.5, "{solid:?}");
 }
-
-#[test]
-fn a_contour_follows_the_outline_where_it_lies_in_depth() {
-    // Through `obliqueTopLeft` a bevelled shape's contour goes round the
-    // outline 20 pt behind the face, sheared 5.8 px up and left as the
-    // bevel's edge is: the feature document's contoured oblique shape drew
-    // 2212 pixels past 64 levels from PowerPoint's with the contour on the
-    // face and 589 with it there.
-    let s = scene_of(
-        a::PresetCameraType::ObliqueTopLeft,
-        a::LightRigType::ThreePt,
-        a::LightRigDirection::T,
-    );
-    let sp = ShapeSpec {
-        material: a::PresetMaterialType::Matte,
-        bevel_top: Some(BevelSpec {
-            preset: a::BevelPresetType::Angle,
-            width: 20.0 * PT,
-            height: 20.0 * PT,
-        }),
-        contour_width: 2.0,
-        ..ShapeSpec::default()
-    };
-    let size = (2.0 * INCH, 2.0 * INCH);
-    let items = composed(&s, &sp, (&grey(), None), &rect(size.0, size.1), size);
-    let stroked: Vec<_> = paths(&items)
-        .into_iter()
-        .filter(|p| p.fill.is_none() && p.stroke.is_some())
-        .map(|p| p.path.control_bounds())
-        .collect();
-    assert_eq!(stroked.len(), 1, "{stroked:?}");
-    assert!((stroked[0].x + 5.75).abs() < 0.1, "{:?}", stroked[0]);
-}

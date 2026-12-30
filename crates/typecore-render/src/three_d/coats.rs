@@ -18,7 +18,6 @@ use typecore_draw::{
 use super::bevel::{SEAM, inset_of, opaque};
 use super::body::facing;
 use super::budget::{self, Solids};
-use super::contour::contour_of;
 use super::outline::{Cut, Outline};
 use super::relief::{Relief, facing_degrees};
 use super::scene::Stage;
@@ -73,17 +72,14 @@ pub(crate) fn coated(
     let stage = Stage::of(three_d, outline.width, outline.height);
     let face = stage.face_shade();
     let bevel = three_d.shape.bevel_top.as_ref();
-    let cut = Cut::of(three_d, outline, bevel.is_some(), false, solids)?
+    let cut = Cut::of(three_d, outline, bevel.is_some(), solids)?
         .filter(|cut| solids.take(budget::flat(cut)));
     let Some(cut) = cut else {
         return on_layers(coats, |coats| lit(drawn_by(coats), Some(face)));
     };
-    let contour = contour_of(three_d, outline, &cut)?;
     let relief = bevel.map(|bevel| stage.relief(bevel, outline, false, stage.plane));
     let Some(relief) = relief.filter(|relief| relief.width() > 0.0) else {
-        let mut out = on_layers(coats, |coats| lit(drawn_by(coats), Some(face)))?;
-        out.extend(contour);
-        return Ok(out);
+        return on_layers(coats, |coats| lit(drawn_by(coats), Some(face)));
     };
     let band = Band {
         polygons: &cut.fine,
@@ -91,9 +87,7 @@ pub(crate) fn coated(
         relief,
         face,
     };
-    // The bevel lies over the half of the contour within the solid.
-    let mut out = contour;
-    out.extend(on_layers(coats, |coats| {
+    on_layers(coats, |coats| {
         let strips = band.strips(coats)?;
         let mut items = lit(drawn_by(coats), Some(face))?;
         if !strips.is_empty() {
@@ -102,8 +96,7 @@ pub(crate) fn coated(
             items.push(Item::Group(group));
         }
         Ok(items)
-    })?);
-    Ok(out)
+    })
 }
 
 /// What `coats` draw, taken from them.

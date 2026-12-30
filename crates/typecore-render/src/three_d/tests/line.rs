@@ -317,20 +317,27 @@ fn a_clear_line_shows_the_far_side_lit_from_outside() {
 
 #[test]
 fn a_contour_follows_the_line_s_outer_side() {
-    let path = rect(W, H);
     let shape = ShapeSpec {
         contour_width: 3.0 * PT,
         ..ShapeSpec::default()
     };
-    let out = draw_lined(
+    let line = stated(green(6.0));
+    let items = composed(
         &three_pt(),
-        Some(&shape),
-        (&blue(), Some(green(6.0))),
-        &path,
+        &shape,
+        (&blue(), Some(&line)),
+        &rect(W, H),
         (W, H),
     );
-    let (x0, y0, x1, y1) = extent(&paths(&out.over)[0].path);
-    for (got, want) in [(x0, -4.0), (y0, -4.0), (x1, W + 4.0), (y1, H + 4.0)] {
+    let solid = solid_in(&items).and_then(Raised::bounds).expect("a solid");
+    // Half the line past the edge, and half the contour past that.
+    let past = 4.0 + 2.0;
+    for (got, want) in [
+        (solid.x, -past),
+        (solid.y, -past),
+        (solid.right(), W + past),
+        (solid.bottom(), H + past),
+    ] {
         assert!((got - want).abs() < 1e-6, "{got} for {want}");
     }
 }

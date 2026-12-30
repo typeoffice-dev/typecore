@@ -4,6 +4,7 @@
 
 mod bevels;
 mod budget;
+mod contour;
 mod extrusion;
 mod line;
 mod slide;
@@ -128,7 +129,6 @@ fn scene_within(
         &three_d,
         &Outline {
             paths: &[path],
-            strokes: &[path],
             clip: &clip,
             fill,
             line,
@@ -533,22 +533,6 @@ fn the_light_direction_turns_the_lit_edge() {
     // The left edge (the fourth) is lighter when the light comes from
     // the left.
     assert!(left[3][0].rgb.g > top[3][0].rgb.g, "{top:?} {left:?}");
-}
-
-#[test]
-fn a_contour_strokes_the_face() {
-    let sp = ShapeSpec {
-        contour_width: 38_100.0 / 9525.0,
-        contour_color: Some(rgb(0x00_00FF)),
-        ..ShapeSpec::default()
-    };
-    let out = draw(&SceneSpec::default(), Some(&sp), &grey(), 100.0, 100.0);
-    let stroked = paths(&out.over)
-        .into_iter()
-        .find_map(|p| p.stroke.as_ref().filter(|_| p.fill.is_none()))
-        .expect("a contour");
-    assert_eq!(stroked.paint, Paint::Solid(rgb(0x00_00FF)));
-    assert_eq!(stroked.width(), 4.0);
 }
 
 #[test]
