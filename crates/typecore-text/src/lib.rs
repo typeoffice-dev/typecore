@@ -36,11 +36,10 @@ pub use text_block::{
     EQUATION_LINE_ASCENDER_RATIO, EQUATION_ROOM_ABOVE_EM, EQUATION_SET_LINE_BELOW_EM,
     EQUATION_SET_LINE_MARGIN_EM, LineEnding, LineGlyph, PlacedLine, SegmentLike, WordStrip,
     atomic_line_ascent_pt, atomic_line_extent_pt, baseline_on_whole_point_pt,
-    compute_line_natural_height, default_ascender_ratio_of, default_font_size_of,
-    fixed_line_height_pt, get_default_line_height_ratio, get_line_spacing, get_paragraph_font_size,
-    layout_paragraphs, layout_paragraphs_with, line_ending, line_glyphs, line_height_pt,
-    paragraphs_height, place_paragraphs, resolve_spacing_px, resolve_spacing_px_opt,
-    text_block_height, word_strips,
+    compute_line_natural_height, default_ascender_ratio_of, fixed_line_height_pt,
+    get_default_line_height_ratio, get_line_spacing, get_paragraph_font_size, layout_paragraphs,
+    layout_paragraphs_with, line_ending, line_glyphs, line_height_pt, paragraphs_height,
+    place_paragraphs, resolve_spacing_px, resolve_spacing_px_opt, text_block_height, word_strips,
 };
 pub use text_wrap::incremental::{WrapMemo, WrapWork};
 pub use text_wrap::{

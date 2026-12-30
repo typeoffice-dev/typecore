@@ -22,10 +22,8 @@ mod stacked;
 pub use flow::{Insets, TextFlow};
 
 use crate::math_measurer::{holds_equations, limit_displayed_equations};
-use crate::text_wrap::column_holding;
-use crate::{
-    BlockAnchor, BlockBox, PlacedLine, default_font_size_of, paragraph_rooms, place_paragraphs,
-};
+use crate::text_wrap::{DEFAULT_FONT_SIZE, column_holding};
+use crate::{BlockAnchor, BlockBox, PlacedLine, paragraph_rooms, place_paragraphs};
 use typecore_font::caps::resolve_caps_in;
 use typecore_font::text_model::{AutoFit, Paragraph, TextBody, VerticalAnchor, WrapMode};
 use typecore_font::{ColumnMeasurer, Kinsoku, MemoisingMeasurer, TextMeasurer};
@@ -139,7 +137,6 @@ impl TextRequest {
 
     /// A request for a text body as its `a:bodyPr` states it: its insets, wrapping,
     /// autofit scales, line spacing rule, anchor and direction.
-    /// The default size is read from the first run that names one, in points.
     #[must_use]
     pub fn of_body(body: &TextBody) -> Self {
         let bp = &body.body_properties;
@@ -148,7 +145,7 @@ impl TextRequest {
             AutoFit::NoAutofit | AutoFit::SpAutofit => (1.0, 0.0),
         };
         Self {
-            default_font_size: Pt::new(default_font_size_of(&body.paragraphs)),
+            default_font_size: Pt::new(DEFAULT_FONT_SIZE),
             paragraphs: body.paragraphs.clone(),
             wrap: bp.wrap == WrapMode::Square,
             ln_spc_reduction,
@@ -175,7 +172,7 @@ impl TextRequest {
             let own = run.properties.font_size.unwrap_or(self.default_font_size);
             run.properties.font_size = Some(Pt::new(size(own.0)));
         }
-        self.default_font_size = Pt::new(default_font_size_of(&self.paragraphs));
+        self.default_font_size = Pt::new(size(self.default_font_size.0));
     }
 }
 

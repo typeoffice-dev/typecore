@@ -5,7 +5,8 @@ use typecore_font::text_model::{Paragraph, RunProperties};
 
 use super::DrawRequest;
 use super::pieces::{Sizing, text_width};
-use crate::text_block::{default_font_size_of, paragraph_mark};
+use crate::text_block::paragraph_mark;
+use crate::text_wrap::DEFAULT_FONT_SIZE;
 
 /// How far a space behind each line of each paragraph advances, px, the lines as line breaks part
 /// them: what a column fitted to the words of a table's cells keeps free behind each of them.
@@ -18,7 +19,7 @@ use crate::text_block::{default_font_size_of, paragraph_mark};
 pub fn line_end_spaces(request: &DrawRequest<'_>, measurer: &dyn TextMeasurer) -> Vec<Vec<f64>> {
     let body = request.body;
     let sizing = Sizing {
-        default_font_size: default_font_size_of(&body.paragraphs),
+        default_font_size: DEFAULT_FONT_SIZE,
         font_scale: body.body_properties.font_scale * request.correction,
     };
     let unstated = RunProperties::default();

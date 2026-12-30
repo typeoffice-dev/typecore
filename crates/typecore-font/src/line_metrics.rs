@@ -2,12 +2,8 @@
 //! single line pitch, whole-point baselines, the ascender ratio of a line set in
 //! several faces, and the size a run that names none is drawn at.
 
-use typecore_units::Pt;
-
-use crate::text_model::Paragraph;
-
-/// Default font size when a run has no explicit size and no defaults
-/// resolve.
+/// The size of a run nothing gives one, in pt, whatever the runs beside it are set in (PowerPoint
+/// 16.114, `typeslides-builder:testing/corpus/decks/shapecrawler/015.pptx` slide 1).
 pub const DEFAULT_FONT_SIZE: f64 = 18.0;
 
 /// 96 / 72: the pt to px factor every vertical figure is converted with.
@@ -116,13 +112,3 @@ pub fn line_ascender_ratio(shares: impl IntoIterator<Item = f64>) -> Option<f64>
 
 /// How far apart two single-line shares may lie and still be one face's.
 pub const SAME_SHARE: f64 = 1e-9;
-
-/// The size of the first run that names one, in pt; 18 pt when none does.
-#[must_use]
-pub fn default_font_size_of(paragraphs: &[Paragraph]) -> f64 {
-    paragraphs
-        .iter()
-        .flat_map(|para| para.runs.iter())
-        .find_map(|run| run.properties.font_size.map(Pt::raw))
-        .unwrap_or(DEFAULT_FONT_SIZE)
-}

@@ -9,10 +9,9 @@ use typecore_font::{Kinsoku, TextMeasurer};
 use typecore_units::Emu;
 
 use crate::text_block::{
-    BlockLine, default_ascender_ratio_of, default_font_size_of, get_default_line_height_ratio,
-    layout_paragraphs_with,
+    BlockLine, default_ascender_ratio_of, get_default_line_height_ratio, layout_paragraphs_with,
 };
-use crate::text_wrap::{WrapColumn, column_holding};
+use crate::text_wrap::{DEFAULT_FONT_SIZE, WrapColumn, column_holding};
 
 /// The frame's box and its insets in px, as the words are laid out in it:
 /// mirrored for a vertical body, whose lines run down the frame.
@@ -222,7 +221,7 @@ pub fn body_layout(
     } else {
         full_text_width
     };
-    let default_font_size = default_font_size_of(&body.paragraphs);
+    let default_font_size = DEFAULT_FONT_SIZE;
     let should_wrap = bp.wrap != WrapMode::None;
     let font_scale = bp.font_scale * correction;
     let ln_spc_reduction = bp.ln_spc_reduction;

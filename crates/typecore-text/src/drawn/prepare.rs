@@ -12,7 +12,7 @@ use super::layout::{
 };
 use super::stacked::stacked_body;
 use crate::math_measurer::limit_displayed_equations;
-use crate::text_block::default_font_size_of;
+use crate::text_wrap::DEFAULT_FONT_SIZE;
 
 /// A body ready to lay out, with the run each of its runs came from.
 pub(super) struct Prepared {
@@ -89,16 +89,16 @@ pub fn snap_scaled_sizes(mut body: TextBody) -> TextBody {
 /// 22 pt and at 70% at 17 pt (`text-body` probes 3, 4 and 6), and its
 /// autofit lays the runs out the same way while it searches for the scale. The scale
 /// itself is kept; a run is given the size that, scaled, is the rounded
-/// one. A run without a size of its own takes the paragraphs' default
-/// first. A scale of 1 (or one that is not a positive number) changes
+/// one. A run without a size of its own takes the default first. A scale of 1 (or one that is not a positive number) changes
 /// nothing.
 pub fn snap_scaled_paragraphs(paragraphs: &mut [Paragraph], k: f64) {
     if k.is_nan() || k <= 0.0 || (k - 1.0).abs() < f64::EPSILON {
         return;
     }
-    let default = default_font_size_of(paragraphs);
     let snap = |size: Option<Pt>| -> Option<Pt> {
-        let drawn = (size.map_or(default, Pt::raw) * k).round().max(1.0);
+        let drawn = (size.map_or(DEFAULT_FONT_SIZE, Pt::raw) * k)
+            .round()
+            .max(1.0);
         Some(Pt::new(drawn / k))
     };
     for para in paragraphs.iter_mut() {

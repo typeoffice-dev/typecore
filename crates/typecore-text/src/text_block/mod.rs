@@ -15,8 +15,7 @@
 use crate::text_wrap::{LineSegment, WrapColumn, run_has_content};
 use typecore_font::kinsoku::Kinsoku;
 pub use typecore_font::line_metrics::{
-    PX_PER_PT, SAME_SHARE, SINGLE_LINE_PITCH_EM, baseline_on_whole_point_pt, default_font_size_of,
-    line_ascender_ratio,
+    PX_PER_PT, SAME_SHARE, SINGLE_LINE_PITCH_EM, baseline_on_whole_point_pt, line_ascender_ratio,
 };
 use typecore_font::text_measurer::{FaceLine, TextMeasurer};
 use typecore_font::text_model::{

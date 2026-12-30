@@ -33,7 +33,7 @@
 
 use crate::text_model::{Paragraph, TextBody, TextCaps, TextRun};
 
-use crate::line_metrics::default_font_size_of;
+use crate::line_metrics::DEFAULT_FONT_SIZE;
 
 /// The reference face every `small` run is scaled against, chosen
 /// because it is the one face this crate can always resolve.
@@ -79,21 +79,17 @@ pub fn resolve_caps_in_tracked(paragraphs: &mut [Paragraph]) -> Vec<Vec<usize>> 
             .map(|p| (0..p.runs.len()).collect())
             .collect();
     }
-    let default_font_size = default_font_size_of(paragraphs);
-    paragraphs
-        .iter_mut()
-        .map(|paragraph| resolve_paragraph_caps(paragraph, default_font_size))
-        .collect()
+    paragraphs.iter_mut().map(resolve_paragraph_caps).collect()
 }
 
-fn resolve_paragraph_caps(paragraph: &mut Paragraph, default_font_size: f64) -> Vec<usize> {
+fn resolve_paragraph_caps(paragraph: &mut Paragraph) -> Vec<usize> {
     let mut resolved = Vec::with_capacity(paragraph.runs.len());
     let mut origins = Vec::with_capacity(paragraph.runs.len());
     for (index, run) in paragraph.runs.drain(..).enumerate() {
         match run.properties.caps {
             Some(TextCaps::All) => resolved.push(all_caps_run(run)),
             Some(TextCaps::Small) => {
-                small_caps_runs(&run, default_font_size, &mut resolved);
+                small_caps_runs(&run, &mut resolved);
             }
             Some(TextCaps::None) | None => resolved.push(run),
         }
@@ -114,8 +110,8 @@ fn all_caps_run(mut run: TextRun) -> TextRun {
 /// a character that is not one, so the lowercase stretches draw smaller
 /// than the rest. A run with no lowercase letter at all comes back
 /// unsplit, `caps` cleared and nothing else touched.
-fn small_caps_runs(run: &TextRun, default_font_size: f64, out: &mut Vec<TextRun>) {
-    let effective_size = run.properties.font_size.map_or(default_font_size, |s| s.0);
+fn small_caps_runs(run: &TextRun, out: &mut Vec<TextRun>) {
+    let effective_size = run.properties.font_size.map_or(DEFAULT_FONT_SIZE, |s| s.0);
     let small_size = effective_size * small_caps_scale();
     let mut current = String::new();
     let mut current_is_lower = false;
@@ -274,18 +270,11 @@ mod tests {
     }
 
     #[test]
-    fn a_run_with_no_stated_size_scales_off_the_bodys_default() {
-        // No run in the body names a size, so `default_font_size_of`
-        // falls back to `crate::line_metrics::DEFAULT_FONT_SIZE`, and the
-        // shrunk letters scale off that.
-        let body = body_of(vec![run("small", Some(TextCaps::Small), None)]);
+    fn a_run_with_no_stated_size_scales_off_the_default() {
+        let large = run("LARGE", None, Some(Pt(40.0)));
+        let body = body_of(vec![large, run("small", Some(TextCaps::Small), None)]);
         let out = resolve_caps(body);
-        let shrunk = out.paragraphs[0].runs[0].properties.font_size;
-        assert_eq!(
-            shrunk,
-            Some(Pt(
-                crate::line_metrics::DEFAULT_FONT_SIZE * small_caps_scale()
-            ))
-        );
+        let shrunk = out.paragraphs[0].runs[1].properties.font_size;
+        assert_eq!(shrunk, Some(Pt(DEFAULT_FONT_SIZE * small_caps_scale())));
     }
 }
