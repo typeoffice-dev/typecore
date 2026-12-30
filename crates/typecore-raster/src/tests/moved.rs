@@ -176,6 +176,22 @@ fn a_line_in_a_3d_scene_fills_its_box_rounded_out() {
 }
 
 #[test]
+fn a_line_of_no_width_in_a_3d_scene_is_a_pixel_wide() {
+    // The box of a line a pixel wide, 9.8 to 30.8, is fitted to 9 to 31.
+    let frame = Rect::new(10.3, 10.3, 20.0, 20.0);
+    let path = rect(10.3, 10.3, 20.0, 20.0);
+    let raster = drawn40(vec![Item::Path(line_item(
+        path,
+        0.0,
+        EdgeMode::Scene,
+        Some(frame),
+    ))]);
+    assert_run(&run(&raster, 20, 8, 4, true), &[0, 255, 12, 0], "left side");
+    let right = &[0, 12, 255, 0];
+    assert_run(&run(&raster, 20, 28, 4, true), right, "right side");
+}
+
+#[test]
 fn a_geometry_is_laid_out_again_in_the_moved_box() {
     // A box 20 by 9.7 at 10, its line 2.55 px wide (3 whole pixels), moved
     // to 10.5 to 30.5 across and 10.5 to 20.5 down, and a side inside it at

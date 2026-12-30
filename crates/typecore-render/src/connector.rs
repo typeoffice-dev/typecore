@@ -43,7 +43,6 @@ pub fn draw<'a>(
     let geometry = r.geometry(key, applied.geometry.as_ref().map(|g| g.value));
     let paints = r.paints(part);
     let mut staged = Staged::of(&paints, &applied, place, frame)?;
-    staged.keep_flat(&geometry);
     let in_scene = staged.three_d.is_some();
     // One that states no line draws nothing in any tone. It bounds nothing its line could keep to
     // the inside of.
@@ -55,6 +54,7 @@ pub fn draw<'a>(
         let toned = staged.toned(r.raised, FillSpec::None, Some(line), &applied.line);
         toned.1
     });
+    staged.keep_flat(&geometry, false, outline.as_ref());
     if let Some(line) = &outline {
         let line = Some((line, place.stroke_scale));
         staged.look_at_painted(&geometry, false, line, &r.drawing_defaults)?;

@@ -97,11 +97,13 @@ impl Staged {
     }
 
     /// Leaves an element of `geometry` without the extrusion and the bevel of its format where
-    /// PowerPoint does ([`FLAT_IN_THREE_D`]).
-    pub fn keep_flat(&mut self, geometry: &Geometry) {
+    /// PowerPoint does ([`FLAT_IN_THREE_D`]), and where there is nothing to raise: it `fills`
+    /// nothing and its `line` has no width.
+    pub fn keep_flat(&mut self, geometry: &Geometry, fills: bool, line: Option<&OutlineSpec>) {
         let flat = |preset| FLAT_IN_THREE_D.contains(&preset);
+        let thinnest = !fills && line.is_some_and(|line| line.width <= 0.0);
         if let Some(three_d) = self.three_d.as_mut()
-            && geometry.preset().is_some_and(flat)
+            && (thinnest || geometry.preset().is_some_and(flat))
         {
             three_d.shape = ShapeSpec::default();
         }

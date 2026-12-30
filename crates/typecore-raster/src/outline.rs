@@ -228,7 +228,8 @@ pub(crate) fn placed_width(edges: EdgeMode, stated: f64, at: kurbo::Affine, samp
 ///   its edges, the path (the geometry moved in by half the width) with it.
 /// - [`EdgeMode::Scene`]: `frame` (the path's bounds when `None`) grown by
 ///   half the line's width fitted to that box rounded out to whole pixels,
-///   the line stroked at its stated width and stretched with the box.
+///   the line stroked at its stated width, or a pixel wide for one of no
+///   width, and stretched with the box.
 /// - [`EdgeMode::SceneInset`]: the path's box grown by half the line's width
 ///   fitted to that box with each edge on the nearest whole pixel, stroked
 ///   and stretched as [`EdgeMode::Scene`] is.
@@ -240,10 +241,10 @@ pub(crate) fn line_fit(
     frame: Option<kurbo::Rect>,
 ) -> Option<Fit> {
     let scale = uniform_scale(at)?;
-    let n = if matches!(edges, EdgeMode::Scene | EdgeMode::SceneInset) {
-        width * scale
-    } else {
-        (width * scale).round().max(1.0)
+    let n = match edges {
+        // One of no width is a pixel wide in a scene as well.
+        EdgeMode::Scene | EdgeMode::SceneInset if width > 0.0 => width * scale,
+        _ => (width * scale).round().max(1.0),
     };
     let bounds = kurbo::Shape::bounding_box(&(at * path.clone()));
     let map = match edges {

@@ -142,7 +142,7 @@ pub fn draw_in<'a>(
     let outline = paints.outline(&applied.line)?;
     let (behind, outline) = staged.toned(r.raised, behind, outline, &applied.line);
     if let Some(geometry) = &geometry {
-        staged.keep_flat(geometry);
+        staged.keep_flat(geometry, true, outline.as_ref());
         let line = outline.as_ref().map(|line| (line, place.stroke_scale));
         staged.look_at_painted(geometry, true, line, &r.drawing_defaults)?;
     }

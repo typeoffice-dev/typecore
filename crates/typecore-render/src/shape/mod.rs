@@ -150,7 +150,6 @@ pub fn draw<'a>(
     let mut notes = Notes::new();
     let mut staged = Staged::of(&paints, &applied, place, frame)?;
     let (fill, outline) = staged.toned(r.raised, fill, outline, &applied.line);
-    staged.keep_flat(geometry);
     let body_pr = inheritance.body(view)?;
     let body_solid = three_d::words::read(&paints, &body_pr)?;
     let flat = three_d::words::is_flat(&body_pr);
@@ -197,6 +196,7 @@ pub fn draw<'a>(
     let fills =
         !undrawn && (use_background && background.is_some() || !matches!(fill, FillSpec::None));
     let paints = fills || (!undrawn && outline.is_some());
+    staged.keep_flat(geometry, fills, outline.as_ref());
     if paints {
         let line = outline.as_ref().map(|line| (line, place.stroke_scale));
         staged.look_at_painted(geometry, fills, line, &r.drawing_defaults)?;
