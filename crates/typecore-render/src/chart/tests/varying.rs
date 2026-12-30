@@ -10,7 +10,7 @@ use typecore_model::chart::{
 
 use super::named;
 use crate::chart::common::legend::{LegendKey, legend_entries};
-use crate::chart::rig::{Rig, chart_data, fills, hex, line, near, numbers, paths, runs_of};
+use crate::chart::rig::{Rig, chart_data, fills, hex, line, near, numbers, paths, runs_of, typed};
 use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, OutlineSpec};
 
@@ -438,7 +438,7 @@ fn an_axis_format_code_draws_the_labels_through_it() {
 /// minor font was Georgia: data labels and legend entries with no `c:txPr` drew 10 pt
 /// `C00000`, while axis titles with none drew 18 pt `000000`.
 #[test]
-fn unstated_labels_follow_the_theme_and_unstated_axis_titles_do_not() {
+fn unstated_labels_follow_the_theme_and_unstated_typed_axis_titles_do_not() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[3.0], "FF0000")]);
     c.vary_colors = Some(false);
     c.theme_text_color = Some(Rgb::new(0xC0, 0x00, 0x00));
@@ -453,6 +453,7 @@ fn unstated_labels_follow_the_theme_and_unstated_axis_titles_do_not() {
     });
     c.value_axis = Some(ChartAxis {
         title: Some("Sales".to_owned()),
+        title_rich: typed("Sales"),
         ..ChartAxis::default()
     });
     let items = Rig::default().draw_text(&c, W, H);

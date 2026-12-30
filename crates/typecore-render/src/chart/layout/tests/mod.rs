@@ -12,7 +12,7 @@ use typecore_model::chart::{
 use typecore_model::schema::c;
 
 use super::{ChartLayout, chart_layout};
-use crate::chart::rig::{Rig, category_source};
+use crate::chart::rig::{Rig, category_source, typed};
 use crate::chart::scale::Rect;
 
 /// Text is measured here by ratio, so a box may differ by a few px.
@@ -39,6 +39,7 @@ fn series<'a>(name: &str, values: Vec<f64>) -> ChartSeries<'a> {
 fn axis<'a>(title: Option<&str>, shown: bool) -> ChartAxis<'a> {
     ChartAxis {
         title: title.map(str::to_owned),
+        title_rich: title.and_then(typed),
         delete: Some(!shown),
         ..ChartAxis::default()
     }
@@ -64,6 +65,7 @@ fn probe<'a>(
         categories: ["Q1", "Q2", "Q3", "Q4"].map(str::to_owned).to_vec(),
         vary_colors: Some(pie),
         title: title.then(|| "Chart Title Here".to_owned()),
+        title_rich: title.then_some("Chart Title Here").and_then(typed),
         legend: legend.map(|position| ChartLegend {
             position,
             overlay: Some(false),

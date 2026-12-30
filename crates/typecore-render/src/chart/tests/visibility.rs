@@ -13,7 +13,7 @@ use super::{named, shown_axis};
 use crate::chart::common::legend::legend_entries;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::{
-    Drawn, Rig, chart_data, fills, hex, last_width, near, paths, runs_of, segments, sized,
+    Drawn, Rig, chart_data, fills, hex, last_width, near, paths, runs_of, segments, sized, typed,
 };
 use crate::chart::scale::Rect;
 use crate::test_support::xml;
@@ -394,6 +394,7 @@ fn a_manual_layout_places_the_plot_area_the_title_and_the_legend() {
         ],
     );
     c.title = Some("Sales".to_owned());
+    c.title_rich = typed("Sales");
     c.legend = Some(ChartLegend {
         position: LegendPosition::R,
         ..ChartLegend::default()

@@ -3,7 +3,7 @@
 use typecore_model::chart::{ChartAxis, ChartData, ChartType};
 
 use super::{named, shown_axis};
-use crate::chart::rig::{Rig, body, chart_data, near, runs, runs_of};
+use crate::chart::rig::{Rig, body, chart_data, near, runs, runs_of, typed};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -91,6 +91,7 @@ fn a_left_axis_title_turned_level_wraps_and_widens_its_band() {
         );
         c.value_axis = Some(ChartAxis {
             title: Some(title.to_owned()),
+            title_rich: typed(title),
             title_rotation: turn,
             ..shown_axis()
         });

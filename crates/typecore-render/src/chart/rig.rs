@@ -351,6 +351,15 @@ pub(crate) fn body(fragment: &str) -> a::TextBody {
     xml(fragment)
 }
 
+/// The body of a title typed as `text` in one plain run, which states nothing of its look. It
+/// is kept until the tests end, so that a chart of any lifetime borrows it.
+pub(crate) fn typed(text: &str) -> Option<&'static a::TextBody> {
+    let plain = body(&format!(
+        "<a:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody>"
+    ));
+    Some(Box::leak(Box::new(plain)))
+}
+
 /// A text body whose paragraphs state `pt` as their size.
 pub(crate) fn sized(pt: u32) -> a::TextBody {
     body(&format!(

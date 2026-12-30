@@ -6,7 +6,7 @@ use typecore_model::chart::{
 
 use crate::chart::common::pt_px;
 use crate::chart::rig::{
-    Drawn, Leaf, Rig, chart_data, colour, filled, leaves, paths, runs_of, series, stroked,
+    Drawn, Leaf, Rig, chart_data, colour, filled, leaves, paths, runs_of, series, stroked, typed,
 };
 
 const W: f64 = 960.0;
@@ -103,6 +103,7 @@ fn a_doughnut_draws_a_ring_per_series() {
 fn a_title_is_drawn() {
     let mut c = chart_data(ChartType::Bar, vec![series(&[1.0], "000000")]);
     c.title = Some("My Chart".to_owned());
+    c.title_rich = typed("My Chart");
     assert_eq!(
         runs_of(&Rig::default().draw_text(&c, W, H), "My Chart").len(),
         1
@@ -116,6 +117,7 @@ fn a_title_stands_over_the_plot_and_under_the_legend() {
     let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0], "00FF00")]);
     c.vary_colors = Some(false);
     c.title = Some("Revenue".to_owned());
+    c.title_rich = typed("Revenue");
     c.title_overlay = Some(true);
     c.legend = Some(ChartLegend::default());
     let items = Rig::default().draw_text(&c, W, H);
@@ -128,33 +130,37 @@ fn a_title_stands_over_the_plot_and_under_the_legend() {
     assert_eq!(named, ["green", "green", "title", "green"]);
 }
 
-/// PowerPoint 16.113 for Mac drew a title stating no colour and no face in black, with an
+/// PowerPoint 16.113 for Mac drew a typed title stating no colour and no face in black, with an
 /// 18 pt title's baseline 24.48 pt below the frame's top.
 #[test]
 fn an_unstated_title_is_black_and_seated_as_powerpoint_seats_it() {
     let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0], "000000")]);
     c.title = Some("Revenue".to_owned());
+    c.title_rich = typed("Revenue");
     let items = Rig::default().draw_text(&c, W, H);
     let title = &runs_of(&items, "Revenue")[0];
     assert_eq!(title.fill.map(|f| f.rgb), Some(colour("000000").rgb));
     assert!((title.y - pt_px(24.48)).abs() < pt_px(0.4), "{}", title.y);
 }
 
-/// PowerPoint 16.113 for Mac set a chart title and axis titles whose runs state no size at
-/// 18 pt, and a legend with no `c:txPr` at 10 pt.
+/// PowerPoint 16.113 for Mac set a typed chart title and axis titles whose runs state no size
+/// at 18 pt, and a legend with no `c:txPr` at 10 pt.
 #[test]
 fn unstated_titles_draw_at_18_pt_and_an_unstated_legend_at_10_pt() {
     let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0], "000000")]);
     c.vary_colors = Some(false);
     c.title = Some("Revenue".to_owned());
+    c.title_rich = typed("Revenue");
     c.category_axis = Some(ChartAxis {
         delete: Some(false),
         title: Some("Quarter".to_owned()),
+        title_rich: typed("Quarter"),
         ..ChartAxis::default()
     });
     c.value_axis = Some(ChartAxis {
         delete: Some(false),
         title: Some("Sales".to_owned()),
+        title_rich: typed("Sales"),
         ..ChartAxis::default()
     });
     c.legend = Some(ChartLegend {
@@ -248,6 +254,7 @@ fn a_category_axis_title_is_drawn() {
     c.category_axis = Some(ChartAxis {
         delete: Some(false),
         title: Some("Categories".to_owned()),
+        title_rich: typed("Categories"),
         ..ChartAxis::default()
     });
     assert_eq!(
@@ -264,6 +271,7 @@ fn a_category_axis_title_is_drawn() {
 fn an_axis_title_sits_by_its_axis_and_turns_with_its_side() {
     let axis = |title: &str, rotation: Option<f64>| ChartAxis {
         title: Some(title.to_owned()),
+        title_rich: typed(title),
         title_rotation: rotation,
         ..ChartAxis::default()
     };

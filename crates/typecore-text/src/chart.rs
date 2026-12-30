@@ -7,11 +7,11 @@
 //! * A title whose `c:rich` body states run properties draws each run as its own `a:rPr`
 //!   says, over the paragraph's `a:defRPr`, over 18 pt, not bold, black, in Arial. Its
 //!   `c:txPr` does not reach it. A paragraph stating an `a:defRPr` draws, where the
-//!   properties state none, in the theme's minor face, bold, at a size the chart space's
-//!   `c:txPr` gives ([`paragraph_default_pt`]); one stating none in Arial. Every paragraph
-//!   is a line of its own.
-//! * A title with no typed body (its text read from a cell) draws as its `c:txPr`'s first
-//!   paragraph states.
+//!   properties state none, in the theme's minor face, bold, in the chart's text colour, at a
+//!   size the chart space's `c:txPr` gives ([`paragraph_default_pt`]); one stating none in
+//!   Arial and black. Every paragraph is a line of its own.
+//! * A title with no typed body (its text read from a cell, or the automatic one) draws as
+//!   such a paragraph under its `c:txPr`'s first paragraph.
 //! * Body text (tick, data and legend labels) draws in what its own text properties state,
 //!   then what the chart space's `c:txPr` states, then 10 pt in the theme's minor face and
 //!   the chart style's text colour or `tx1`.
@@ -41,8 +41,8 @@ pub struct ChartTheme {
     pub minor_face: Option<String>,
     /// The theme's minor East Asian face, where it names one.
     pub minor_ea_face: Option<String>,
-    /// The colour body text stating none draws in: the chart style's text colour, else
-    /// `tx1`.
+    /// The colour text stating none draws in, but for a typed title stating no paragraph
+    /// defaults: the chart style's text colour, else `tx1`.
     pub text_color: ResolvedColor,
     /// The chart's East Asian language, which its Han text is drawn by: the first Korean,
     /// Japanese or Chinese tag its text states.
@@ -113,7 +113,7 @@ pub struct TextLook {
 }
 
 impl TextLook {
-    /// What a title draws as where its text states nothing: 18 pt, not bold, black,
+    /// What a typed title draws as where its text states nothing: 18 pt, not bold, black,
     /// Arial (black whatever the theme's `dk1`: PowerPoint exported a title of a deck whose
     /// `dk1` was `FF0000` in `000000`).
     pub fn title(theme: &ChartTheme) -> Self {
@@ -126,6 +126,26 @@ impl TextLook {
             underline: false,
             color: ResolvedColor::opaque(typecore_color::Rgb::new(0, 0, 0)),
             lang: theme.lang.clone(),
+        }
+    }
+
+    /// What a title of `kind` draws as where its paragraph states defaults or it has no typed
+    /// body: in the theme's minor face, bold, at [`paragraph_default_pt`], in the chart's text
+    /// colour.
+    ///
+    /// PowerPoint 16.114 for Mac drew so the typed titles whose paragraph stated an empty
+    /// `a:defRPr`, a series' name as the automatic title and the titles read from a cell, in
+    /// the `tx1` of the slide's and of the chart's theme override and in white under the chart
+    /// styles of white text (`testing/powerpoint-probes/theme-overrides`, `titles`).
+    pub fn title_defaults(theme: &ChartTheme, kind: TitleKind) -> Self {
+        let unstated = Self::title(theme);
+        let face = theme.minor_face.clone().filter(|f| !f.is_empty());
+        Self {
+            size_pt: paragraph_default_pt(kind, theme.space_size_pt),
+            face: face.or(unstated.face),
+            bold: true,
+            color: theme.text_color,
+            ..unstated
         }
     }
 
@@ -386,7 +406,8 @@ fn body_text(body: &a::TextBody) -> String {
 }
 
 /// The text of a title or an axis title of `text`: its typed `rich` body when that still
-/// holds `text`, else `text` drawn as `props` (its `c:txPr`) states.
+/// holds `text`, else `text` drawn as `props` (its `c:txPr`) states over
+/// [`TextLook::title_defaults`].
 pub fn title_text(
     schemes: &Theme<'_>,
     palette: &Palette,
@@ -398,22 +419,13 @@ pub fn title_text(
 ) -> Result<ChartText, ColorError> {
     match rich.filter(|body| body_text(body) == text) {
         Some(body) => typed(schemes, palette, theme, kind, body),
-        None => {
-            let mut look = TextLook::title(theme);
-            for p in first_props(props).into_iter().flatten() {
-                look.overlay(schemes, palette, p)?;
-            }
-            Ok(ChartText {
-                lines: vec![vec![look.run(text)]],
-            })
-        }
+        None => untyped(schemes, palette, theme, kind, text, props),
     }
 }
 
 /// The automatic title `text` PowerPoint draws for a chart whose title states no text (its
-/// one series' name, or "Chart Title"), with `props` (the title's `c:txPr`) over it: in the
-/// theme's minor face, bold, at the size a paragraph stating defaults takes
-/// ([`paragraph_default_pt`]), as a typed title's default paragraph draws.
+/// one series' name, or "Chart Title"), with `props` (the title's `c:txPr`) over it: as a
+/// typed title's default paragraph draws ([`TextLook::title_defaults`]).
 ///
 /// PowerPoint 16.114 for Mac drew a series' name and 「차트 제목」 so in Calibri Bold and
 /// Malgun Gothic Bold at 10 pt over a chart space stating no size
@@ -425,12 +437,19 @@ pub fn automatic_title_text(
     text: &str,
     props: Option<&a::TextBody>,
 ) -> Result<ChartText, ColorError> {
-    let mut look = TextLook::title(theme);
-    if let Some(face) = theme.minor_face.clone().filter(|f| !f.is_empty()) {
-        look.face = Some(face);
-    }
-    look.size_pt = paragraph_default_pt(TitleKind::Chart, theme.space_size_pt);
-    look.bold = true;
+    untyped(schemes, palette, theme, TitleKind::Chart, text, props)
+}
+
+/// The text of a title with no typed body: one line of `text` as `props` state.
+fn untyped(
+    schemes: &Theme<'_>,
+    palette: &Palette,
+    theme: &ChartTheme,
+    kind: TitleKind,
+    text: &str,
+    props: Option<&a::TextBody>,
+) -> Result<ChartText, ColorError> {
+    let mut look = TextLook::title_defaults(theme, kind);
     for p in first_props(props).into_iter().flatten() {
         look.overlay(schemes, palette, p)?;
     }
@@ -439,6 +458,7 @@ pub fn automatic_title_text(
     })
 }
 
+/// The text of a title typed as `body`, a line to a paragraph and to a line break.
 fn typed(
     schemes: &Theme<'_>,
     palette: &Palette,
@@ -451,17 +471,14 @@ fn typed(
         if runs_of(p).all(|(t, _)| t.is_empty()) {
             continue;
         }
-        let mut base = TextLook::title(theme);
-        if let Some(defaults) = p.p_pr.as_deref().and_then(|p| p.def_r_pr.as_deref()) {
-            // A paragraph that states defaults draws in the theme's minor face, bold, at the
-            // size the chart space gives, where they state none.
-            if let Some(face) = theme.minor_face.clone().filter(|f| !f.is_empty()) {
-                base.face = Some(face);
+        let base = match p.p_pr.as_deref().and_then(|p| p.def_r_pr.as_deref()) {
+            Some(defaults) => {
+                let mut look = TextLook::title_defaults(theme, kind);
+                look.overlay(schemes, palette, defaults)?;
+                look
             }
-            base.size_pt = paragraph_default_pt(kind, theme.space_size_pt);
-            base.bold = true;
-            base.overlay(schemes, palette, defaults)?;
-        }
+            None => TextLook::title(theme),
+        };
         // An `a:br` starts a line of its own, as a paragraph does.
         let mut line = Vec::new();
         for choice in &p.choice {
