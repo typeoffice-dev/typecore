@@ -3,7 +3,7 @@
 use typecore_draw::Item;
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartGrouping, ChartSeries, ChartSubChart, ChartType,
-    CrossBetween,
+    CrossBetween, SecondCategories,
 };
 
 use super::{combo_chart, groups_of, layer};
@@ -328,6 +328,32 @@ fn a_drawn_second_category_axis_labels_the_categories_again() {
         ..ChartAxis::default()
     });
     assert_eq!(runs_of(&drawn(&chart), "A").len(), 2);
+}
+
+/// Where the series of the second pair name categories of their own, its axis is labelled with those.
+#[test]
+fn a_second_pair_is_labelled_with_the_categories_of_its_own_series() {
+    let mut chart = combo_of(&[
+        (ChartType::Bar, AxisGroup::Primary, vec![3.0, 5.0, 2.0, 4.0]),
+        (
+            ChartType::Line,
+            AxisGroup::Secondary,
+            vec![20.0, 40.0, 30.0, 50.0],
+        ),
+    ]);
+    chart.second_categories = Some(SecondCategories {
+        labels: ["P", "Q", "R", "S"].map(str::to_owned).to_vec(),
+        numbers: None,
+    });
+    let whole = |chart: &ChartData<'_>| Rig::default().draw_text(chart, 1000.0, 500.0);
+    assert_eq!(runs_of(&whole(&chart), "P").len(), 0);
+    chart.secondary_category_axis = Some(ChartAxis {
+        delete: Some(false),
+        ..ChartAxis::default()
+    });
+    let items = whole(&chart);
+    assert_eq!(runs_of(&items, "A").len(), 1);
+    assert_eq!(runs_of(&items, "P").len(), 1);
 }
 
 /// Columns on axes 1 and 2 (0 to 40) and a line on the second pair (0 to 80), the category
