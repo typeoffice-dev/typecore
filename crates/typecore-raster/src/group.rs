@@ -109,8 +109,12 @@ impl Painter<'_> {
             cut(&path, at, (target.width, target.height)).into_owned()
         });
         let added = group.compose == Compose::Plus;
-        let layered = clip.is_some() || mask.is_some() || opacity < 1.0 || added || group.adds();
-        if layered {
+        let apart = mask.is_some() || opacity < 1.0 || added || group.adds();
+        // A crisp clip cuts on whole pixels, item by item as well as all of them together: a group
+        // that is only cut needs no layer, where the colour of a pixel would be rounded once more.
+        let only_cut = crisp && !apart;
+        let layered = !only_cut && (apart || clip.is_some());
+        if layered || only_cut {
             let ctx = &mut target.ctx;
             ctx.set_transform(if crisp {
                 kurbo::Affine::IDENTITY
@@ -121,13 +125,16 @@ impl Painter<'_> {
                 ctx.set_fill_rule(convert::fill_rule(c.rule));
                 ctx.set_aliasing_threshold(crisp.then_some(CRISP));
             }
-            ctx.push_layer(
-                clip.as_ref(),
-                added.then_some(BlendMode::new(Mix::Normal, peniko::Compose::Plus)),
-                (opacity < 1.0).then_some(opacity as f32),
-                mask,
-                None,
-            );
+            match &clip {
+                Some(clip) if only_cut => ctx.push_clip_path(clip),
+                _ => ctx.push_layer(
+                    clip.as_ref(),
+                    added.then_some(BlendMode::new(Mix::Normal, peniko::Compose::Plus)),
+                    (opacity < 1.0).then_some(opacity as f32),
+                    mask,
+                    None,
+                ),
+            }
             ctx.set_aliasing_threshold(None);
         }
         let drawn = match filtered {
@@ -156,7 +163,9 @@ impl Painter<'_> {
             }
             None => self.items(target, list, &group.items, at),
         };
-        if layered {
+        if only_cut {
+            target.ctx.pop_clip();
+        } else if layered {
             target.ctx.pop_layer();
         }
         drawn

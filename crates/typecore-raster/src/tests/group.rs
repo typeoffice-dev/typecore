@@ -46,6 +46,36 @@ fn a_clip_is_in_the_groups_own_space() {
     assert_eq!(px(&raster, 30, 10), [0; 4]);
 }
 
+/// Every pixel a crisp clip shows is the one drawn without it, and every other the one behind the group.
+#[test]
+fn a_crisp_clip_leaves_the_colours_of_what_it_shows_alone() {
+    // Blue over forty shares of a pixel's width.
+    let shares: Vec<Item> = (0..40u8)
+        .map(|i| {
+            let at = f64::from(i);
+            filled(rect(at, 0.0, (at + 0.5) / 40.0, 20.0), "4472C4")
+        })
+        .collect();
+    let shown = |clip: Option<Clip>| {
+        let mut group = Group::new(shares.clone());
+        group.clip = clip;
+        drawn(&list(vec![whole("ED7D31"), Item::Group(group)]))
+    };
+    let cut = shown(Some(Clip {
+        path: rect(10.2, 5.2, 20.0, 10.0),
+        rule: FillRule::NonZero,
+        edges: EdgeMode::Crisp,
+    }));
+    let (uncut, behind) = (shown(None), drawn(&list(vec![whole("ED7D31")])));
+    for y in 0..20 {
+        for x in 0..40 {
+            let inside = (10..30).contains(&x) && (5..15).contains(&y);
+            let want = if inside { &uncut } else { &behind };
+            assert_eq!(px(&cut, x, y), px(want, x, y), "{x}, {y}");
+        }
+    }
+}
+
 #[test]
 fn a_luminance_mask_shows_under_white_and_hides_under_black() {
     let mut group = Group::new(vec![whole("FF0000")]);
