@@ -6,9 +6,8 @@ use serde_json::Value;
 use typecore_color::Rgb;
 
 use self::shapes::{Painted, What, union};
-use super::parts::{numbers, text};
-use super::{COLOR_MAP, Letters, Rig};
-use crate::chart::common::blanks::settle;
+use super::parts::{numbers, text, whole};
+use super::{COLOR_MAP, Letters, Rig, settled};
 use crate::chart::common::pt_px;
 use crate::chart::frame::chart_items;
 use crate::chart::snap;
@@ -60,7 +59,7 @@ pub(crate) fn every_slide(readings: &str, advances: &str, held: impl Fn(usize) -
         let rig = rig(&deck, slide);
         let space = Rig::chart_space(&whole(text(&slide["part"]), &texts));
         let mut data = rig.read(&space);
-        settle(&mut data);
+        settled(&mut data);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
         let _origin = snap::enter(x, y);
         let drawn = rig.with_letters(&data, &letters, |chart| {
@@ -92,15 +91,6 @@ fn rig(deck: &Value, slide: &Value) -> Rig {
         rig.document.color_map = part(&COLOR_MAP.replace(light, r#"bg1="dk1" tx1="lt1""#));
     }
     rig
-}
-
-/// The chart part `held`, the texts it names `§n§` in their places.
-fn whole(held: &str, texts: &[&str]) -> String {
-    let piece = |(i, piece): (usize, &str)| match (i % 2, piece.parse::<usize>()) {
-        (1, Ok(at)) => texts[at].to_owned(),
-        _ => piece.to_owned(),
-    };
-    held.split('§').enumerate().map(piece).collect()
 }
 
 /// The first of `drawn` that is not what PowerPoint painted there, `read` one by one but for the pictures of

@@ -206,19 +206,23 @@ pub(super) fn manual_layout(layout: Option<&c::Layout>) -> Option<ManualLayout> 
     })
 }
 
-/// The most characters of a cell's number format, as Excel holds it. A format is read again for
-/// every value it draws, so a longer one is taken as none, which draws the plain number.
+/// The most characters of a cell's number format, as Excel holds it.
 const FORMAT_CHARACTERS: usize = 255;
 
-/// `code` where it is one a cell can hold.
+/// `code` where a cell can hold it. One that is empty or longer writes its numbers by `General`, as a cell stating none
+/// does.
 pub(crate) fn cell_format(code: Option<&str>) -> Option<String> {
-    code.filter(|code| code.chars().nth(FORMAT_CHARACTERS).is_none())
-        .map(str::to_owned)
+    let held = |code: &&str| !code.is_empty() && code.chars().nth(FORMAT_CHARACTERS).is_none();
+    code.filter(held).map(str::to_owned)
 }
 
+/// What `n` states: `General` where its code is missing or longer than a cell holds. An empty code is one of its own,
+/// which writes nothing.
 pub(super) fn number_format(n: &c::NumFmt) -> NumberFormat {
+    let empty = n.format_code.as_deref() == Some("");
+    let general = if empty { "" } else { "General" };
     NumberFormat {
-        format_code: cell_format(n.format_code.as_deref()).unwrap_or_default(),
+        format_code: cell_format(n.format_code.as_deref()).unwrap_or_else(|| general.to_owned()),
         source_linked: n.source_linked,
     }
 }

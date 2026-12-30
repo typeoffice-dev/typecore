@@ -10,20 +10,20 @@ use typecore_model::chart::{
     AxisKind, CategoryNumbers, ChartAxis, ChartData, ChartType, PointName,
 };
 
-use super::format::writes_date;
-use crate::chart::common::values::{cell_text, point_name, stated_code};
+use crate::chart::common::numbers::Numbers;
+use crate::chart::common::values::point_name;
 
 /// Settles which of the category axes of `data` count days, and gives its categories the names its first category
 /// axis writes along them ([`name_categories`]).
-pub(crate) fn settle_categories(data: &mut ChartData<'_>) {
-    let numbers = data.category_numbers.take();
+pub(crate) fn settle_categories(data: &mut ChartData<'_>, numbers: &Numbers) {
+    let cells = data.category_numbers.take();
     let radar = data.chart_type == ChartType::Radar;
     let mut axes = [&mut data.category_axis, &mut data.secondary_category_axis];
     for axis in axes.iter_mut().filter_map(|axis| axis.as_mut()) {
         if matches!(axis.kind, AxisKind::Category | AxisKind::Date) {
-            let days = numbers
+            let days = cells
                 .as_ref()
-                .is_some_and(|cells| counts_days(axis, cells));
+                .is_some_and(|cells| counts_days(axis, cells, numbers));
             axis.kind = if days && !radar {
                 AxisKind::Date
             } else {
@@ -31,40 +31,50 @@ pub(crate) fn settle_categories(data: &mut ChartData<'_>) {
             };
         }
     }
-    data.category_numbers = numbers;
-    name_categories(data);
+    data.category_numbers = cells;
+    name_categories(data, numbers);
 }
 
-/// Gives the categories of `data` the names its category axis writes along them where their cells hold numbers: in the
-/// format the axis states, or in that of the cells where it takes theirs.
-pub(crate) fn name_categories(data: &mut ChartData<'_>) {
+/// Gives the categories of `data` the names its category axis writes along them where their cells hold numbers.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/number-formats`: in the format the axis states; each in that
+/// of its own cell under an axis whose `c:numFmt` is linked to the source, and all in that of the cells together under
+/// one that has none.
+pub(crate) fn name_categories(data: &mut ChartData<'_>, numbers: &Numbers) {
     let Some(cells) = &data.category_numbers else {
         return;
     };
     let axis = data.category_axis.as_ref();
-    let code = axis.and_then(stated_code).or(cells.format.as_deref());
+    let format = axis.and_then(|axis| axis.number_format.as_ref());
     let names = cells.names.iter().map(|name| match name {
         PointName::Text(text) => text.clone(),
-        PointName::Number { value, .. } => cell_text(data, *value, code),
+        PointName::Number { value, format: own } => {
+            let code = match format {
+                Some(format) => format.stated().or(own.as_deref()),
+                None => cells.format.as_deref(),
+            };
+            numbers.text(*value, code)
+        }
     });
     data.categories = names.collect();
 }
 
 /// Whether `axis` counts the days of `cells`.
-fn counts_days(axis: &ChartAxis<'_>, cells: &CategoryNumbers) -> bool {
+fn counts_days(axis: &ChartAxis<'_>, cells: &CategoryNumbers, numbers: &Numbers) -> bool {
     if axis.auto == Some(false) {
         return axis.kind == AxisKind::Date;
     }
-    cells.format.as_deref().is_some_and(writes_date)
+    let code = cells.format.as_deref();
+    code.is_some_and(|code| numbers.writes_date(code))
 }
 
 /// The names of the points of `chart` along a category axis or around a pie: what their cells hold, each number in the
 /// format of its cell, or the categories under the names of their groups.
-pub(super) fn point_names(chart: &ChartData<'_>) -> Vec<String> {
+pub(super) fn point_names(chart: &ChartData<'_>, numbers: &Numbers) -> Vec<String> {
     match &chart.category_numbers {
         Some(cells) => {
             let names = cells.names.iter().cloned();
-            names.map(|name| point_name(chart, name)).collect()
+            names.map(|name| point_name(numbers, name)).collect()
         }
         None => chart.grouped_names(),
     }

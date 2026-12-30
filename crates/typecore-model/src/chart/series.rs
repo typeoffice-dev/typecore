@@ -61,17 +61,34 @@ pub struct ChartSeries<'a> {
     pub picture_options: Option<ChartPictureOptions>,
     /// The series' `c:spPr`.
     pub look: ShapeLook<'a>,
-    /// The `c:formatCode` of its values' cache.
-    pub value_format: Option<String>,
-    /// Each value's own `@formatCode` in its cache, in point order as [`Self::values`].
-    pub point_formats: Vec<Option<String>>,
-    /// The `c:formatCode` of the cache of `c:xVal`, of a scatter or bubble series.
-    pub x_format: Option<String>,
+    /// The number formats of the cells of [`Self::values`].
+    pub value_formats: CellFormats,
+    /// Those of [`Self::x_values`].
+    pub x_formats: CellFormats,
+    /// Those of [`Self::bubble_sizes`].
+    pub size_formats: CellFormats,
     /// `c:order`.
     pub order: Option<u32>,
     /// The cached texts of `c15:datalabelsRange`, in point order (`c15:dlblRangeCache`); a
     /// point the cache leaves out has none, and a series stating no range has no list.
     pub label_range: Option<Vec<Option<String>>>,
+}
+
+/// The number formats of the cells of a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CellFormats {
+    /// The `c:formatCode` of the cache.
+    pub shared: Option<String>,
+    /// Each point's own `@formatCode`, in point order; empty where no point states one.
+    pub own: Vec<Option<String>>,
+}
+
+impl CellFormats {
+    /// The code the cell of point `index` is written by: its own, else that of the cache.
+    pub fn at(&self, index: usize) -> Option<&str> {
+        let own = self.own.get(index).and_then(Option::as_deref);
+        own.or(self.shared.as_deref())
+    }
 }
 
 impl<'a> ChartSeries<'a> {
@@ -124,9 +141,9 @@ impl Default for ChartSeries<'_> {
             bar_shape: None,
             picture_options: None,
             look: ShapeLook::default(),
-            value_format: None,
-            point_formats: Vec::new(),
-            x_format: None,
+            value_formats: CellFormats::default(),
+            x_formats: CellFormats::default(),
+            size_formats: CellFormats::default(),
             order: None,
             label_range: None,
         }

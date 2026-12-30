@@ -25,7 +25,6 @@ mod layout_metrics;
 mod levels;
 mod marker;
 mod monochrome;
-mod numfmt;
 mod paint;
 mod picture;
 mod radial;
@@ -58,6 +57,7 @@ use typecore_text::applied::script_fonts;
 use typecore_text::chart::ChartTheme;
 
 use self::common::blanks::settle;
+use self::common::numbers::Numbers;
 use self::context::{Chart, Env, Sink};
 use self::picture::MAX_CHART_COPIES;
 use self::style::StyleLook;
@@ -137,7 +137,8 @@ pub fn draw<'a>(
     let Some(mut data) = read(&schemes, &part_chart.chart)? else {
         return Ok(Some(None));
     };
-    settle(&mut data);
+    let numbers = Numbers::of(&data, r.default_language);
+    settle(&mut data, &numbers);
     if r.monochrome {
         monochrome::state(&mut data);
     }
@@ -173,6 +174,7 @@ pub fn draw<'a>(
         measurer.as_ref(),
     );
     env.marks = marks;
+    env.numbers = numbers;
     let chart = Chart::of(&data, &env);
     let mut items = frame::chart_items(&chart, box_frame.w, box_frame.h)?;
     let sink = env.sink.into_inner();
@@ -346,6 +348,7 @@ pub(crate) fn chart_env<'e>(
         ui_language: *ui_language,
         marks: None,
         places: RefCell::default(),
+        numbers: Numbers::default(),
         names: OnceCell::new(),
         sink: RefCell::new(Sink {
             list,

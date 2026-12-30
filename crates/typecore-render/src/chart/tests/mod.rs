@@ -22,6 +22,7 @@ mod labels;
 mod limits;
 mod lines;
 mod marks;
+mod numbers;
 mod order;
 mod own_advances;
 mod own_points;

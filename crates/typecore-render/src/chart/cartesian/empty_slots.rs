@@ -91,7 +91,8 @@ impl Chart<'_, '_> {
     /// slot, or the days a date axis writes at the step the layout chose, none in the slots between.
     pub(crate) fn slot_labels(&self) -> Cow<'_, [String]> {
         if let Some(dates) = self.dates {
-            return Cow::Owned(dates.labels(self.date_step(), self.empty));
+            let labels = dates.labels(&self.env.numbers, self.date_step(), self.empty);
+            return Cow::Owned(labels);
         }
         let count = self.slots();
         if self.categories.len() == count {

@@ -14,7 +14,7 @@ use typecore_text::drawn::label::Anchor;
 use super::look::{
     Area, BoxedText, LEGEND_PT, Look, PX_PER_PT, ascent, centred_baseline, line_height,
 };
-use crate::chart::common::value_text;
+use crate::chart::common::numbers::Numbers;
 use crate::chart::scale::{MAX_INTERVALS, Padding, fitted_bounds, fitted_unit};
 use crate::error::RenderError;
 use crate::ui_language::unit_name;
@@ -54,12 +54,12 @@ impl UnitScale {
     /// `value` as an axis or a data label shows it under the format `code`. PowerPoint 16.114
     /// for Mac showed a percentage axis's 0.05 as `5%`, and as `5.0` under `0.0`
     /// (`testing/powerpoint-probes/chartex-drawing`, `units-percentage`).
-    pub fn text(self, value: f64, code: Option<&str>) -> String {
+    pub fn text(self, numbers: &Numbers, value: f64, code: Option<&str>) -> String {
         if !self.percent {
-            return value_text(value / self.divisor, code);
+            return numbers.text(value / self.divisor, code);
         }
-        let text = value_text(value * 100.0, code);
-        if code.is_none_or(|c| c.eq_ignore_ascii_case("general")) {
+        let text = numbers.text(value * 100.0, code);
+        if numbers.is_general(code) {
             format!("{text}%")
         } else {
             text
@@ -110,6 +110,9 @@ pub(super) struct Axes<'d, 'a> {
     pub value: Option<&'d ChartExAxis<'a>>,
     /// A Pareto chart's percentage axis.
     pub percent: Option<&'d ChartExAxis<'a>>,
+    /// The number format of the cells whose values stand against the value axis, by which it writes its labels where
+    /// it states none; `None` where it counts.
+    pub cells: Option<&'d str>,
 }
 
 impl<'d, 'a> Axes<'d, 'a> {
@@ -329,8 +332,12 @@ impl Look<'_, '_, '_> {
             .filter(|u| *u > 0.0)
             .unwrap_or(unit / MINOR_PER_MAJOR);
         let minor = ticks(lo, hi, minor_unit);
-        let format = axes.value.and_then(|a| a.format_code.as_deref());
-        let texts: Vec<String> = values.iter().map(|v| scale.text(*v, format)).collect();
+        let stated = axes.value.and_then(|a| a.format_code.as_deref());
+        let numbers = &self.env.numbers;
+        let texts: Vec<String> = values
+            .iter()
+            .map(|v| scale.text(numbers, *v, stated.or(axes.cells)))
+            .collect();
         if show_values {
             let widest = texts
                 .iter()

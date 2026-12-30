@@ -28,21 +28,22 @@
 //! A chart over a date axis is drawn as one whose points stand in that order ([`DatedChart::chart`]), each in the
 //! slot [`Chart::category_of`] gives.
 
+use typecore_data::number_format::DateSystem;
 use typecore_model::chart::{
     AxisGroup, AxisKind, ChartAxis, ChartData, PointName, PointOrder, TimeUnit,
 };
 
 pub(crate) use self::along::{category_of, held_slots};
-use self::calendar::{DateSystem, advance, unit_index, unit_start};
-use self::format::{Moment, format_moment};
+pub(crate) use self::calendar::date_system;
+use self::calendar::{advance, day_number, serial_of, unit_index, unit_start};
 use super::cartesian::EmptySlots;
-use super::common::values::{stated_code, value_text};
+use super::common::numbers::Numbers;
+use super::common::values::stated_code;
 use super::scale::axis_is_deleted;
 
 mod along;
 mod calendar;
 pub(super) mod cells;
-mod format;
 
 /// A chart over a date axis, laid out along it.
 pub(crate) struct DatedChart<'a> {
@@ -69,10 +70,9 @@ pub(crate) struct DateAxis {
     /// The major and the minor step the axis states.
     major: Option<DateStep>,
     minor: Option<DateStep>,
-    /// The code the axis writes its days by.
-    code: String,
+    /// The code the axis writes its days by: the one it states, else that of the cells.
+    code: Option<String>,
     system: DateSystem,
-    language: Option<String>,
 }
 
 /// The slot boundaries of a date axis's tick marks and gridlines: boundary `b`
@@ -88,11 +88,6 @@ pub(crate) struct DateTicks {
 /// The largest number of slots a date axis is laid out in. Beyond it the
 /// axis is drawn as an ordinary category axis, one slot per point.
 const MAX_SLOTS: i64 = 100_000;
-
-/// The longest number format code a day is written by, the longest a spreadsheet accepts. A date axis writes
-/// every label by its code: the text of a longer one would be copied into every one of up to [`MAX_SLOTS`]
-/// labels.
-const MAX_FORMAT_CHARS: usize = 255;
 
 /// The longest major step a date axis is walked with, in any unit: more
 /// days than [`MAX_SLOTS`] years hold.
@@ -153,9 +148,9 @@ impl DateAxis {
         if axis.kind != AxisKind::Date {
             return None;
         }
-        let system = DateSystem::of(chart);
+        let system = date_system(chart);
         let day = |name: &PointName| match name {
-            PointName::Number { value, .. } => system.day_number(*value),
+            PointName::Number { value, .. } => day_number(system, *value),
             PointName::Text(_) => None,
         };
         let numbered = cells.names.iter().enumerate();
@@ -184,11 +179,8 @@ impl DateAxis {
             minor: step(axis.minor_time_unit, axis.minor_unit),
             code: stated_code(axis)
                 .or(cells.format.as_deref())
-                .filter(|code| !is_overlong(code))
-                .unwrap_or(LONG_CODE_INSTEAD)
-                .to_owned(),
+                .map(str::to_owned),
             system,
-            language: chart.language.clone(),
         })
     }
 
@@ -214,7 +206,7 @@ impl DateAxis {
 
     /// The number along it of the day `serial` falls in, that of the first day being 1.
     fn number_of(&self, serial: f64) -> Option<f64> {
-        let day = self.system.day_number(serial)?;
+        let day = day_number(self.system, serial)?;
         Some((unit_index(self.base, day) - self.origin + 1) as f64)
     }
 
@@ -246,8 +238,9 @@ impl DateAxis {
     }
 
     /// The first of its labels, `empty` slots standing at its ends.
-    pub(crate) fn first_label(&self, empty: EmptySlots) -> String {
-        self.day_text(&self.code, unit_start(self.base, self.first_unit(empty)))
+    pub(crate) fn first_label(&self, numbers: &Numbers, empty: EmptySlots) -> String {
+        let day = unit_start(self.base, self.first_unit(empty));
+        self.day_text(numbers, self.code.as_deref(), day)
     }
 
     /// The number of the unit of its first slot, one of the `empty` ones where it has any there.
@@ -256,23 +249,20 @@ impl DateAxis {
     }
 
     /// `day` at midnight written by `code`: as a number where that writes no date.
-    fn day_text(&self, code: &str, day: i64) -> String {
-        let serial = self.system.serial(day);
-        format_moment(code, Moment { serial, day }, self.language.as_deref())
-            .unwrap_or_else(|| value_text(serial, Some(code)))
+    fn day_text(&self, numbers: &Numbers, code: Option<&str>, day: i64) -> String {
+        numbers.text(serial_of(self.system, day), code)
     }
 
     /// The name of the point `point` in the order of the days: the first day of its slot in the format of its
     /// cell, one of the categories of `chart`.
-    fn name(&self, chart: &ChartData<'_>, point: usize) -> Option<String> {
+    fn name(&self, numbers: &Numbers, chart: &ChartData<'_>, point: usize) -> Option<String> {
         let cells = chart.category_numbers.as_ref()?;
         let PointName::Number { format, .. } = cells.names.get(*self.order.places().get(point)?)?
         else {
             return None;
         };
         let day = unit_start(self.base, self.origin + *self.slots.get(point)? as i64);
-        let code = format.as_deref().filter(|code| !is_overlong(code));
-        Some(self.day_text(code.unwrap_or(&self.code), day))
+        Some(self.day_text(numbers, format.as_deref(), day))
     }
 
     /// The major step it is drawn with: the one it states, else `automatic`, else one slot.
@@ -300,11 +290,16 @@ impl DateAxis {
 
     /// The labels of its slots, the `empty` ones at its ends among them, each step the axis takes naming the day it
     /// reaches and the slots between without one.
-    pub(crate) fn labels(&self, automatic: Option<DateStep>, empty: EmptySlots) -> Vec<String> {
+    pub(crate) fn labels(
+        &self,
+        numbers: &Numbers,
+        automatic: Option<DateStep>,
+        empty: EmptySlots,
+    ) -> Vec<String> {
         let mut labels = vec![String::new(); self.count + empty.both()];
         self.walk(self.step(automatic), empty, &mut |day, slot| {
             if let Some(label) = labels.get_mut(slot) {
-                *label = self.day_text(&self.code, day);
+                *label = self.day_text(numbers, self.code.as_deref(), day);
             }
         });
         labels
@@ -332,27 +327,6 @@ impl DateAxis {
             minor: self.minor.map(reached),
         }
     }
-}
-
-/// What a day is written by whose format is longer than a spreadsheet accepts.
-const LONG_CODE_INSTEAD: &str = "m/d/yyyy";
-
-/// Whether `code` is longer than a spreadsheet accepts.
-fn is_overlong(code: &str) -> bool {
-    code.chars().count() > MAX_FORMAT_CHARS
-}
-
-/// `value` written in the format `code` as the moment of `chart` whose serial it is; `None` where `code`
-/// writes neither a date nor a time, or is longer than a spreadsheet accepts.
-pub(crate) fn serial_text(chart: &ChartData<'_>, code: &str, value: f64) -> Option<String> {
-    if is_overlong(code) {
-        return None;
-    }
-    let moment = Moment {
-        serial: value,
-        day: DateSystem::of(chart).day_number(value)?,
-    };
-    format_moment(code, moment, chart.language.as_deref())
 }
 
 /// How many `base` slots a `unit` spans, on average.

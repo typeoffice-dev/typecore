@@ -1,5 +1,8 @@
 //! The text an axis's tick labels are drawn in and how far they stand from their axis.
 
+use std::borrow::Cow;
+
+use typecore_color::ResolvedColor;
 use typecore_font::text_measurer::FaceExtents;
 use typecore_model::chart::{ChartAxis, LabelAlign, TickMark, tick_label_turn};
 use typecore_text::chart::TextLook;
@@ -86,6 +89,16 @@ pub(crate) fn label_offset_px(offset: Option<u32>, line: f64) -> f64 {
 const LABEL_GAP_SHARE: f64 = 0.25;
 
 impl AxisText {
+    /// The same in `color`, which the number format of a label states, where it states one.
+    pub(crate) fn in_color(&self, color: Option<ResolvedColor>) -> Cow<'_, Self> {
+        let Some(color) = color else {
+            return Cow::Borrowed(self);
+        };
+        let mut text = self.clone();
+        text.look.color = color;
+        Cow::Owned(text)
+    }
+
     /// What names up the side leave between them and the axis when they are cut, px: the names of
     /// 10 pt ended 9.8 to 10.1 pt short of half of the room and those of 20 pt 10.5 to 17.2
     /// (`testing/powerpoint-probes/axis-readings`, `low`).

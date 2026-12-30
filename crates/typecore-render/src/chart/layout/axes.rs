@@ -19,7 +19,7 @@ use crate::chart::common::breaks::NameLine;
 use crate::chart::common::labels::resolve_series_data_labels;
 use crate::chart::common::line::face_lines;
 use crate::chart::common::unit_divisor;
-use crate::chart::common::values::{axis_code, cell_text};
+use crate::chart::common::values::TickNumbers;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{BOTTOM_LABEL_ASCENT_SHARE, TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::scale::{Rect, axis_is_deleted, tick_label_position};
@@ -74,7 +74,6 @@ impl Chart<'_, '_> {
         is_value: bool,
         feeds: &dyn Fn(&ChartSeries<'_>) -> bool,
     ) -> Vec<String> {
-        let format = axis_code(self, Some(axis));
         if !is_value {
             return self.slot_labels().into_owned();
         }
@@ -95,11 +94,8 @@ impl Chart<'_, '_> {
             max
         };
         // `c:dispUnits` divides what the labels say.
-        let divisor = unit_divisor(Some(axis));
-        vec![
-            cell_text(self, top / divisor, format),
-            cell_text(self, min / divisor, format),
-        ]
+        let numbers = TickNumbers::of(self, Some(axis));
+        [top, min].map(|value| numbers.label(value).text).to_vec()
     }
 
     /// [`Chart::label_extent`], reading a value axis off
@@ -197,14 +193,9 @@ impl Chart<'_, '_> {
         let Some(scale) = scale else {
             return Ok(None);
         };
-        let format = axis_code(self, Some(axis));
-        Ok(Some(
-            scale
-                .ticks
-                .iter()
-                .map(|t| cell_text(self, t / divisor, format))
-                .collect(),
-        ))
+        let numbers = TickNumbers::of(self, Some(axis)).divided_by(divisor);
+        let labels = scale.ticks.iter().map(|tick| numbers.label(*tick).text);
+        Ok(Some(labels.collect()))
     }
 
     /// The widest label and the label height of an axis that draws labels.

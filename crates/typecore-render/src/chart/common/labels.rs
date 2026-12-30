@@ -1,5 +1,6 @@
 //! Data labels: the settings in force at a point and the text they compose.
 
+use std::ptr::from_ref;
 use std::sync::Arc;
 
 use typecore_model::chart::{
@@ -8,8 +9,8 @@ use typecore_model::chart::{
 };
 use typecore_model::schema::a;
 
-use super::colors::text_body_text_with;
-use super::values::value_text;
+use super::colors::{series_label, text_body_text_with};
+use super::numbers::{Numbers, Written};
 use crate::chart::context::Chart;
 use crate::chart::scale::AxisScale;
 use crate::chart::text::label_within;
@@ -72,19 +73,12 @@ pub(crate) fn resolve_series_data_labels<'e>(
     if series_lbl.delete == Some(true) {
         return None;
     }
-    // `c:numFmt sourceLinked="1"` says the label follows the source cell, and the cached
-    // `c:formatCode` on the series is that cell's own format.
-    let stated_format = series_lbl.number_format.or(chart_lbl.number_format);
-    let cached = || {
-        series.value_format.as_ref().map(|code| NumberFormat {
-            format_code: code.clone(),
-            source_linked: Some(true),
-        })
-    };
-    let number_format = match stated_format {
-        Some(fmt) if fmt.source_linked == Some(true) => cached().or(Some(fmt)),
-        Some(fmt) => Some(fmt),
-        None => cached(),
+    // Labels a series states without a number format are written by the formats of its cells, whatever
+    // the labels of the chart state (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/number-formats`).
+    let number_format = if series.data_labels.is_some() {
+        series_lbl.number_format
+    } else {
+        chart_lbl.number_format
     };
     Some(ChartDataLabels {
         show_value: series_lbl.show_value.or(chart_lbl.show_value),
@@ -145,25 +139,78 @@ pub(crate) struct PointLabel<'e> {
     /// The point's text in the series' label range: `None` where the series states no
     /// range, `Some(None)` where its cache leaves the point out.
     pub cell: Option<Option<String>>,
+    /// The name of its series, where the label may say it.
+    pub series_name: Option<String>,
     /// Where the label was dragged to.
     pub layout: Option<ManualLayout>,
 }
 
-/// What a point's label may say: its value, its category, its series' name, its share of a
-/// pie, its bubble's size and a scatter or bubble point's x value.
+/// What a point's label may say of the point: its value, its category, its share of a pie, its bubble's size and a
+/// scatter or bubble point's x value.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct PointFacts<'a> {
     pub value: f64,
     pub category: Option<&'a str>,
-    pub series_name: Option<&'a str>,
     pub percent: Option<f64>,
     pub bubble_size: Option<f64>,
     pub x: Option<f64>,
+    pub formats: PointFormats<'a>,
+}
+
+/// The number formats of the cells the numbers of a point stand in.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct PointFormats<'a> {
+    pub value: Option<&'a str>,
+    pub x: Option<&'a str>,
+    pub size: Option<&'a str>,
+}
+
+impl<'a> PointFormats<'a> {
+    /// Those of the point `index` of `series`.
+    pub(crate) fn of(series: &'a ChartSeries<'_>, index: usize) -> Self {
+        Self {
+            value: series.value_formats.at(index),
+            x: series.x_formats.at(index),
+            size: series.size_formats.at(index),
+        }
+    }
+}
+
+/// What the numbers of one label are written by: the code its labels state, else those of the cells.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/number-formats`: a label that shows a share writes the
+/// value beside it by the format of its cell and the share by the stated one, in whole percents where that is
+/// `General` or none.
+struct LabelNumbers<'a> {
+    numbers: &'a Numbers,
+    stated: Option<&'a str>,
+    cells: PointFormats<'a>,
+    shows_share: bool,
+}
+
+impl LabelNumbers<'_> {
+    fn value(&self, value: f64) -> Written {
+        let stated = self.stated.filter(|_| !self.shows_share);
+        self.numbers.in_label(value, stated.or(self.cells.value))
+    }
+
+    fn share(&self, share: f64) -> String {
+        self.numbers.share(share, self.stated)
+    }
+
+    fn size(&self, size: f64) -> String {
+        self.numbers.text(size, self.stated.or(self.cells.size))
+    }
+
+    fn x(&self, x: f64) -> String {
+        self.numbers.text(x, self.stated.or(self.cells.x))
+    }
 }
 
 impl PointLabel<'_> {
     /// The label's text: its own rich text with its fields filled from `facts`, else the
-    /// parts it shows; `None` when it shows nothing.
+    /// parts it shows; `None` when it shows nothing. The parts are drawn in the colour the format of
+    /// the value among them states, a typed text is not (`testing/powerpoint-probes/number-formats`).
     ///
     /// PowerPoint 16.114 for Mac filled the fields of a point's own rich text from the chart
     /// rather than from the text they store (`testing/powerpoint-probes/undrawn-parts`,
@@ -175,25 +222,23 @@ impl PointLabel<'_> {
     /// slice's share, `BUBBLESIZE` with a bubble's size and `XVALUE` and `YVALUE` with a
     /// scatter's or a bubble's x and y; and a field the chart has no value for with its type
     /// in brackets (`[PERCENTAGE]` on a column, `[BUBBLESIZE]` on a column or a scatter).
-    pub(crate) fn text(&self, facts: &PointFacts<'_>) -> Option<String> {
-        let Some(body) = self.body else {
-            let text = compose_point_label(
-                Some(&self.labels),
-                self.range.as_deref(),
-                facts.value,
-                facts.category,
-                facts.series_name,
-                facts.percent,
-                facts.bubble_size,
-            );
-            return text.map(label_within);
+    pub(crate) fn text(&self, facts: &PointFacts<'_>, numbers: &Numbers) -> Option<Written> {
+        let format = self.labels.number_format.as_ref();
+        let numbers = LabelNumbers {
+            numbers,
+            stated: format.and_then(NumberFormat::stated),
+            cells: facts.formats,
+            shows_share: self.labels.show_percent == Some(true),
         };
-        let format_code = self
-            .labels
-            .number_format
-            .as_ref()
-            .map(|f| f.format_code.as_str());
-        Some(text_body_text_with(body, |field: &a::TextField| {
+        let Some(body) = self.body else {
+            let range = self.range.as_deref();
+            let written = compose_point_label(self, range, facts, &numbers)?;
+            return Some(Written {
+                text: label_within(written.text),
+                ..written
+            });
+        };
+        let text = text_body_text_with(body, |field: &a::TextField| {
             if let Some(found) = self
                 .fields
                 .iter()
@@ -208,30 +253,26 @@ impl PointLabel<'_> {
                     .cell
                     .as_ref()
                     .map(|cell| cell.clone().unwrap_or_default()),
-                "VALUE" => Some(value_text(facts.value, format_code)),
-                "SERIESNAME" => facts.series_name.map(str::to_owned),
+                "VALUE" => Some(numbers.value(facts.value).text),
+                "SERIESNAME" => self.series_name.clone(),
                 "CATEGORYNAME" => facts
                     .category
                     .map(str::to_owned)
-                    .or_else(|| facts.x.map(|x| value_text(x, None))),
-                "PERCENTAGE" => facts.percent.map(percent_text),
-                "BUBBLESIZE" => facts.bubble_size.map(|b| value_text(b, format_code)),
-                "XVALUE" => facts.x.map(|x| value_text(x, None)),
-                "YVALUE" => facts.x.map(|_| value_text(facts.value, format_code)),
+                    .or_else(|| facts.x.map(|x| numbers.x(x))),
+                "PERCENTAGE" => facts.percent.map(|share| numbers.share(share)),
+                "BUBBLESIZE" => facts.bubble_size.map(|size| numbers.size(size)),
+                "XVALUE" => facts.x.map(|x| numbers.x(x)),
+                "YVALUE" => facts.x.map(|_| numbers.value(facts.value).text),
                 _ => return None,
             };
             Some(filled.unwrap_or_else(|| format!("[{kind}]")))
-        }))
+        });
+        Some(Written { text, color: None })
     }
 }
 
 /// The label of point `idx` of `series`, or `None` where it draws none: the series draws
 /// none, or the point's own `c:dLbl c:delete val="1"` suppresses it.
-///
-/// A label following its source's format takes the point's own `@formatCode` where its
-/// cache states one: PowerPoint 16.114 for Mac drew a point cached with `0.00%` as
-/// `3000.00%` among labels in `General` (`testing/powerpoint-probes/not-drawn`,
-/// `same-chart-point-format`).
 ///
 /// A label stating `c15:showDataLabelsRange` shows the point's text from the series'
 /// `c15:datalabelsRange` cache, and a point the cache leaves out shows none of it.
@@ -246,20 +287,11 @@ pub(crate) fn resolve_point_label<'e>(
 ) -> Option<PointLabel<'e>> {
     let labels = labels?;
     let over = labels.point(idx);
-    let mut merged = match over {
+    let merged = match over {
         None => merge_point_label(labels, &ChartDataLabels::default()),
         Some(over) if over.labels.delete == Some(true) => return None,
         Some(over) => merge_point_label(labels, &over.labels),
     };
-    let own = series
-        .point_formats
-        .get(idx as usize)
-        .and_then(Option::as_ref);
-    if let (Some(format), Some(code)) = (merged.number_format.as_mut(), own)
-        && format.source_linked == Some(true)
-    {
-        format.format_code.clone_from(code);
-    }
     let cell = series
         .label_range
         .as_ref()
@@ -270,18 +302,23 @@ pub(crate) fn resolve_point_label<'e>(
         .filter(|_| merged.show_range == Some(true));
     let own = over.map(|over| Arc::clone(&over.labels.fields));
     let fields = [own.unwrap_or_default(), Arc::clone(&labels.fields)];
+    let body = over.and_then(|o| o.text);
+    let named = merged.show_series_name == Some(true) || body.is_some();
     Some(PointLabel {
         labels: merged,
-        body: over.and_then(|o| o.text),
+        body,
         fields,
         range,
         cell,
+        series_name: series.name.clone().filter(|_| named),
         layout: over.and_then(|o| o.layout),
     })
 }
 
 impl Chart<'_, '_> {
-    /// [`resolve_point_label`], or `None` once the page has no characters left to draw it with.
+    /// [`resolve_point_label`], or `None` once the page has no characters left to draw it with. A series without a name
+    /// is called as a legend calls it ([`series_label`]): PowerPoint 16.114 for Mac wrote `계열1, a, 1234.57c`
+    /// (`testing/powerpoint-probes/number-formats`, `own-labels`).
     pub(crate) fn point_label_of<'l>(
         &self,
         labels: Option<&ChartDataLabels<'l>>,
@@ -292,15 +329,41 @@ impl Chart<'_, '_> {
         if self.env.words_spent() {
             return None;
         }
-        resolve_point_label(Some(labels), series, idx)
+        let mut label = resolve_point_label(Some(labels), series, idx)?;
+        if series.name.is_none() && label.labels.show_series_name == Some(true) {
+            label.series_name = self.name_given(series);
+        }
+        Some(label)
+    }
+
+    /// The name the place of `series` among those of the whole chart gives it.
+    fn name_given(&self, series: &ChartSeries<'_>) -> Option<String> {
+        let own = from_ref(series).addr();
+        let at = self.series.iter().position(|s| from_ref(s).addr() == own)?;
+        let place = self.env.places.borrow().get(at).copied();
+        Some(series_label(self, series, place.unwrap_or(at)))
     }
 }
 
+/// Whether `labels` state how they are written: a number format, a text, a fill or a line of their own.
+fn states_looks(labels: &ChartDataLabels<'_>) -> bool {
+    labels.number_format.is_some()
+        || labels.text_properties.is_some()
+        || labels.look.fill.is_some()
+        || labels.look.line.is_some()
+}
+
 /// The series' settings with those a point states, `o`, on top.
+///
+/// The number format, the text and the shape go together: a point stating one of them takes none of the series', and one
+/// stating none of them, as a label only moved does, takes all three. PowerPoint 16.114 for Mac wrote a label with a fill of
+/// its own, or a format linked to its cell, by the format of the cell in the chart's own text beside labels in red under
+/// `0%`, and one with a place of its own as `0%` in red (`testing/powerpoint-probes/number-formats`, `own-labels`).
 fn merge_point_label<'e>(
     base: &ChartDataLabels<'e>,
     o: &ChartDataLabels<'e>,
 ) -> ChartDataLabels<'e> {
+    let written = if states_looks(o) { o } else { base };
     ChartDataLabels {
         show_value: o.show_value.or(base.show_value),
         show_category_name: o.show_category_name.or(base.show_category_name),
@@ -312,14 +375,11 @@ fn merge_point_label<'e>(
         show_bubble_size: o.show_bubble_size.or(base.show_bubble_size),
         show_leader_lines: o.show_leader_lines.or(base.show_leader_lines),
         leader_lines: o.leader_lines.or(base.leader_lines),
-        number_format: o
-            .number_format
-            .clone()
-            .or_else(|| base.number_format.clone()),
-        text_properties: o.text_properties.or(base.text_properties),
+        number_format: written.number_format.clone(),
+        text_properties: written.text_properties,
         look: ShapeLook {
-            fill: o.look.fill.or(base.look.fill),
-            line: o.look.line.or(base.look.line),
+            fill: written.look.fill,
+            line: written.look.line,
             ..ShapeLook::default()
         },
         delete: None,
@@ -329,58 +389,47 @@ fn merge_point_label<'e>(
     }
 }
 
-/// A share as a label shows it: a whole percent.
-fn percent_text(share: f64) -> String {
-    format!("{}%", (share * 100.0).round() as i64)
-}
-
-/// A data label's text from the point's range text, the settings in force and its value, category,
-/// series name, percent and bubble size; `None` when nothing is shown.
-pub(crate) fn compose_point_label(
-    labels: Option<&ChartDataLabels<'_>>,
+/// A data label's text from the point's range text, the settings in force and what the point may say, its numbers
+/// written by `numbers`; `None` when nothing is shown. The category of a point of a scatter or a bubble chart is its x
+/// value.
+fn compose_point_label(
+    label: &PointLabel<'_>,
     range: Option<&str>,
-    value: f64,
-    category: Option<&str>,
-    series_name: Option<&str>,
-    percent: Option<f64>,
-    bubble_size: Option<f64>,
-) -> Option<String> {
-    let labels = labels?;
+    facts: &PointFacts<'_>,
+    numbers: &LabelNumbers<'_>,
+) -> Option<Written> {
+    let labels = &label.labels;
     let sep = labels.separator.as_deref().unwrap_or(", ");
-    let format_code = labels
-        .number_format
-        .as_ref()
-        .map(|f| f.format_code.as_str());
     let mut parts: Vec<String> = Vec::new();
+    let mut color = None;
     if let Some(range) = range.filter(|r| !r.is_empty()) {
         parts.push(range.to_owned());
     }
     if labels.show_series_name.unwrap_or(false)
-        && let Some(name) = series_name.filter(|n| !n.is_empty())
+        && let Some(name) = label.series_name.as_ref().filter(|n| !n.is_empty())
     {
-        parts.push(name.to_string());
+        parts.push(name.clone());
     }
-    if labels.show_category_name.unwrap_or(false)
-        && let Some(cat) = category.filter(|c| !c.is_empty())
-    {
-        parts.push(cat.to_string());
+    if labels.show_category_name.unwrap_or(false) {
+        let name = facts.category.map(str::to_owned);
+        let name = name.or_else(|| facts.x.map(|x| numbers.x(x)));
+        parts.extend(name.filter(|name| !name.is_empty()));
     }
     if labels.show_value.unwrap_or(false) {
-        parts.push(value_text(value, format_code));
+        let value = numbers.value(facts.value);
+        parts.push(value.text);
+        color = value.color;
     }
     if labels.show_percent.unwrap_or(false)
-        && let Some(pct) = percent
+        && let Some(share) = facts.percent
     {
-        parts.push(percent_text(pct));
+        parts.push(numbers.share(share));
     }
     if labels.show_bubble_size.unwrap_or(false)
-        && let Some(size) = bubble_size
+        && let Some(size) = facts.bubble_size
     {
-        parts.push(value_text(size, format_code));
+        parts.push(numbers.size(size));
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(sep))
-    }
+    let text = (!parts.is_empty()).then(|| parts.join(sep))?;
+    Some(Written { text, color })
 }

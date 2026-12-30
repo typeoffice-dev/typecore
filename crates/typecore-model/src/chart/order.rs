@@ -72,7 +72,13 @@ impl PointOrder {
         for numbers in numbered.into_iter().flatten() {
             *numbers = self.taken(numbers, &f64::NAN);
         }
-        series.point_formats = self.taken(&series.point_formats, &None);
+        for formats in [
+            &mut series.value_formats,
+            &mut series.x_formats,
+            &mut series.size_formats,
+        ] {
+            formats.own = self.taken(&formats.own, &None);
+        }
         if let Some(range) = &mut series.label_range {
             *range = self.taken(range, &None);
         }
@@ -116,7 +122,7 @@ impl PointOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::{ChartDataLabel, ChartDataPoint, ChartErrorBars};
+    use crate::chart::{CellFormats, ChartDataLabel, ChartDataPoint, ChartErrorBars};
 
     /// A series of the values 10, 20 and 30, the second not available, with all a point has of its own.
     fn series() -> ChartSeries<'static> {
@@ -133,7 +139,10 @@ mod tests {
             values: vec![10.0, 20.0, 30.0],
             blanks: vec![1],
             not_available: vec![1],
-            point_formats: vec![Some("0".to_owned()), None],
+            value_formats: CellFormats {
+                shared: None,
+                own: vec![Some("0".to_owned()), None],
+            },
             label_range: Some(vec![None, Some("b".to_owned())]),
             error_bars: vec![ChartErrorBars {
                 plus: vec![1.0, 2.0, 3.0],
@@ -155,7 +164,7 @@ mod tests {
         PointOrder::of(vec![2, 1, 0]).put(&mut series);
         assert_eq!(series.values, [30.0, 20.0, 10.0]);
         assert_eq!((series.blanks, series.not_available), (vec![1], vec![1]));
-        assert_eq!(series.point_formats, [None, None, Some("0".to_owned())]);
+        assert_eq!(series.value_formats.own, [None, None, Some("0".to_owned())]);
         assert_eq!(
             series.label_range,
             Some(vec![None, Some("b".to_owned()), None])

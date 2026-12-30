@@ -20,6 +20,8 @@ libm.workspace = true
 typecore-units.workspace = true
 typecore-color.workspace = true
 typecore-model.workspace = true
+# The number formats a chart writes its numbers by.
+typecore-data.workspace = true
 typecore-font.workspace = true
 typecore-text.workspace = true
 typecore-draw.workspace = true

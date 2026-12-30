@@ -67,7 +67,7 @@ pub(super) fn set_names(
     };
     let taken = Names::date_step(chart, &text, dates, &room, bars);
     // The labels are already the ones the axis's steps reach.
-    let names = dates.labels(Some(taken.step), chart.empty);
+    let names = dates.labels(&chart.env.numbers, Some(taken.step), chart.empty);
     let set = if bars {
         Names::beside(chart, &text, &names, &room, Some(1))
     } else {

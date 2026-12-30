@@ -151,7 +151,9 @@ fn category_fits_count_categories_from_one() {
         .iter()
         .find(|r| r.text == "0.5x")
         .expect("the exponent");
-    assert!(near(raised.size, 7.33, 0.01));
+    let others = drawn.iter().find(|r| r.text == "y = 2e");
+    let size = others.expect("the rest of the equation").size;
+    assert!(near(raised.size, size * 2.0 / 3.0, 0.01));
 }
 
 /// Categories 1 to 4 span 30 px under the test mapping, so the curve carries one vertex per

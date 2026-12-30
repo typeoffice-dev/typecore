@@ -25,6 +25,7 @@ mod box_labels;
 mod boxes;
 mod columns;
 mod hierarchy;
+mod histogram;
 mod legend;
 mod lines;
 mod look;
@@ -45,6 +46,7 @@ use typecore_text::applied::script_fonts;
 use typecore_text::chart::ChartTheme;
 
 use self::look::{Area, Look, PAD_BOTTOM, PAD_LEFT, PAD_RIGHT, PAD_TOP};
+use super::common::numbers::Numbers;
 use super::context::Env;
 use super::style::StyleLook;
 use super::{
@@ -168,6 +170,7 @@ pub fn draw<'a>(
     let measurer = chart_measurer(fonts, &script, AdvanceGrid::Eighths);
     let palette = chartex_palette(&schemes, &extended.chart)?;
     let marks = r.graphic_parts.then(|| key.to_owned());
+    let numbers = Numbers::extended(r.default_language);
     let mut env = chart_env(
         r,
         palette,
@@ -178,6 +181,7 @@ pub fn draw<'a>(
         measurer.as_ref(),
     );
     env.marks = marks;
+    env.numbers = numbers;
     let mut items = chart_items(&env, &data, kind, (box_frame.w, box_frame.h))?;
     let sink = env.sink.into_inner();
     let (notes, mut parts) = (sink.notes, sink.parts);

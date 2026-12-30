@@ -11,8 +11,9 @@ use typecore_text::drawn::label::Anchor;
 pub(crate) use self::names::{AxisText, Stand, axis_text};
 pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
 pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
-use super::values::{axis_code, cell_text};
-use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};
+use super::numbers::Written;
+use super::values::TickNumbers;
+use super::{UNSTATED_TICK_MARK, pt_px};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::{AxisSides, labels_along_side};
 use crate::chart::paint::{Outline, line_or, segment};
@@ -388,21 +389,22 @@ pub(crate) fn value_axis_marks(
 fn clear_nth(
     chart: &Chart<'_, '_>,
     text: &AxisText,
-    labels: &[(usize, String, f64)],
+    labels: &[(usize, Written, f64)],
 ) -> Option<u32> {
     let [(_, _, first), (_, _, second), ..] = labels else {
         return None;
     };
     let widths = labels
         .iter()
-        .map(|(_, label, _)| chart.measure(&text.look, label));
+        .map(|(_, label, _)| chart.measure(&text.look, &label.text));
     let widest = widths.fold(0.0, f64::max);
     Some((widest / (second - first).abs() - 1e-9).ceil() as u32)
 }
 
 /// The labels of the same axis. PowerPoint 16.114 drew the labels of the axes of every chart over its
 /// series, their data labels and their trendlines (`testing/powerpoint-probes/chart-drawing`, `layers` and
-/// `scatters`). A deleted axis draws none.
+/// `scatters`), and a label whose format states a colour in it, whatever colour the axis states
+/// (`testing/powerpoint-probes/number-formats`). A deleted axis draws none.
 pub(crate) fn value_axis_labels(
     scale: &AxisScale,
     (x, y, h): (f64, f64, f64),
@@ -416,13 +418,9 @@ pub(crate) fn value_axis_labels(
     let standing = Standing::of((x, y, opts.plot_w, h), &opts);
     let text = axis_text(chart, axis)?;
     let turn = text.turn.unwrap_or(0.0);
-    let code = axis_code(chart, axis);
-    let divisor = unit_divisor(axis);
-    let labels: Vec<(usize, String, f64)> = on_the_axis(scale, &scale.ticks)
-        .map(|(index, tick, ratio)| {
-            let at = standing.along(ratio).0;
-            (index, cell_text(chart, tick / divisor, code), at)
-        })
+    let numbers = TickNumbers::of(chart, axis);
+    let labels: Vec<(usize, Written, f64)> = on_the_axis(scale, &scale.ticks)
+        .map(|(index, tick, ratio)| (index, numbers.label(tick), standing.along(ratio).0))
         .collect();
     let stated = axis.and_then(|a| a.tick_label_skip);
     let skip = stated.or_else(|| opts.across.and_then(|_| clear_nth(chart, &text, &labels)));
@@ -433,18 +431,19 @@ pub(crate) fn value_axis_labels(
         _ if opts.right => (standing.line + text.side_offset(), Anchor::Start),
         _ => (standing.line - text.side_offset(), Anchor::End),
     };
-    for (index, value, at) in labels {
+    for (index, label, at) in labels {
         if !draws_nth(index, skip) {
             continue;
         }
+        let text = text.in_color(label.color);
         out.extend(if let Some(own) = opts.across {
-            text.set_along(chart, (turn, &[value.into()]), (at, 0.0), own.labels)?
+            text.set_along(chart, (turn, &[label.text.into()]), (at, 0.0), own.labels)?
         } else if opts.on_box {
             let place = (beside, text.centred(at));
-            chart.label(&text.look, &value, place, anchor, None)?
+            chart.label(&text.look, &label.text, place, anchor, None)?
         } else {
             let right = anchor == Anchor::Start;
-            text.set_beside(chart, (turn, &[value.into()]), (beside, at), right)?
+            text.set_beside(chart, (turn, &[label.text.into()]), (beside, at), right)?
         });
     }
     Ok(out)

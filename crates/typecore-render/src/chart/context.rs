@@ -20,6 +20,7 @@ use typecore_text::drawn::{label::Anchor, label::place};
 
 use super::cartesian::EmptySlots;
 use super::common::axis::Names;
+use super::common::numbers::Numbers;
 use super::dates::{DateAxis, DateStep, DatedChart};
 use super::scale::ScaleRoom;
 use super::style::StyleLook;
@@ -94,6 +95,8 @@ pub(crate) struct Env<'e> {
     /// The places in the chart's plot order of the series a combination chart's sub-chart
     /// holds, while that sub-chart is drawn; empty when the series drawn are the chart's own.
     pub places: RefCell<Vec<usize>>,
+    /// What the chart's numbers are written with.
+    pub numbers: Numbers,
     /// The names of the chart's points ([`Chart::point_name`]), written the first time one is asked for.
     pub names: OnceCell<Vec<String>>,
     pub sink: RefCell<Sink<'e>>,

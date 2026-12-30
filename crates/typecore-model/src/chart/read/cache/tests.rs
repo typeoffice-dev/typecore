@@ -11,12 +11,12 @@ fn a_name_is_held_to_whole_characters() {
     assert_eq!(held(None), None);
 }
 
-/// A format is read again for every value, so one no cell holds draws the plain number.
 #[test]
-fn a_format_longer_than_a_cells_is_none() {
+fn a_format_no_cell_holds_is_none() {
     let format = "#".repeat(255);
     assert_eq!(cell_format(Some(&format)).as_ref(), Some(&format));
     assert_eq!(cell_format(Some(&format!("{format}0"))), None);
+    assert_eq!(cell_format(Some("")), None);
 }
 
 fn numeric(points: &[(i64, &str)], counted: Option<i64>) -> c::NumData {
@@ -51,13 +51,18 @@ fn read(data: &c::NumData) -> Vec<Option<f64>> {
 /// only the second is told.
 #[test]
 fn a_point_stands_where_its_index_puts_it() {
-    let data = numeric(&[(4, "10"), (1, "20"), (2, "#N/A")], Some(7));
+    let mut data = numeric(&[(4, "10"), (1, "20"), (2, "#N/A")], Some(7));
     assert_eq!(
         read(&data),
         [None, Some(20.0), None, None, Some(10.0), None, None]
     );
     assert_eq!(not_available(Some(&data)), [2]);
-    assert_eq!(point_formats(Some(&data)).len(), 7);
+    data.format_code = Some("0.0".to_owned());
+    assert_eq!(cell_formats(Some(&data)).own, []);
+    data.pt[0].format_code = Some("0%".to_owned());
+    let formats = cell_formats(Some(&data));
+    let codes = [1, 4, 6].map(|point| formats.at(point));
+    assert_eq!(codes, [Some("0.0"), Some("0%"), Some("0.0")]);
 }
 
 /// The points past the count are kept, and a count or an index far past the points held

@@ -4,10 +4,11 @@
 use typecore_model::chartex::{BinRange, SeriesPoints};
 
 use crate::chart::chartex::axes::{most_intervals, value_ticks};
-use crate::chart::chartex::columns::bin_label;
 use crate::chart::chartex::hierarchy::hierarchy;
+use crate::chart::chartex::histogram::bin_label;
 use crate::chart::chartex::look::Area;
 use crate::chart::chartex::squarify::squarify;
+use crate::chart::common::numbers::Numbers;
 
 fn area(w: f64, h: f64) -> Area {
     Area {
@@ -95,41 +96,51 @@ fn an_axis_has_an_interval_for_about_each_line_of_its_labels() {
 
 #[test]
 fn bins_are_labelled_by_their_closed_ends() {
+    let label = |range: &BinRange| bin_label(range, &Numbers::extended(None), None);
     let between = |from, to, from_closed, to_closed| BinRange::Between {
         from,
         to,
         from_closed,
         to_closed,
     };
-    assert_eq!(bin_label(&between(6.0, 24.0, true, true)), "[6, 24]");
-    assert_eq!(bin_label(&between(24.0, 42.0, false, true)), "(24, 42]");
-    assert_eq!(bin_label(&between(0.1 + 0.2, 1.0, true, false)), "[0.3, 1)");
+    assert_eq!(label(&between(6.0, 24.0, true, true)), "[6, 24]");
+    assert_eq!(label(&between(24.0, 42.0, false, true)), "(24, 42]");
+    assert_eq!(label(&between(0.1 + 0.2, 1.0, true, false)), "[0.3, 1)");
     assert_eq!(
-        bin_label(&BinRange::Below {
+        label(&BinRange::Below {
             bound: 20.0,
             inclusive: false
         }),
         "<20"
     );
     assert_eq!(
-        bin_label(&BinRange::Below {
+        label(&BinRange::Below {
             bound: 20.0,
             inclusive: true
         }),
         "\u{2264}20"
     );
     assert_eq!(
-        bin_label(&BinRange::Above {
+        label(&BinRange::Above {
             bound: 60.0,
             inclusive: true
         }),
         "\u{2265}60"
     );
     assert_eq!(
-        bin_label(&BinRange::Above {
+        label(&BinRange::Above {
             bound: 60.0,
             inclusive: false
         }),
         ">60"
     );
+    let coded = |code| {
+        bin_label(
+            &between(0.25, 2.75, true, true),
+            &Numbers::extended(None),
+            code,
+        )
+    };
+    assert_eq!(coded(Some("0.0\"s\"")), "[0.3s, 2.8s]");
+    assert_eq!(coded(Some("General")), "[0.25, 2.75]");
 }

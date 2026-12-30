@@ -5,7 +5,7 @@ use typecore_model::chart::ChartSeries;
 
 use crate::chart::common::colors::pie_slice_color;
 use crate::chart::common::drawn_label::LaidLabel;
-use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
 use crate::chart::context::Chart;
 use crate::chart::label_place::{Host, LabelBox, spread};
 use crate::chart::scale::Rect;
@@ -45,19 +45,19 @@ pub(crate) fn slice_labels<'e>(
             continue;
         };
         let category = chart.point_name(slice.index);
-        let text = label.text(&PointFacts {
+        let facts = PointFacts {
             value: slice.value,
             category: category.as_deref(),
-            series_name: series.name.as_deref(),
             percent: Some(slice.value / total),
             bubble_size: None,
             x: None,
-        });
-        let Some(text) = text else {
+            formats: PointFormats::of(series, slice.index),
+        };
+        let Some(written) = label.text(&facts, &chart.env.numbers) else {
             continue;
         };
         let mark = (slice.host, pie_slice_color(slice.index, chart));
-        if let Some(label) = LaidLabel::of(chart, label, &text, mark, frame)? {
+        if let Some(label) = LaidLabel::of(chart, label, &written, mark, frame)? {
             laid.push((slice.index, label));
         }
     }

@@ -10,6 +10,7 @@ use typecore_text::drawn::label::Anchor;
 use super::breaks::most_that_fit;
 use super::label_key::LabelKey;
 use super::labels::PointLabel;
+use super::numbers::Written;
 use super::pt_px;
 use crate::chart::context::Chart;
 use crate::chart::label_place::{
@@ -85,18 +86,19 @@ pub(crate) struct LaidLabel<'e> {
 }
 
 impl<'e> LaidLabel<'e> {
-    /// `text` as the label of a point at `host`, where its `c:dLblPos` puts it ([`place`]), honouring the
+    /// `written` as the label of a point at `host`, where its `c:dLblPos` puts it ([`place`]), honouring the
     /// `c:layout` that moved it; `None` where the page has no characters left for it.
     pub(crate) fn of(
         chart: &Chart<'_, '_>,
         label: PointLabel<'e>,
-        text: &str,
+        written: &Written,
         (host, key_color): (Host, ResolvedColor),
         chart_size: (f64, f64),
     ) -> Result<Option<Self>, RenderError> {
         let body = label.labels.text_properties;
         let mut look = chart.body_look(body)?;
         look.face = Some(chart.body_face(body));
+        look.color = written.color.unwrap_or(look.color);
         let look = measured(&look);
         let measure = |line: &str| chart.measure(&look, line);
         // A label wraps where its line would pass a fifth of the chart's width less 5 px:
@@ -104,7 +106,8 @@ impl<'e> LaidLabel<'e> {
         // 400 px frame (80 px) and kept "Sales / Beta /" (74.5 px) whole
         // (`chart-text.pptx` slide 12).
         let limit = LABEL_WRAP_SHARE * chart_size.0 - LABEL_WRAP_MARGIN;
-        let lines: Vec<String> = text
+        let lines: Vec<String> = written
+            .text
             .split('\n')
             .flat_map(|raw| wrap_label_line(raw, limit, &measure))
             .collect();
@@ -328,11 +331,11 @@ fn strokes([from, elbow, end]: LeaderWay) -> Result<Path, RenderError> {
 pub(crate) fn point_label(
     chart: &Chart<'_, '_>,
     label: PointLabel<'_>,
-    text: &str,
+    written: &Written,
     mark: (Host, ResolvedColor),
     chart_size: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    match LaidLabel::of(chart, label, text, mark, chart_size)? {
+    match LaidLabel::of(chart, label, written, mark, chart_size)? {
         Some(laid) => laid.draw(chart),
         None => Ok(Vec::new()),
     }

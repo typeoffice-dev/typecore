@@ -4,7 +4,7 @@
 use typecore_model::chart::{ChartTrendline, TrendlineType};
 use typecore_units::float::det_powi;
 
-use crate::chart::common::values::value_text;
+use crate::chart::common::numbers::Numbers;
 
 /// The distance in pixels between two samples of a curved fit along its X span.
 const SAMPLE_PX: f64 = 2.0;
@@ -45,44 +45,44 @@ impl Model {
     /// `y = 10.523ln(x) - 3.3246`, `y = 1.4425x` with `1.2494` raised,
     /// `y = 0.0808x³ - 0.4838x² + 2.1616x + 0.1429` with the powers raised,
     /// and `y = 2.5882x` for a line through the origin.
-    pub(super) fn equation(&self, numbers: &Numbers<'_>) -> Vec<(String, bool)> {
+    pub(super) fn equation(&self, terms: &Terms<'_>) -> Vec<(String, bool)> {
         let line = |text: String| (text, false);
         let raised = |text: String| (text, true);
         match self {
             Self::Linear { slope, intercept } => {
-                let mut text = format!("y = {}x", numbers.write(*slope));
-                if eq_num(*intercept) != "0" {
+                let mut text = format!("y = {}x", terms.first(*slope));
+                if *intercept != 0.0 {
                     text.push(' ');
-                    text.push_str(&numbers.signed(*intercept));
+                    text.push_str(&terms.further(*intercept));
                 }
                 vec![line(text)]
             }
             Self::Exp { a, b } => vec![
-                line(format!("y = {}e", numbers.write(*a))),
-                raised(format!("{}x", numbers.write(*b))),
+                line(format!("y = {}e", terms.first(*a))),
+                raised(format!("{}x", terms.first(*b))),
             ],
             Self::Log { a, b } => {
                 vec![line(format!(
                     "y = {}ln(x) {}",
-                    numbers.write(*a),
-                    numbers.signed(*b)
+                    terms.first(*a),
+                    terms.further(*b)
                 ))]
             }
             Self::Power { a, b } => vec![
-                line(format!("y = {}x", numbers.write(*a))),
-                raised(numbers.write(*b)),
+                line(format!("y = {}x", terms.first(*a))),
+                raised(terms.first(*b)),
             ],
             Self::Poly(coef) => {
                 let mut runs = vec![line("y = ".to_owned())];
                 let mut first = true;
                 for (power, c) in coef.iter().enumerate().rev() {
-                    if power == 0 && eq_num(*c) == "0" && !first {
+                    if power == 0 && *c == 0.0 && !first {
                         continue;
                     }
                     let number = if first {
-                        numbers.write(*c)
+                        terms.first(*c)
                     } else {
-                        format!(" {}", numbers.signed(*c))
+                        format!(" {}", terms.further(*c))
                     };
                     first = false;
                     match power {
@@ -100,53 +100,45 @@ impl Model {
     }
 }
 
-/// A number in an equation, as PowerPoint writes a trendline label's
-/// `General` numbers: five significant digits, at most four of them after
-/// the point, trailing zeros gone (`10.523`, `1.505`, `0.0808`).
-pub(super) fn eq_num(v: f64) -> String {
-    if !v.is_finite() {
-        return "0".to_string();
-    }
-    let magnitude = if v == 0.0 {
-        0
-    } else {
-        libm::log10(v.abs()).floor() as i32
-    };
-    let decimals = (4 - magnitude).clamp(0, 4) as usize;
-    let text = format!("{v:.decimals$}");
-    let text = if text.contains('.') {
-        text.trim_end_matches('0').trim_end_matches('.').to_owned()
-    } else {
-        text
-    };
-    if text == "-0" { "0".to_owned() } else { text }
+/// How the label of a trendline writes the numbers of its equation: their magnitudes by the number format it states
+/// (`c:trendlineLbl/c:numFmt`), whether that is linked to the source or not, their signs beside them.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/number-formats`, `places`: `y = -2.50x + 1234.57` under
+/// `0.00`, `y = -+2.5x + +1234.6` under `+0.0;-0.0`, `y = -2.5x + 1234.6` under `General`, and the format of the cells
+/// used for none.
+pub(super) struct Terms<'n> {
+    pub(super) numbers: &'n Numbers,
+    pub(super) code: Option<&'n str>,
 }
 
-/// How a trendline label writes its numbers: as [`eq_num`] writes `General`, or through the
-/// number format its `c:trendlineLbl/c:numFmt` states. PowerPoint 16.114 for Mac wrote
-/// `y = 0.600x + 20.000` and `R² = 0.009` under `0.000`, `y = 60%x + 2000%` and `R² = 1%`
-/// under `0%`, and `y = 0.6x + 20` and `R² = 0.0092` under `General`
-/// (`testing/powerpoint-probes/chart-3d`, `g0` slides 4 to 6).
-pub(super) struct Numbers<'f> {
-    pub(super) code: Option<&'f str>,
-}
-
-impl Numbers<'_> {
-    /// `v` written.
-    pub(super) fn write(&self, v: f64) -> String {
-        match self.code.filter(|c| !c.eq_ignore_ascii_case("General")) {
-            Some(code) => value_text(v, Some(code)),
-            None => eq_num(v),
-        }
+impl Terms<'_> {
+    fn magnitude(&self, term: f64) -> String {
+        let term = if term.is_finite() { term.abs() } else { 0.0 };
+        self.numbers.in_equation(term, self.code)
     }
 
-    /// The same number written with its own sign, for a trailing term.
-    fn signed(&self, v: f64) -> String {
-        if v < 0.0 {
-            format!("- {}", self.write(-v))
-        } else {
-            format!("+ {}", self.write(v))
-        }
+    /// The first number of an equation, or one standing alone.
+    pub(super) fn first(&self, term: f64) -> String {
+        let sign = if term < 0.0 { "-" } else { "" };
+        format!("{sign}{}", self.magnitude(term))
+    }
+
+    /// A number added to those before it.
+    fn further(&self, term: f64) -> String {
+        let sign = if term < 0.0 { '-' } else { '+' };
+        format!("{sign} {}", self.magnitude(term))
+    }
+}
+
+/// `term`, the constant term of a curve fitted to `points`: zero where it is no more than what is lost in fitting it.
+fn constant(term: f64, points: &[(f64, f64)]) -> f64 {
+    /// What may be lost, of the largest value.
+    const LOST: f64 = 1e-12;
+    let largest = points.iter().map(|(_, y)| y.abs()).fold(0.0, f64::max);
+    if term.abs() <= LOST * largest {
+        0.0
+    } else {
+        term
     }
 }
 
@@ -160,7 +152,7 @@ pub(super) fn build_model(tl: &ChartTrendline<'_>, points: &[(f64, f64)]) -> Opt
             };
             Some(Model::Linear {
                 slope: fit.slope,
-                intercept: fit.intercept,
+                intercept: constant(fit.intercept, points),
             })
         }
         TrendlineType::Exp => {
@@ -182,10 +174,13 @@ pub(super) fn build_model(tl: &ChartTrendline<'_>, points: &[(f64, f64)]) -> Opt
             // `<c:order>` is where the degree belongs; a document written
             // before the field existed carried it in `<c:period>`.
             let order = tl.order.or(tl.period).unwrap_or(2).clamp(2, 6) as usize;
-            let coef = match tl.intercept {
+            let mut coef = match tl.intercept {
                 Some(c) => polynomial_fit_through(points, order, c)?,
                 None => polynomial_fit(points, order)?,
             };
+            if let Some(term) = coef.first_mut() {
+                *term = constant(*term, points);
+            }
             Some(Model::Poly(coef))
         }
         TrendlineType::MovingAvg => None,

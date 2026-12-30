@@ -7,8 +7,7 @@ use crate::chart::series::ChartSeries;
 use crate::resolve::{ColorError, Fill, Palette};
 
 use super::cache::{
-    axis_num_data, format_code, not_available, num_data, numbers, point_formats, series_name,
-    texts_by_point,
+    axis_num_data, cell_formats, not_available, num_data, numbers, series_name, texts_by_point,
 };
 use super::group::{Group, Series};
 use super::parts::{data_labels, data_points, error_bars, inverted, marker, shape, trendline};
@@ -32,6 +31,7 @@ pub(super) fn series<'a>(
     let xy = matches!(kind, ChartType::Scatter | ChartType::Bubble);
     let value_source = if xy { raw.y_val } else { raw.val };
     let values = num_data(value_source);
+    let sizes = matches!(kind, ChartType::Bubble).then(|| num_data(raw.bubble_size));
     let look = ShapeLook::of(raw.sp_pr);
     // Any stated fill is the series' own, not only a solid one.
     let color_stated = fills && look.states_fill();
@@ -61,7 +61,7 @@ pub(super) fn series<'a>(
         not_available: lacking,
         x_values: across.map(numbers),
         across: if xy { raw.x_val } else { raw.cat },
-        bubble_sizes: matches!(kind, ChartType::Bubble).then(|| numbers(num_data(raw.bubble_size))),
+        bubble_sizes: sizes.map(numbers),
         color,
         color_stated,
         automatic,
@@ -86,9 +86,9 @@ pub(super) fn series<'a>(
         bar_shape: shape(raw.shape),
         picture_options: raw.picture_options.map(picture_options),
         look,
-        value_format: format_code(values),
-        point_formats: point_formats(values),
-        x_format: across.and_then(format_code),
+        value_formats: cell_formats(values),
+        x_formats: across.map(cell_formats).unwrap_or_default(),
+        size_formats: sizes.map(cell_formats).unwrap_or_default(),
         order: unsigned(raw.order),
         label_range,
     })

@@ -72,34 +72,38 @@ impl<'e> Chart<'_, 'e> {
         let Some(dates) = self.dates else {
             return Cow::Borrowed(&self.categories);
         };
-        let names = (0..dates.points()).map(|point| dates.name(self, point).unwrap_or_default());
-        Cow::Owned(names.collect())
+        let numbers = &self.env.numbers;
+        let name = |point| dates.name(numbers, self, point).unwrap_or_default();
+        Cow::Owned((0..dates.points()).map(name).collect())
     }
 
     /// The names of the points of a legend that lists those of the first series, one for each of its values in the
     /// document. On a date axis the last one that has a day stands again for each that has none.
     pub(crate) fn legend_names(&self) -> Vec<String> {
+        let numbers = &self.env.numbers;
         let Some(dates) = self.dates else {
             let names = self.data.point_names().into_iter();
-            return names.map(|name| point_name(self, name)).collect();
+            return names.map(|name| point_name(numbers, name)).collect();
         };
         let stated = self.stated.series.first();
         let last = dates.points().saturating_sub(1);
+        let name = |point: usize| dates.name(numbers, self, point.min(last));
         (0..stated.map_or(0, |series| series.values.len()))
-            .map(|point| dates.name(self, point.min(last)).unwrap_or_default())
+            .map(|point| name(point).unwrap_or_default())
             .collect()
     }
 
     /// The name of the point `point`, as its data label and a legend of points write it: on a date axis the first day
     /// of its slot, elsewhere what its cell holds, under the names of its groups where it stands in any.
     pub(crate) fn point_name(&self, point: usize) -> Option<Cow<'_, str>> {
+        let numbers = &self.env.numbers;
         match self.dates {
-            Some(dates) => dates.name(self, point).map(Cow::Owned),
+            Some(dates) => dates.name(numbers, self, point).map(Cow::Owned),
             None => {
                 let names = self
                     .env
                     .names
-                    .get_or_init(|| cells::point_names(self.stated));
+                    .get_or_init(|| cells::point_names(self.stated, numbers));
                 names.get(point).map(|name| Cow::Borrowed(name.as_str()))
             }
         }

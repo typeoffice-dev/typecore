@@ -23,7 +23,9 @@ use typecore_text::EquationFace;
 
 pub(crate) use self::letters::Letters;
 use self::letters::Shown;
+use super::common::blanks::settle;
 use super::common::colors::automatic_color;
+use super::common::numbers::Numbers;
 use super::context::{Chart, Env, Sink};
 use super::frame::chart_items;
 use super::picture::MAX_CHART_COPIES;
@@ -46,6 +48,7 @@ pub(crate) mod against;
 mod letters;
 pub(crate) mod painted;
 pub(crate) mod parts;
+pub(crate) mod words;
 
 /// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
 /// format scheme.
@@ -62,6 +65,12 @@ const COLOR_MAP: &str = r#"<a:clrMap xmlns:a="http://schemas.openxmlformats.org/
 pub(crate) const DRAWING_DEFAULTS: DrawingDefaults = DrawingDefaults {
     line_join: LineJoin::Round,
 };
+
+/// Settles `data` ([`settle`]) as a chart of a document whose text is in no language.
+pub(crate) fn settled(data: &mut ChartData<'_>) {
+    let numbers = Numbers::of(data, None);
+    settle(data, &numbers);
+}
 
 /// The document charts are drawn against: a theme with its colours mapped to themselves, the
 /// files its parts relate and its default text style.
@@ -274,6 +283,7 @@ impl Rig {
             ui_language: self.ui_language,
             marks: self.apart.then(|| "chart".to_owned()),
             places: RefCell::default(),
+            numbers: Numbers::of(data, self.document.default_language()),
             names: OnceCell::new(),
             sink: RefCell::new(Sink {
                 list: &mut list,

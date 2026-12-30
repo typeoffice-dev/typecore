@@ -16,7 +16,7 @@ use crate::chart::common::axis::END_MARGIN;
 use crate::chart::common::blanks::held;
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
-use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
 use crate::chart::common::pt_px;
 use crate::chart::common::within::series_box;
 use crate::chart::context::{Chart, Sink};
@@ -282,15 +282,15 @@ fn bubble_label<'e>(
         return Ok(Vec::new());
     };
     let stated = series.x_values.as_deref().and_then(|xs| xs.get(index));
-    let text = point.text(&PointFacts {
+    let facts = PointFacts {
         value: series.values[index],
         category: chart.categories.get(index).map(String::as_str),
-        series_name: series.name.as_deref(),
         percent: None,
         bubble_size: Some(size),
         x: stated.copied().or(Some((index + 1) as f64)),
-    });
-    let Some(text) = text else {
+        formats: PointFormats::of(series, index),
+    };
+    let Some(written) = point.text(&facts, &chart.env.numbers) else {
         return Ok(Vec::new());
     };
     let host = Host::Point {
@@ -299,6 +299,6 @@ fn bubble_label<'e>(
         radius: radius + pt_px(LABEL_CLEAR_PT),
     };
     let color = point_color(chart, series, index as u32);
-    let label = point_label(chart, point, &text, (host, color), frame)?;
+    let label = point_label(chart, point, &written, (host, color), frame)?;
     chart.mark(s_idx, Some(index), "l", label)
 }

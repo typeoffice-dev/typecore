@@ -1,8 +1,11 @@
 use typecore_model::chart::{ChartSeries, ChartType, NumberFormat};
 
-use super::calendar::{civil_from_days, days_from_civil};
+use typecore_data::number_format::{civil_from_days, days_from_civil};
+
+use super::calendar::{day_number, serial_of};
 use super::cells::settle_categories;
 use super::*;
+use crate::chart::common::numbers::Numbers;
 use crate::chart::rig::numbered;
 
 fn serial_1900(y: i64, m: u32, d: u32) -> f64 {
@@ -37,48 +40,23 @@ fn chart(base: Option<TimeUnit>, code: &str, dates: &[(i64, u32, u32)]) -> Chart
 fn labelled(chart: &ChartData<'_>) -> (DateAxis, Vec<String>) {
     let dated = DatedChart::of(chart).expect("a date axis");
     let dates = dated.dates()[0].expect("a date axis").clone();
-    let labels = dates.labels(None, EmptySlots::default());
+    let labels = dates.labels(&Numbers::of(chart, None), None, EmptySlots::default());
     (dates, labels)
+}
+
+/// [`settle_categories`] in a document whose text is in no language.
+fn settle(chart: &mut ChartData<'_>) {
+    let numbers = Numbers::of(chart, None);
+    settle_categories(chart, &numbers);
 }
 
 fn slots(dates: &DateAxis) -> Vec<usize> {
     (0..dates.points()).map(|point| dates.slot(point)).collect()
 }
 
-/// A number is written as a date or a time where its format writes one, and not where the format is a number's or
-/// is longer than a spreadsheet accepts.
-#[test]
-fn a_serial_is_written_by_a_format_of_dates() {
-    let chart = chart(None, "General", &[]);
-    let text = |code: &str| serial_text(&chart, code, 45_292.0);
-    assert_eq!(text(r"yyyy\-mm\-dd").as_deref(), Some("2024-01-01"));
-    assert_eq!(
-        text("[$-x-sysdate]d mmm yyyy;@").as_deref(),
-        Some("1 Jan 2024")
-    );
-    assert_eq!(text("h:mm").as_deref(), Some("0:00"));
-    let long = "y".repeat(MAX_FORMAT_CHARS + 1);
-    for code in ["General", "0.00", "", &long] {
-        assert_eq!(text(code), None, "{code}");
-    }
-    assert_eq!(serial_text(&chart, "yyyy", f64::NAN), None);
-}
-
-#[test]
-fn civil_round_trips() {
-    for day in [-800_000, -1, 0, 1, 19_723, 60_000] {
-        let (y, m, d) = civil_from_days(day);
-        assert_eq!(days_from_civil(y, m, d), day);
-    }
-    assert_eq!(civil_from_days(days_from_civil(2024, 1, 1)), (2024, 1, 1));
-}
-
 #[test]
 fn serials_read_on_both_systems() {
-    let (first, second) = (
-        DateSystem { from_1904: false },
-        DateSystem { from_1904: true },
-    );
+    let (first, second) = (DateSystem::From1900, DateSystem::From1904);
     // 45292 is 2024-01-01 on the 1900 system and 2028-01-02 on 1904.
     for (system, serial, date) in [
         (first, 45_292.0, (2024, 1, 1)),
@@ -88,9 +66,9 @@ fn serials_read_on_both_systems() {
         (first, 61.0, (1900, 3, 1)),
         (second, 0.0, (1904, 1, 1)),
     ] {
-        let day = system.day_number(serial).expect("a day");
+        let day = day_number(system, serial).expect("a day");
         assert_eq!(civil_from_days(day), date);
-        assert!((system.serial(day) - serial).abs() < f64::EPSILON);
+        assert!((serial_of(system, day) - serial).abs() < f64::EPSILON);
     }
 }
 
@@ -190,7 +168,10 @@ fn the_points_of_a_date_axis_stand_in_the_order_of_their_days() {
     let dates = dated.dates()[0].expect("a date axis");
     assert_eq!(dates.order.places(), [1, 3, 2, 0]);
     assert_eq!(slots(dates), [0, 0, 4, 8]);
-    let names: Vec<_> = (0..5).map(|point| dates.name(&c, point)).collect();
+    let numbers = Numbers::of(&c, None);
+    let names: Vec<_> = (0..5)
+        .map(|point| dates.name(&numbers, &c, point))
+        .collect();
     let named = ["1 Jan", "1 Jan", "5 Jan", "9 Jan"].map(|name| Some(name.to_owned()));
     assert_eq!(names[..4], named);
     assert_eq!(names[4], None);
@@ -205,10 +186,11 @@ fn the_empty_slots_of_a_date_axis_carry_their_days() {
         before: 1,
         after: 2,
     };
-    let labels = dates.labels(None, empty);
+    let numbers = Numbers::of(&c, None);
+    let labels = dates.labels(&numbers, None, empty);
     let days = ["31 Dec", "1 Jan", "2 Jan", "3 Jan", "4 Jan", "5 Jan"];
     assert_eq!(labels, days);
-    assert_eq!(dates.first_label(empty), "31 Dec");
+    assert_eq!(dates.first_label(&numbers, empty), "31 Dec");
     let ticks = dates.ticks(Some((TimeUnit::Days, 2.0)), empty);
     assert_eq!(ticks.major, [0, 2, 4, 6]);
 }
@@ -258,7 +240,7 @@ fn the_cells_of_the_categories_settle_the_kind_of_their_axis() {
             auto,
             ..ChartAxis::default()
         });
-        settle_categories(&mut c);
+        settle(&mut c);
         c.category_axis.map(|axis| axis.kind)
     };
     for (written, auto, code, kind) in [
@@ -279,7 +261,7 @@ fn the_cells_of_the_categories_settle_the_kind_of_their_axis() {
     let mut radar = chart(None, "d mmm", &[(2024, 1, 1)]);
     radar.chart_type = ChartType::Radar;
     for mut c in [words, radar] {
-        settle_categories(&mut c);
+        settle(&mut c);
         assert_eq!(c.category_axis.map(|axis| axis.kind), Some(Category));
     }
 }
@@ -298,7 +280,7 @@ fn a_category_axis_writes_numbers_in_a_format() {
             }),
             ..ChartAxis::default()
         });
-        settle_categories(&mut c);
+        settle(&mut c);
         c.categories
     };
     assert_eq!(written(None, "0.00", 2.5), ["2.50"]);
@@ -336,15 +318,12 @@ fn serials_far_apart_lay_out_nothing() {
     assert!(DatedChart::of(&c).is_none());
 }
 
-/// A format code longer than a spreadsheet accepts is not written into
-/// every slot's label; the axis labels with the default code instead.
+/// A code that is none, one longer than a cell holds among them, writes the numbers of the days by `General`.
 #[test]
-fn an_overlong_format_code_is_not_copied_into_every_label() {
+fn a_code_that_is_none_writes_the_numbers_of_the_days() {
     let days = [(2024, 1, 1), (2024, 1, 9)];
-    let long = format!("d{}", "0".repeat(100_000));
-    let c = chart(Some(TimeUnit::Days), &long, &days);
-    assert_eq!(labelled(&c).1[0], "1/1/2024");
-    let fits = format!("d{}", "0".repeat(MAX_FORMAT_CHARS - 1));
-    let c = chart(Some(TimeUnit::Days), &fits, &days);
-    assert_eq!(labelled(&c).1[0].len(), MAX_FORMAT_CHARS);
+    for code in [&format!("d{}", "-".repeat(100_000)), "\"d", "d;d;d;d"] {
+        let c = chart(Some(TimeUnit::Days), code, &days);
+        assert_eq!(labelled(&c).1[0], "45292");
+    }
 }

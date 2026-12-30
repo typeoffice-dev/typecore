@@ -12,10 +12,10 @@ use crate::chart::common::axis::{axis_text, cut_at_frame};
 use crate::chart::common::blanks::{Run, joined, runs};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
-use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
+use crate::chart::common::numbers::Written;
 use crate::chart::common::stroke::{LineShape, SeriesLine};
-use crate::chart::common::unit_divisor;
-use crate::chart::common::values::value_text;
+use crate::chart::common::values::TickNumbers;
 use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
 use crate::chart::dress::{Cast, Dresses, Figure};
@@ -90,17 +90,14 @@ fn radar_scale(chart: &Chart<'_, '_>, half: f64) -> Result<AxisScale, RenderErro
 
 /// The labels of the ticks `scale` gives the value axis of `chart`, each beside the place of its tick, in
 /// radii of the web.
-fn value_labels(chart: &Chart<'_, '_>, scale: &AxisScale) -> Vec<(f64, String)> {
+fn value_labels(chart: &Chart<'_, '_>, scale: &AxisScale) -> Vec<(f64, Written)> {
     let axis = chart.value_axis.as_ref();
-    let format = axis
-        .and_then(|axis| axis.number_format.as_ref())
-        .map(|format| format.format_code.as_str());
+    let numbers = TickNumbers::of(chart, axis);
     let skip = axis.and_then(|axis| axis.tick_label_skip);
-    let divisor = unit_divisor(axis);
     let ticks = scale.ticks.iter().enumerate();
     ticks
         .filter(|(index, _)| draws_nth(*index, skip))
-        .map(|(_, &tick)| (scale.ratio(tick), value_text(tick / divisor, format)))
+        .map(|(_, &tick)| (scale.ratio(tick), numbers.label(tick)))
         .filter(|(at, _)| (-WITHIN_RIM..=1.0 + WITHIN_RIM).contains(at))
         .collect()
 }
@@ -114,7 +111,9 @@ pub(crate) fn widest_value_label(chart: &Chart<'_, '_>, half: f64) -> Result<f64
     let scale = radar_scale(chart, half)?;
     let look = axis_text(chart, chart.value_axis.as_ref())?.look;
     let widths = value_labels(chart, &scale);
-    let widths = widths.iter().map(|(_, text)| chart.measure(&look, text));
+    let widths = widths
+        .iter()
+        .map(|(_, label)| chart.measure(&look, &label.text));
     Ok(widths.fold(0.0, f64::max))
 }
 
@@ -292,15 +291,15 @@ impl<'c, 'e> Placed<'c, 'e> {
                 continue;
             };
             let category = chart.point_name(i);
-            let text = point.text(&PointFacts {
+            let facts = PointFacts {
                 value: self.series.values.get(i).copied().unwrap_or(0.0),
                 category: category.as_deref(),
-                series_name: self.series.name.as_deref(),
                 percent: None,
                 bubble_size: None,
                 x: None,
-            });
-            let Some(text) = text else {
+                formats: PointFormats::of(self.series, i),
+            };
+            let Some(written) = point.text(&facts, &chart.env.numbers) else {
                 continue;
             };
             let host = Host::Spoke {
@@ -310,7 +309,7 @@ impl<'c, 'e> Placed<'c, 'e> {
                 out: web.at(i, at + LABELS_OUT),
             };
             let color = point_color(chart, self.series, i as u32);
-            let label = point_label(chart, point, &text, (host, color), frame)?;
+            let label = point_label(chart, point, &written, (host, color), frame)?;
             out.extend(chart.env.mark(self.index, Some(i), "l", label)?);
         }
         Ok(out)

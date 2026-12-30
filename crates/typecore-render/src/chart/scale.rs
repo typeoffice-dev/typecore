@@ -256,9 +256,9 @@ fn fitted_scale(a: FittedAxis) -> AxisScale {
         .unwrap_or_else(|| fitted_unit(lo, hi, a.budget));
     let min = a
         .stated_min
-        .unwrap_or_else(|| ((lo / unit + 1e-9).floor() * unit * 1e10).round() / 1e10);
+        .unwrap_or_else(|| cleaned((lo / unit + 1e-9).floor() * unit, unit));
     let max = a.stated_max.unwrap_or_else(|| {
-        let top = ((hi / unit - 1e-9).ceil() * unit * 1e10).round() / 1e10;
+        let top = cleaned((hi / unit - 1e-9).ceil() * unit, unit);
         if top > min { top } else { min + unit }
     });
     let ticks = step_ticks(min, max, unit)
@@ -341,6 +341,20 @@ fn build_log_scale(
     }
 }
 
+/// `value`, a multiple of `unit` or some of them past a bound, without what the arithmetic of binary fractions leaves
+/// behind it: to the tenth decimal, and to the tenth digit after the first of a unit below one, whose multiples PowerPoint
+/// 16.114 for Mac wrote as `1.235E-09`, `2.469E-09` (`testing/powerpoint-probes/number-formats`).
+fn cleaned(value: f64, unit: f64) -> f64 {
+    let below = (-libm::log10(unit).floor()).clamp(0.0, 290.0);
+    let cells = libm::pow(10.0, 10.0 + below);
+    let whole = (value * cells).round();
+    if whole.is_finite() {
+        whole / cells
+    } else {
+        value
+    }
+}
+
 /// Tick positions from `lo` to `hi` at a stated interval.
 fn step_ticks(lo: f64, hi: f64, unit: f64) -> Vec<f64> {
     // A stated unit far smaller than the interval it covers would emit a
@@ -357,7 +371,7 @@ fn step_ticks(lo: f64, hi: f64, unit: f64) -> Vec<f64> {
         if value > hi + unit * 0.5 || ticks.len() >= MAX_TICKS {
             break;
         }
-        ticks.push((value * 1e10).round() / 1e10);
+        ticks.push(cleaned(value, unit));
         step_index += 1;
     }
     if ticks.is_empty() {

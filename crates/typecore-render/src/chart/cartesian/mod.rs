@@ -25,7 +25,7 @@ pub(crate) use self::empty_slots::EmptySlots;
 use super::common::axis::axis_text;
 use super::common::colors::point_color;
 use super::common::drawn_label::point_label;
-use super::common::labels::PointFacts;
+use super::common::labels::{PointFacts, PointFormats};
 use super::context::Chart;
 use super::label_place::Host;
 use super::scale::{AutoRange, LABEL_DIGITS, Padding, ScaleLabel};
@@ -205,19 +205,19 @@ pub(crate) fn category_label(
         return Ok(Vec::new());
     };
     let category = chart.point_name(index);
-    let text = point.text(&PointFacts {
+    let facts = PointFacts {
         value,
         category: category.as_deref(),
-        series_name: series.name.as_deref(),
         percent: None,
         bubble_size: None,
         x: None,
-    });
-    match text {
-        Some(text) => point_label(
+        formats: PointFormats::of(series, index),
+    };
+    match point.text(&facts, &chart.env.numbers) {
+        Some(written) => point_label(
             chart,
             point,
-            &text,
+            &written,
             (host, point_color(chart, series, index as u32)),
             frame,
         ),

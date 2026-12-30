@@ -560,7 +560,7 @@ pub(crate) fn unit_label(
     let props = label.text_properties;
     let text = label.text.clone().filter(|t| !t.is_empty()).or_else(|| {
         match units.custom.filter(|v| *v > 0.0) {
-            Some(custom) => Some(format!("x {}", super::common::value_text(custom, None))),
+            Some(custom) => Some(format!("x {}", chart.env.numbers.text(custom, None))),
             None => display_unit(units)
                 .1
                 .and_then(|token| unit_name(chart.env.ui_language, token))

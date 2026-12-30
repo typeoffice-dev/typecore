@@ -16,7 +16,7 @@ use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::blanks::{held, joined, runs};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
-use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
 use crate::chart::common::smooth::line_is_smooth;
 use crate::chart::common::stroke::{LineShape, SeriesLine};
 use crate::chart::common::within::{series_box, shows, within};
@@ -232,10 +232,9 @@ fn scatter_markers<'e>(
         let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {
             continue;
         };
-        let text = point.text(&PointFacts {
+        let facts = PointFacts {
             value,
             category: None,
-            series_name: s.name.as_deref(),
             percent: None,
             bubble_size: None,
             x: s.x_values
@@ -243,12 +242,13 @@ fn scatter_markers<'e>(
                 .and_then(|xs| xs.get(i))
                 .copied()
                 .or(Some((i + 1) as f64)),
-        });
-        if let Some(text) = text {
+            formats: PointFormats::of(s, i),
+        };
+        if let Some(written) = point.text(&facts, &chart.env.numbers) {
             let label = point_label(
                 chart,
                 point,
-                &text,
+                &written,
                 (
                     Host::Point {
                         x: px,

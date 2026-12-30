@@ -166,7 +166,7 @@ fn a_data_label_format_code_draws_the_value_through_it() {
     if let Some(labels) = c.data_labels.as_mut() {
         labels.number_format = Some(NumberFormat {
             format_code: "0.0%".to_owned(),
-            source_linked: None,
+            source_linked: Some(false),
         });
     }
     assert_eq!(value_label(&c, "12.5%"), 1);

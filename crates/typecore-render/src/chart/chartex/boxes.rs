@@ -135,7 +135,11 @@ impl Look<'_, '_, '_> {
         if !data_min.is_finite() {
             (data_min, data_max) = (0.0, 1.0);
         }
-        let axes = Axes::of(self.data);
+        let cells = series.first().and_then(|s| s.points.format_code.as_deref());
+        let axes = Axes {
+            cells,
+            ..Axes::of(self.data)
+        };
         let plot = self.column_plot(&axes, area, &categories, (data_min, data_max), &mut out)?;
         if categories.is_empty() || series.is_empty() {
             return Ok(out);

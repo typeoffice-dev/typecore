@@ -426,7 +426,7 @@ fn an_axis_format_code_draws_the_labels_through_it() {
         delete: Some(false),
         number_format: Some(NumberFormat {
             format_code: "$#,##0".to_owned(),
-            source_linked: None,
+            source_linked: Some(false),
         }),
         ..ChartAxis::default()
     });

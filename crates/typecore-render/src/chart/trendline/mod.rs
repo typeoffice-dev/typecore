@@ -19,10 +19,9 @@
 
 mod fit;
 
-use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Item, PathBuilder};
 use typecore_model::chart::{ChartTrendline, TrendlineType};
-use typecore_text::chart::{ChartText, TextLook};
+use typecore_text::chart::ChartText;
 use typecore_text::drawn::label::Anchor;
 use typecore_units::Pt;
 
@@ -34,11 +33,12 @@ use super::frame::text_box;
 use super::layout::axes::padded;
 use super::paint::{line_or, polyline, segment};
 use super::scale::{Rect, resolve_layout};
+use super::text::measured;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
 use crate::spec::line::{Cap, Join};
 use crate::ui_language::filled;
-use fit::{Model, Numbers, build_model, compute_moving_average, r_squared, sample_curve};
+use fit::{Model, Terms, build_model, compute_moving_average, r_squared, sample_curve};
 
 /// The most trendlines one series draws. Each is a fit over every point and a curve of
 /// thousands of vertices from a few bytes of markup, so the count a document states is taken no
@@ -254,14 +254,12 @@ pub(crate) fn legend_name(chart: &Chart<'_, '_>, tl: &ChartTrendline<'_>, series
     filled(chart.own_language(), kind, &values)
 }
 
-/// The colour and size of a trendline's label: 595959 at 11 px, its raised runs at
-/// 7.33 px.
-const LABEL_COLOR: Rgb = Rgb::new(0x59, 0x59, 0x59);
-const LABEL_PX: f64 = 11.0;
-const RAISED_PX: f64 = 7.33;
+/// The size of the raised runs of a trendline's label, as a share of the others'.
+const RAISED: f64 = 2.0 / 3.0;
 
 /// The equation and the R squared `c:dispEq` and `c:dispRSqr` ask for of `model`, the fit of `points`, where
-/// `c:trendlineLbl` places them, ending 4 px right of and 6 px above the curve's `end`.
+/// `c:trendlineLbl` places them, ending 4 px right of and 6 px above the curve's `end`, in the label's own `c:txPr`
+/// over the chart's.
 fn label(
     chart: &Chart<'_, '_>,
     tl: &ChartTrendline<'_>,
@@ -279,22 +277,20 @@ fn label(
         vec![(text, false)]
     } else {
         let mut runs: Vec<(String, bool)> = Vec::new();
-        let numbers = Numbers {
-            code: tl
-                .label
-                .as_ref()
-                .and_then(|l| l.number_format.as_ref())
-                .map(|f| f.format_code.as_str()),
+        let format = tl.label.as_ref().and_then(|l| l.number_format.as_ref());
+        let terms = Terms {
+            numbers: &chart.env.numbers,
+            code: format.map(|format| format.format_code.as_str()),
         };
         if show_equation {
-            runs.extend(model.equation(&numbers));
+            runs.extend(model.equation(&terms));
         }
         if show_r_squared {
             if !runs.is_empty() {
                 runs.push(("  ".to_owned(), false));
             }
             runs.push((
-                format!("R² = {}", numbers.write(r_squared(model, points))),
+                format!("R² = {}", terms.first(r_squared(model, points))),
                 false,
             ));
         }
@@ -314,22 +310,16 @@ fn label(
             h: 0.0,
         },
     );
-    let look = TextLook {
-        size_pt: LABEL_PX * 0.75,
-        face: None,
-        ea_face: chart.env.theme.minor_ea_face.clone(),
-        bold: false,
-        italic: false,
-        underline: false,
-        color: ResolvedColor::opaque(LABEL_COLOR),
-        lang: chart.env.theme.lang.clone(),
-    };
+    let body = tl.label.as_ref().and_then(|l| l.text_properties);
+    let mut look = chart.body_look(body)?;
+    look.face = Some(chart.body_face(body));
+    let look = measured(&look);
     let line = runs
         .into_iter()
         .map(|(text, raised)| {
-            let mut run = super::text::measured(&look).run(text);
+            let mut run = look.run(text);
             if raised {
-                run.run.props.font_size = Some(Pt::new(RAISED_PX * 0.75));
+                run.run.props.font_size = Some(Pt::new(look.size_pt * RAISED));
                 run.run.props.baseline = 30.0;
             }
             run

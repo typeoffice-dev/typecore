@@ -5,7 +5,9 @@
 //! `@idx` puts it: a cache holds no point for a blank cell, and PowerPoint 16.114 left that
 //! category of a column and a line chart empty (`testing/powerpoint-probes/chart-blank-cells`).
 
-use crate::chart::series::{CategoryNumbers, ChartCategoryLabel, MAX_CATEGORY_LEVELS, PointName};
+use crate::chart::series::{
+    CategoryNumbers, CellFormats, ChartCategoryLabel, MAX_CATEGORY_LEVELS, PointName,
+};
 use crate::schema::{a, c};
 
 use super::tokens::cell_format;
@@ -116,12 +118,18 @@ pub(super) fn axis_num_data(source: Option<&c::AxDataSource>) -> Option<&c::NumD
     }
 }
 
-/// Each point's own `@formatCode` in a numeric cache, by point as [`numbers`] gives them.
-pub(super) fn point_formats(data: Option<&c::NumData>) -> Vec<Option<String>> {
-    number_points(data)
-        .into_iter()
-        .map(|pt| pt.and_then(|pt| cell_format(pt.format_code.as_deref())))
-        .collect()
+/// The number formats of the cells of a numeric cache, by point as [`numbers`] gives them.
+pub(super) fn cell_formats(data: Option<&c::NumData>) -> CellFormats {
+    let stated = data.is_some_and(|data| data.pt.iter().any(|pt| pt.format_code.is_some()));
+    let own = |pt: Option<&c::NumVal>| cell_format(pt?.format_code.as_deref());
+    CellFormats {
+        shared: data.and_then(|data| cell_format(data.format_code.as_deref())),
+        own: if stated {
+            number_points(data).into_iter().map(own).collect()
+        } else {
+            Vec::new()
+        },
+    }
 }
 
 /// The number of points a numeric cache's `c:ptCount` counts, where it states one.
@@ -131,11 +139,6 @@ pub(super) fn point_count(data: Option<&c::NumData>) -> Option<usize> {
         .as_deref()?
         .val
         .and_then(|n| usize::try_from(n).ok())
-}
-
-/// The `c:formatCode` a numeric cache carries.
-pub(super) fn format_code(data: Option<&c::NumData>) -> Option<String> {
-    cell_format(data?.format_code.as_deref())
 }
 
 /// The most characters of a name a chart draws, thirty times the longest in the corpus: a

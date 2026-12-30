@@ -38,7 +38,6 @@ use typecore_text::drawn::label::Anchor;
 use crate::chart::cartesian::grid::CategorySlots;
 use crate::chart::common::axis::unstated_line_px;
 use crate::chart::common::colors::series_label;
-use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::dress::{Dresses, Figure};
 use crate::chart::layout_metrics::INSET;
@@ -386,7 +385,6 @@ pub(crate) fn data_table(
             Anchor::Start,
             None,
         )?);
-        let format = series.value_format.as_deref();
         for c in first_slot..columns {
             // The cell of a blank is empty also where the chart draws the blank as zero (PowerPoint
             // 16.114).
@@ -397,13 +395,18 @@ pub(crate) fn data_table(
             if series.blanks.binary_search(&point).is_ok() {
                 continue;
             }
-            out.extend(chart.label(
-                &look,
-                &value_text(*value, format),
-                (x + slots.middle(c), baseline(m.header_rows + row)),
-                Anchor::Middle,
-                None,
-            )?);
+            out.extend(
+                chart.label(
+                    &look,
+                    &chart
+                        .env
+                        .numbers
+                        .in_table(*value, series.value_formats.at(point)),
+                    (x + slots.middle(c), baseline(m.header_rows + row)),
+                    Anchor::Middle,
+                    None,
+                )?,
+            );
         }
     }
     Ok(out)

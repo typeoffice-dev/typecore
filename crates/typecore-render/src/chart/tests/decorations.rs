@@ -13,9 +13,8 @@ use typecore_model::chart::{
 };
 
 use super::named;
-use crate::chart::common::blanks::settle;
 use crate::chart::rig::{
-    Rig, body, chart_data, colour, fills, hex, line, near, paths, runs, segments, stroked,
+    Rig, body, chart_data, colour, fills, hex, line, near, paths, runs, segments, settled, stroked,
 };
 
 const W: f64 = 960.0;
@@ -385,7 +384,7 @@ fn display_blanks_as_decides_what_a_gap_draws() {
             vec![named("One", &[10.0, f64::NAN, 30.0], "FF0000")],
         );
         c.display_blanks_as = blanks;
-        settle(&mut c);
+        settled(&mut c);
         let items = Rig::default().draw(&c, W, H);
         let line = stroked(&items, "FF0000")
             .into_iter()

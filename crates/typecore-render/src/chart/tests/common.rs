@@ -13,13 +13,10 @@ use typecore_model::chart::{
 };
 
 use crate::chart::common::colors::{first_slice_angle, pie_slice_color, point_color};
-use crate::chart::common::labels::{
-    compose_point_label, resolve_point_label, resolve_series_data_labels,
-};
+use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
+use crate::chart::common::numbers::Numbers;
 use crate::chart::common::smooth::line_path;
-use crate::chart::common::values::{
-    Stacking, bar_slots, general_number, stack_layout, stacking, value_text,
-};
+use crate::chart::common::values::{Stacking, bar_slots, stack_layout, stacking};
 use crate::chart::rig::{Rig, near};
 
 /// PowerPoint 16.113.2's own curve through seven points of a smoothed line, read from its
@@ -64,28 +61,6 @@ fn a_smoothed_line_takes_powerpoints_control_points() {
     // A part of it runs along the same curve.
     assert_eq!(part(2..4), drawn[2..4]);
     assert!(line_path(&points, 3..3, true).expect("no error").is_none());
-}
-
-#[test]
-fn general_numbers_are_never_abbreviated() {
-    assert_eq!(general_number(1_500.0), "1500");
-    assert_eq!(general_number(16_000.0), "16000");
-    assert_eq!(general_number(1_600_000.0), "1600000");
-    assert_eq!(general_number(2_000_000_000.0), "2000000000");
-    assert_eq!(general_number(-2.5), "-2.5");
-    assert_eq!(general_number(0.1 + 0.2), "0.3");
-    assert_eq!(general_number(150_000_000_000.0), "1.5E+11");
-    assert_eq!(general_number(0.0), "0");
-}
-
-/// `General`, and a code outside the subset, fall back to the general form; a code inside
-/// it draws through it.
-#[test]
-fn value_text_draws_through_a_format_it_reads() {
-    assert_eq!(value_text(15_000.0, None), "15000");
-    assert_eq!(value_text(15_000.0, Some("General")), "15000");
-    assert_eq!(value_text(15_000.0, Some("yyyy")), "15000");
-    assert_eq!(value_text(15_000.0, Some("#,##0")), "15,000");
 }
 
 /// A chart of `count` series, each in 090909, stating its fill or not, under `vary`.
@@ -236,29 +211,35 @@ fn bar_slots_follow_the_gap_and_the_overlap() {
     );
 }
 
+/// What the label of a point of `value` in a bubble of `size` says under `labels`.
+fn said(labels: &ChartDataLabels<'_>, value: f64, size: Option<f64>) -> Option<String> {
+    let label = resolve_point_label(Some(labels), &ChartSeries::default(), 0)?;
+    let facts = PointFacts {
+        value,
+        bubble_size: size,
+        ..PointFacts::default()
+    };
+    let written = label.text(&facts, &Numbers::default())?;
+    Some(written.text)
+}
+
 #[test]
 fn a_labels_format_and_bubble_size_shape_its_text() {
     let formatted = ChartDataLabels {
         show_value: Some(true),
         number_format: Some(NumberFormat {
             format_code: "0.0%".to_owned(),
-            source_linked: None,
+            source_linked: Some(false),
         }),
         ..ChartDataLabels::default()
     };
-    assert_eq!(
-        compose_point_label(Some(&formatted), None, 0.125, None, None, None, None).as_deref(),
-        Some("12.5%")
-    );
+    assert_eq!(said(&formatted, 0.125, None).as_deref(), Some("12.5%"));
     let sized = ChartDataLabels {
         show_value: Some(true),
         show_bubble_size: Some(true),
         ..ChartDataLabels::default()
     };
-    assert_eq!(
-        compose_point_label(Some(&sized), None, 5.0, None, None, None, Some(120.0)).as_deref(),
-        Some("5, 120")
-    );
+    assert_eq!(said(&sized, 5.0, Some(120.0)).as_deref(), Some("5, 120"));
 }
 
 /// A point's own `c:dLbl` deletes its label or overrides the series' settings; a series

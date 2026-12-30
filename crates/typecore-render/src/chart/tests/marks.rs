@@ -362,7 +362,7 @@ pub(super) fn value_label(c: &ChartData<'_>, text: &str) -> usize {
 }
 
 #[test]
-fn a_source_linked_format_falls_back_to_the_cached_one() {
+fn a_label_linked_to_its_source_is_written_by_the_format_of_the_cells() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[0.125], "FF0000")]);
     c.data_labels = Some(ChartDataLabels {
         show_value: Some(true),
@@ -373,7 +373,7 @@ fn a_source_linked_format_falls_back_to_the_cached_one() {
         ..ChartDataLabels::default()
     });
     assert_eq!(value_label(&c, "0.125"), 1);
-    c.series[0].value_format = Some("0.0%".to_owned());
+    c.series[0].value_formats.shared = Some("0.0%".to_owned());
     assert_eq!(value_label(&c, "12.5%"), 1);
 }
 

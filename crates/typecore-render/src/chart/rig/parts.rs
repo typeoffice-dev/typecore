@@ -15,6 +15,15 @@ pub(crate) fn numbers<const N: usize>(value: &Value) -> [f64; N] {
     std::array::from_fn(|i| list[i].as_f64().expect("a number"))
 }
 
+/// The chart part `held`, the texts it names `§n§` in their places.
+pub(crate) fn whole(held: &str, texts: &[&str]) -> String {
+    let piece = |(i, piece): (usize, &str)| match (i % 2, piece.parse::<usize>()) {
+        (1, Ok(at)) => texts[at].to_owned(),
+        _ => piece.to_owned(),
+    };
+    held.split('§').enumerate().map(piece).collect()
+}
+
 /// A fill of `rgb`.
 pub(crate) fn solid(rgb: &str) -> String {
     format!(r#"<a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill>"#)

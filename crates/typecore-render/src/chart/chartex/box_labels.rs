@@ -79,7 +79,7 @@ impl Look<'_, '_, '_> {
                 break;
             }
             let code = label_code(labels, None, series.points.format_code.as_deref());
-            let text = scale.text(mark.value, code);
+            let text = scale.text(&self.env.numbers, mark.value, code);
             if text.is_empty() {
                 continue;
             }

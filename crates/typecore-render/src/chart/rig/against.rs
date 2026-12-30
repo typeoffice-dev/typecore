@@ -6,8 +6,7 @@ use serde_json::Value;
 use typecore_draw::{Item, Rect as Bounds};
 
 use super::parts::{numbers, states, text};
-use super::{Leaf, Letters, Rig, Run, leaves, runs};
-use crate::chart::common::blanks::settle;
+use super::{Leaf, Letters, Rig, Run, leaves, runs, settled};
 use crate::chart::common::pt_px;
 use crate::chart::context::Chart;
 use crate::chart::frame::chart_items;
@@ -96,7 +95,7 @@ pub(crate) fn every_slide_by(
         let rig = Rig::default().in_language(UiLanguage::Korean);
         let space = Rig::chart_space(&part(slide));
         let mut data = rig.read(&space);
-        settle(&mut data);
+        settled(&mut data);
         data.theme_line_width = Some(THEME_LINE);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
         let missed_from = |past: f64| {

@@ -26,7 +26,7 @@ use super::tokens::{
 };
 use crate::chart::labels::LegendPosition;
 
-/// What a `c:dLbls` states.
+/// Whether a part of the labels a `c:dLbls` describes is shown, which `stated` says.
 ///
 /// A part a `c:dLbls` leaves out is shown, whatever the chart level states: PowerPoint
 /// 16.113.4 for Mac drew the series name, the category, the value, the percent and the key of
@@ -35,27 +35,17 @@ use crate::chart::labels::LegendPosition;
 /// part off (`testing/powerpoint-probes/vrt-variants`, `label-parts`). A `c:dLbls` that
 /// deletes the labels shows nothing, so its parts stay as stated.
 ///
-/// A `c:dLbls` leaving a part out draws its numbers in their source format too, whatever
-/// `c:numFmt` it states: PowerPoint 16.113.4 for Mac drew `18` under `#,##0.0` stated beside
-/// only `c:showVal`, and `18.0` with every part stated, the category shown or not
-/// (`testing/powerpoint-probes/ppt-findings`, `numfmt-*`).
+/// The `c:dLbl` of a point is the same: PowerPoint 16.114 for Mac drew the series name, the category and the value in
+/// the label of a point stating only `c:showVal` (`testing/powerpoint-probes/number-formats`).
+fn part(stated: Option<&c::Boolean>, delete: Option<bool>) -> Option<bool> {
+    let shown = (delete != Some(true)).then_some(true);
+    flag(stated).or(shown)
+}
+
+/// What a `c:dLbls` states.
 pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
     let delete = flag(d.delete.as_deref());
-    let every_part_stated = [
-        &d.show_val,
-        &d.show_cat_name,
-        &d.show_ser_name,
-        &d.show_percent,
-        &d.show_legend_key,
-        &d.show_bubble_size,
-    ]
-    .iter()
-    .all(|part| part.is_some());
-    let format_kept = every_part_stated || delete == Some(true);
-    let shown = |b: Option<&c::Boolean>| match delete {
-        Some(true) => flag(b),
-        _ => Some(flag(b).unwrap_or(true)),
-    };
+    let shown = |stated| part(stated, delete);
     ChartDataLabels {
         show_value: shown(d.show_val.as_deref()),
         show_category_name: shown(d.show_cat_name.as_deref()),
@@ -67,11 +57,7 @@ pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
         show_bubble_size: shown(d.show_bubble_size.as_deref()),
         show_leader_lines: flag(d.show_leader_lines.as_deref()),
         leader_lines: d.leader_lines.as_deref().map(chart_lines),
-        number_format: d
-            .num_fmt
-            .as_deref()
-            .filter(|_| format_kept)
-            .map(number_format),
+        number_format: d.num_fmt.as_deref().map(number_format),
         text_properties: d.tx_pr.as_deref(),
         look: ShapeLook::of(d.sp_pr.as_deref()),
         delete,
@@ -120,25 +106,27 @@ fn label_fields(table: &c15::DataLabelFieldTable) -> Arc<[LabelField]> {
 /// One `c:dLbl`, skipped when it states no `c:idx`, the one thing naming its point.
 fn data_label(d: &c::DLbl) -> Option<ChartDataLabel<'_>> {
     let idx = unsigned(d.idx.as_deref())?;
+    let delete = flag(d.delete.as_deref());
+    let shown = |stated| part(stated, delete);
     Some(ChartDataLabel {
         idx,
         text: rich(d.tx.as_deref()),
         layout: manual_layout(d.layout.as_deref()),
         labels: ChartDataLabels {
-            show_value: flag(d.show_val.as_deref()),
-            show_category_name: flag(d.show_cat_name.as_deref()),
-            show_series_name: flag(d.show_ser_name.as_deref()),
-            show_percent: flag(d.show_percent.as_deref()),
-            show_legend_key: flag(d.show_legend_key.as_deref()),
+            show_value: shown(d.show_val.as_deref()),
+            show_category_name: shown(d.show_cat_name.as_deref()),
+            show_series_name: shown(d.show_ser_name.as_deref()),
+            show_percent: shown(d.show_percent.as_deref()),
+            show_legend_key: shown(d.show_legend_key.as_deref()),
             position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
             separator: held(d.separator.as_deref()),
-            show_bubble_size: flag(d.show_bubble_size.as_deref()),
+            show_bubble_size: shown(d.show_bubble_size.as_deref()),
             show_leader_lines: None,
             leader_lines: None,
             number_format: d.num_fmt.as_deref().map(number_format),
             text_properties: d.tx_pr.as_deref(),
             look: ShapeLook::of(d.sp_pr.as_deref()),
-            delete: flag(d.delete.as_deref()),
+            delete,
             show_range: flag(
                 d.ext_lst
                     .iter()

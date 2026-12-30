@@ -4,6 +4,7 @@
 //! edge leaning under the view carries its marks along it, as PowerPoint 16.114 drew them
 //! (`testing/powerpoint-probes/chart-3d`, `view` slides 7 to 10, 14 and 15, `sides`, `rooms`).
 
+use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, ChartType, TickLabelPosition, TickMark};
 
@@ -15,11 +16,12 @@ use crate::chart::cartesian::axes::{category_labels_drawn, category_reversed};
 use crate::chart::cartesian::axis_lines::category_tick_marks_at;
 use crate::chart::cartesian::grid::{CategorySlots, date_marks};
 use crate::chart::cartesian::names::set_category_names;
+use crate::chart::common::UNSTATED_TICK_MARK;
 use crate::chart::common::axis::{
     Stand, axis_line, axis_text, value_axis_labels, value_axis_marks, value_axis_options,
 };
-use crate::chart::common::values::{axis_code, cell_text};
-use crate::chart::common::{UNSTATED_TICK_MARK, unit_divisor};
+use crate::chart::common::numbers::Written;
+use crate::chart::common::values::TickNumbers;
 use crate::chart::context::Chart;
 use crate::chart::paint::segment;
 use crate::chart::scale::{AxisScale, axis_is_deleted, draws_nth, tick_label_position};
@@ -153,10 +155,28 @@ pub(super) fn series_axis(
     named_axis(chart, &box3d.space, axis, place, &marks)
 }
 
+/// A label of an axis along an edge at its share of the way, in the colour its number format states.
+#[derive(Clone, Copy)]
+struct Label<'n> {
+    share: f64,
+    text: &'n str,
+    color: Option<ResolvedColor>,
+}
+
+impl<'n> Label<'n> {
+    fn name((share, name): (f64, &'n String)) -> Self {
+        Self {
+            share,
+            text: name,
+            color: None,
+        }
+    }
+}
+
 /// The tick marks and the labels of an axis along an edge, each at its share of the way along it.
 struct Marks<'n> {
     marks: Vec<f64>,
-    labels: Vec<(f64, &'n str)>,
+    labels: Vec<Label<'n>>,
     /// How much of the edge a label has to itself.
     slot: f64,
 }
@@ -170,7 +190,7 @@ impl Marks<'_> {
                 .for_each(|share| *share = 1.0 - *share);
             self.labels
                 .iter_mut()
-                .for_each(|(share, _)| *share = 1.0 - *share);
+                .for_each(|label| label.share = 1.0 - label.share);
         }
         self
     }
@@ -186,7 +206,7 @@ fn in_slots<'n>(axis: Option<&ChartAxis<'_>>, names: &'n [String]) -> Marks<'n> 
             .iter()
             .enumerate()
             .filter(|(k, _)| draws_nth(*k, skip))
-            .map(|(k, name)| ((k as f64 + 0.5) * slot, name.as_str()))
+            .map(|(k, name)| Label::name(((k as f64 + 0.5) * slot, name)))
             .collect(),
         slot,
     }
@@ -201,7 +221,7 @@ fn at_points(names: &[String]) -> Marks<'_> {
         labels: names
             .iter()
             .enumerate()
-            .map(|(k, name)| (share(k), name.as_str()))
+            .map(|(k, name)| Label::name((share(k), name)))
             .collect(),
         slot,
     }
@@ -217,7 +237,7 @@ fn at_days<'n>(chart: &Chart<'_, '_>, marks: Vec<f64>, names: &'n [String]) -> M
         marks,
         labels: numbered
             .filter(|(_, name)| !name.is_empty())
-            .map(|(slot, name)| (slots.middle(slot), name.as_str()))
+            .map(|(slot, name)| Label::name((slots.middle(slot), name)))
             .collect(),
     }
 }
@@ -233,12 +253,11 @@ fn value_axis(
     if axis_is_deleted(axis) {
         return Ok(Vec::new());
     }
-    let format = axis_code(chart, axis);
-    let divisor = unit_divisor(axis);
-    let ticks: Vec<(f64, String)> = scale
+    let numbers = TickNumbers::of(chart, axis);
+    let ticks: Vec<(f64, Written)> = scale
         .ticks
         .iter()
-        .map(|&tick| (scale.ratio(tick), cell_text(chart, tick / divisor, format)))
+        .map(|&tick| (scale.ratio(tick), numbers.label(tick)))
         .filter(|(ratio, _)| (-0.001..=1.001).contains(ratio))
         .collect();
     let labelled = tick_label_position(axis) != Some(TickLabelPosition::None);
@@ -247,7 +266,11 @@ fn value_axis(
         labels: ticks
             .iter()
             .filter(|_| labelled)
-            .map(|(share, label)| (*share, label.as_str()))
+            .map(|(share, label)| Label {
+                share: *share,
+                text: &label.text,
+                color: label.color,
+            })
             .collect(),
         slot: 1.0,
     };
@@ -305,7 +328,13 @@ fn marks_along(
     }
     let (edge, lean) = place.names;
     let slot = marks.slot * (lean.to.x - lean.from.x).abs();
-    for (share, label) in &marks.labels {
+    for Label {
+        share,
+        text: label,
+        color,
+    } in &marks.labels
+    {
+        let text = text.in_color(*color);
         let lines = if matches!(lean.names, Way::Under | Way::Over) {
             text.lines_in(chart, label, slot)
         } else {

@@ -14,6 +14,7 @@ use typecore_model::chart::{
     ChartData, ChartGrouping, ChartSeries, ChartType, DisplayBlanksAs, RadarStyle,
 };
 
+use super::numbers::Numbers;
 use crate::chart::cartesian::category_count;
 use crate::chart::dates::cells::settle_categories;
 
@@ -40,10 +41,10 @@ pub(crate) fn not_available(data: &ChartData<'_>, series: &ChartSeries<'_>, inde
 
 /// Gives `data` what its chart draws where the document leaves it to the chart: zero in place of each blank drawn
 /// there, those left being drawn as no point, the axes that count days and the names of the categories
-/// ([`settle_categories`], [`number_categories`]).
-pub(crate) fn settle(data: &mut ChartData<'_>) {
+/// ([`settle_categories`], [`number_categories`]), those that are numbers written with `numbers`.
+pub(crate) fn settle(data: &mut ChartData<'_>, numbers: &Numbers) {
     number_categories(data);
-    settle_categories(data);
+    settle_categories(data, numbers);
     settle_blanks(data);
 }
 

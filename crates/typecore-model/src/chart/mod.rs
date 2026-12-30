@@ -33,7 +33,8 @@ pub use order::PointOrder;
 pub use read::{MAX_BLANKS, palette, read, stated_points};
 pub(crate) use read::{cell_format, held, scheme_rgb, stated_runs};
 pub use series::{
-    CategoryNumbers, ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries,
-    ChartTrendline, ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType,
-    MAX_CATEGORY_LEVELS, MAX_FORECAST_CATEGORIES, MarkerSymbol, PointName, TrendlineType,
+    CategoryNumbers, CellFormats, ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker,
+    ChartSeries, ChartTrendline, ChartTrendlineLabel, ErrorBarDirection, ErrorBarType,
+    ErrorValueType, MAX_CATEGORY_LEVELS, MAX_FORECAST_CATEGORIES, MarkerSymbol, PointName,
+    TrendlineType,
 };

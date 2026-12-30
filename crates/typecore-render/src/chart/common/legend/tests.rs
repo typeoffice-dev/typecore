@@ -7,11 +7,10 @@ use typecore_color::ResolvedColor;
 use typecore_draw::LineCap;
 
 use super::*;
-use crate::chart::common::blanks::settle;
 use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::parts::{numbers, text};
-use crate::chart::rig::{Drawn, Letters, Rig, paths, runs};
+use crate::chart::rig::{Drawn, Letters, Rig, paths, runs, settled};
 use crate::chart::scale::Rect;
 
 mod deck;
@@ -365,7 +364,7 @@ fn every_legend_stands_where_powerpoint_drew_it() {
         let rig = Rig::default();
         let space = Rig::chart_space(&chart_part(slide));
         let mut data = rig.read(&space);
-        settle(&mut data);
+        settled(&mut data);
         data.theme_line_width = Some(THEME_LINE);
         let [_, _, w, h] = numbers(&slide["frame"]).map(pt_px);
         let second = i + 1 >= SECOND_RUN;

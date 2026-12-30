@@ -183,13 +183,14 @@ impl Web {
         let text = axis_text(chart, axis)?;
         let turn = text.turn.filter(|turn| turn.abs() > f64::EPSILON);
         let mut out = Vec::new();
-        for (at, value) in value_labels(chart, scale) {
+        for (at, label) in value_labels(chart, scale) {
             let (x, y) = self.at(0, at);
+            let text = text.in_color(label.color);
             out.extend(if let Some(turn) = turn {
-                text.set_beside(chart, (turn, &[value.into()]), (x, y), false)?
+                text.set_beside(chart, (turn, &[label.text.into()]), (x, y), false)?
             } else {
                 let place = (x - chart.measure(&text.look, LABEL_GAP), text.centred(y));
-                chart.label(&text.look, &value, place, Anchor::End, None)?
+                chart.label(&text.look, &label.text, place, Anchor::End, None)?
             });
         }
         Ok(out)

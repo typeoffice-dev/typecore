@@ -110,7 +110,7 @@ pub(super) fn second_category_axis<'e>(
         .into_iter()
         .collect();
     let mut named = sub.clone();
-    name_categories(&mut named);
+    name_categories(&mut named, &chart.env.numbers);
     let sub_view = chart.with_data(&named).of_pair(AxisGroup::Secondary);
     let cat_count = sub_view.slots();
     marks.extend(category_tick_marks(

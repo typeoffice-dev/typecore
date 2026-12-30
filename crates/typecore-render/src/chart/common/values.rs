@@ -1,80 +1,21 @@
-//! Values as labels draw them, and series stacked and laid out in slots.
+//! The codes and the units values are written in, and series stacked and laid out in slots.
 
 use std::ptr;
 
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartGrouping, ChartSeries, PointName,
 };
-use typecore_units::float::det_powi;
 
+use super::numbers::{Numbers, Written};
+use super::unit_divisor;
 use crate::chart::combo::values_over;
-use crate::chart::dates::serial_text;
-use crate::chart::numfmt::format_number;
+use crate::chart::context::Chart;
 
-/// A value in the `General` format: the plain number in at most eleven characters, never
-/// abbreviated. PowerPoint 16.113 for Mac labelled a value axis with `General` numbers
-/// `2000` to `16000` and `200000` to `1600000`. A number of eleven or more integer digits
-/// is written in scientific notation (`1.5E+11`), and a fraction keeps as many decimals as
-/// the eleven characters leave.
-pub(crate) fn general_number(value: f64) -> String {
-    if !value.is_finite() {
-        return String::new();
-    }
-    let abs = value.abs();
-    if abs == 0.0 {
-        return String::from("0");
-    }
-    if !(1.0e-9..1.0e11).contains(&abs) {
-        let exponent = libm::log10(abs).floor() as i32;
-        let mantissa = value / det_powi(10.0, exponent);
-        let digits = trim_decimals(&format!("{mantissa:.5}"));
-        let sign = if exponent < 0 { '-' } else { '+' };
-        return format!("{digits}E{sign}{:02}", exponent.abs());
-    }
-    let integer_digits = if abs >= 1.0 {
-        libm::log10(abs).floor() as usize + 1
-    } else {
-        1
-    };
-    let decimals = 10usize.saturating_sub(integer_digits);
-    trim_decimals(&format!("{value:.decimals$}"))
-}
-
-/// `text` without the trailing zeros of its fraction, or its point.
-fn trim_decimals(text: &str) -> String {
-    if !text.contains('.') {
-        return text.to_owned();
-    }
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-/// A value drawn through a `c:numFmt` format code when there is one and it is inside the
-/// supported subset, and in the `General` format otherwise ([`general_number`]). `NaN` stands for
-/// the `#N/A` a cell holds and is written as it.
-pub(crate) fn value_text(value: f64, format_code: Option<&str>) -> String {
-    if value.is_nan() {
-        return "#N/A".to_owned();
-    }
-    if let Some(code) = format_code
-        && let Some(text) = format_number(code, value)
-    {
-        return text;
-    }
-    general_number(value)
-}
-
-/// `value`, a number a cell of `chart` holds or an axis over such cells writes, in the format `code`: a day or a time
-/// of day where the format writes one.
-pub(crate) fn cell_text(chart: &ChartData<'_>, value: f64, code: Option<&str>) -> String {
-    code.and_then(|code| serial_text(chart, code, value))
-        .unwrap_or_else(|| value_text(value, code))
-}
-
-/// `name`, which names a point of `chart`, as it is drawn: a number in the format of its cell.
-pub(crate) fn point_name(chart: &ChartData<'_>, name: PointName) -> String {
+/// `name`, which names a point of a chart, as it is drawn: a number in the format of its cell.
+pub(crate) fn point_name(numbers: &Numbers, name: PointName) -> String {
     match name {
         PointName::Text(text) => text,
-        PointName::Number { value, format } => cell_text(chart, value, format.as_deref()),
+        PointName::Number { value, format } => numbers.text(value, format.as_deref()),
     }
 }
 
@@ -102,16 +43,45 @@ pub(crate) fn stacking(chart: &ChartData<'_>) -> Stacking {
 /// The format code `axis` states for its labels; `None` where it states none, or takes that of the cells it is
 /// drawn from.
 pub(crate) fn stated_code<'a>(axis: &'a ChartAxis<'_>) -> Option<&'a str> {
-    let format = axis.number_format.as_ref()?;
-    (format.source_linked != Some(true)).then_some(format.format_code.as_str())
+    axis.number_format.as_ref()?.stated()
 }
 
-/// The format code of the labels of `axis`, a value axis of `chart`: the one it states, or that of the cells of
+/// What the ticks of a value axis are labelled by.
+pub(crate) struct TickNumbers<'c> {
+    numbers: &'c Numbers,
+    code: Option<&'c str>,
+    divisor: f64,
+}
+
+impl<'c> TickNumbers<'c> {
+    /// Those of `axis`, a value axis of `chart`, in its display units.
+    pub(crate) fn of(chart: &'c Chart<'_, '_>, axis: Option<&'c ChartAxis<'_>>) -> Self {
+        Self {
+            numbers: &chart.env.numbers,
+            code: axis_code(chart, axis),
+            divisor: unit_divisor(axis),
+        }
+    }
+
+    /// The same, the values divided by `divisor`.
+    pub(crate) fn divided_by(self, divisor: f64) -> Self {
+        Self { divisor, ..self }
+    }
+
+    /// The label of the tick at `value`.
+    pub(crate) fn label(&self, value: f64) -> Written {
+        self.numbers.on_axis(value / self.divisor, self.code)
+    }
+}
+
+/// The format code of the labels of `axis`, a value axis of `chart`: the one it states, or that of the first cell of
 /// the first series over it, but `0%` where its charts stack to the whole.
 ///
 /// PowerPoint 16.114 for Mac wrote 0% to 120% beside percent-stacked columns and lines whose axis said
 /// `General` linked to the source (`testing/powerpoint-probes/chart-drawing`, `errors`), and 5.00 to 35.00
-/// beside columns of cells in `0.00` whose axis said `General` or `0` linked to them (`dates`).
+/// beside columns of cells in `0.00` whose axis said `General` or `0` linked to them (`dates`). The first cell's own
+/// format comes before that of all of them, and a format an axis has linked to cells that state none is not used
+/// (`testing/powerpoint-probes/number-formats`).
 pub(crate) fn axis_code<'a>(
     chart: &'a ChartData<'_>,
     axis: Option<&'a ChartAxis<'_>>,
@@ -123,14 +93,10 @@ pub(crate) fn axis_code<'a>(
     if of_shares(chart, axis) {
         return Some("0%");
     }
-    let own = axis
-        .number_format
-        .as_ref()
-        .map(|format| format.format_code.as_str());
-    cells_code(chart, axis).or(own)
+    cells_code(chart, axis)
 }
 
-/// The format code of the cells of the first series over `axis`, a value axis of `chart`: of its values, or of its
+/// The format code of the first cell of the first series over `axis`, a value axis of `chart`: of its values, or of its
 /// X values where the axis runs across a scatter or a bubble chart.
 fn cells_code<'a>(chart: &'a ChartData<'_>, axis: &ChartAxis<'_>) -> Option<&'a str> {
     let is_one_of = |axes: [&Option<ChartAxis<'_>>; 2]| {
@@ -141,14 +107,14 @@ fn cells_code<'a>(chart: &'a ChartData<'_>, axis: &ChartAxis<'_>) -> Option<&'a 
         return chart
             .series
             .iter()
-            .find_map(|series| series.x_format.as_deref());
+            .find_map(|series| series.x_formats.at(0));
     }
     let pair = pair_of(chart, axis);
     let mut over = chart.series.iter().filter(|series| {
         let own = series.axis_group.unwrap_or_default();
         !chart.is_combo || values_over(chart, own) == pair
     });
-    over.next()?.value_format.as_deref()
+    over.next()?.value_formats.at(0)
 }
 
 /// The pair of axes of `chart` the value axis `axis` belongs to.

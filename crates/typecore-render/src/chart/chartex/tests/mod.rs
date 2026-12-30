@@ -5,6 +5,7 @@
 mod drawing;
 mod layout;
 mod limits;
+mod numbers;
 mod readings;
 mod readings_box_labels;
 mod readings_box_labels_probe;
@@ -30,6 +31,7 @@ use typecore_text::chart::ChartTheme;
 
 use super::chart_items;
 use crate::chart::PAGE_POINTS;
+use crate::chart::common::numbers::Numbers;
 use crate::chart::context::{Env, Sink};
 use crate::chart::picture::MAX_CHART_COPIES;
 use crate::chart::rig::{DRAWING_DEFAULTS, Document};
@@ -97,6 +99,7 @@ impl Rig {
             ui_language: self.ui_language,
             marks: None,
             places: RefCell::default(),
+            numbers: Numbers::extended(self.document.default_language()),
             names: OnceCell::new(),
             sink: RefCell::new(Sink {
                 list: &mut list,

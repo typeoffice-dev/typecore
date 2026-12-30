@@ -5,8 +5,8 @@ use typecore_model::chart::{
     RadarStyle,
 };
 
-use super::{held, joined, runs, settle};
-use crate::chart::rig::{Rig, chart_data, runs as texts, series, stroked};
+use super::{held, joined, runs};
+use crate::chart::rig::{Rig, chart_data, runs as texts, series, settled, stroked};
 
 const BLANK: f64 = f64::NAN;
 
@@ -21,8 +21,8 @@ fn chart<'a>(kind: ChartType, policy: Option<DisplayBlanksAs>) -> ChartData<'a> 
     c
 }
 
-fn settled(mut data: ChartData<'_>) -> (Vec<Option<f64>>, [bool; 2]) {
-    settle(&mut data);
+fn held_after(mut data: ChartData<'_>) -> (Vec<Option<f64>>, [bool; 2]) {
+    settled(&mut data);
     let s = &data.series[0];
     (held(&s.values), [joined(&data, s, 1), joined(&data, s, 3)])
 }
@@ -34,7 +34,7 @@ fn points(blank: Option<f64>, lacking: Option<f64>) -> Vec<Option<f64>> {
 
 #[test]
 fn a_line_leaves_a_blank_as_the_chart_states_and_runs_past_a_value_not_available() {
-    let line = |policy| settled(chart(ChartType::Line, policy));
+    let line = |policy| held_after(chart(ChartType::Line, policy));
     let zero = Some(0.0);
     assert_eq!(line(None), (points(zero, None), [false, true]));
     assert_eq!(
@@ -51,10 +51,10 @@ fn a_line_leaves_a_blank_as_the_chart_states_and_runs_past_a_value_not_available
     );
     let mut as_blank = chart(ChartType::Line, Some(DisplayBlanksAs::Gap));
     as_blank.not_available_as_blank = Some(true);
-    assert_eq!(settled(as_blank), (points(None, None), [false, false]));
+    assert_eq!(held_after(as_blank), (points(None, None), [false, false]));
     let mut as_blank = chart(ChartType::Line, None);
     as_blank.not_available_as_blank = Some(true);
-    assert_eq!(settled(as_blank).0, points(zero, zero));
+    assert_eq!(held_after(as_blank).0, points(zero, zero));
 }
 
 #[test]
@@ -68,14 +68,14 @@ fn a_stacked_line_and_every_area_but_one_left_open_draw_zero() {
         ] {
             let mut c = chart(kind, Some(policy));
             c.grouping = Some(grouping);
-            assert_eq!(settled(c).0, zeros, "{kind:?} {grouping:?} {policy:?}");
+            assert_eq!(held_after(c).0, zeros, "{kind:?} {grouping:?} {policy:?}");
         }
         let mut deep = chart(ChartType::Area, Some(policy));
         deep.three_d = true;
-        assert_eq!(settled(deep).0, zeros, "a 3D area");
-        assert_eq!(settled(chart(ChartType::Surface, Some(policy))).0, zeros);
+        assert_eq!(held_after(deep).0, zeros, "a 3D area");
+        assert_eq!(held_after(chart(ChartType::Surface, Some(policy))).0, zeros);
     }
-    let area = |policy| settled(chart(ChartType::Area, Some(policy))).0;
+    let area = |policy| held_after(chart(ChartType::Area, Some(policy))).0;
     assert_eq!(area(DisplayBlanksAs::Span), zeros);
     assert_eq!(area(DisplayBlanksAs::Zero), zeros);
     assert_eq!(area(DisplayBlanksAs::Gap), points(None, None));
@@ -86,7 +86,7 @@ fn a_filled_radar_runs_to_its_centre_at_a_blank_unless_the_chart_spans_it() {
     let filled = |policy| {
         let mut c = chart(ChartType::Radar, policy);
         c.radar_style = Some(RadarStyle::Filled);
-        settled(c).0
+        held_after(c).0
     };
     let zeros = points(Some(0.0), Some(0.0));
     assert_eq!(filled(None), zeros);
@@ -101,7 +101,7 @@ fn a_blank_place_across_is_zero_only_where_the_chart_states_it() {
         let mut c = chart(ChartType::Scatter, Some(policy));
         c.series[0].values = vec![1.0; 5];
         c.series[0].x_values = Some(vec![1.0, BLANK, 3.0, BLANK, 5.0]);
-        settle(&mut c);
+        settled(&mut c);
         held(c.series[0].x_values.as_deref().unwrap_or_default())
     };
     let xs = |blank| vec![Some(1.0), blank, Some(3.0), None, Some(5.0)];
@@ -113,10 +113,10 @@ fn a_blank_place_across_is_zero_only_where_the_chart_states_it() {
 fn a_3d_line_ends_at_a_blank_and_a_line_with_a_data_table_does_not() {
     let mut deep = chart(ChartType::Line, Some(DisplayBlanksAs::Span));
     deep.three_d = true;
-    assert_eq!(settled(deep).1, [false, false]);
+    assert_eq!(held_after(deep).1, [false, false]);
     let mut tabled = chart(ChartType::Line, Some(DisplayBlanksAs::Gap));
     tabled.data_table = Some(ChartDataTable::default());
-    assert_eq!(settled(tabled).1, [true, true]);
+    assert_eq!(held_after(tabled).1, [true, true]);
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn a_line_is_drawn_in_its_runs() {
         c.series[0].values[1] = 20.0;
         c.series[0].blanks = vec![3];
         c.series[0].marker = None;
-        settle(&mut c);
+        settled(&mut c);
         let items = Rig::default().draw(&c, 960.0, 540.0);
         stroked(&items, "C00000")
             .iter()
@@ -180,7 +180,7 @@ fn a_bar_chart_labels_a_value_not_available() {
         show_value: Some(true),
         ..ChartDataLabels::default()
     });
-    settle(&mut c);
+    settled(&mut c);
     let items = Rig::default().draw_text(&c, 960.0, 540.0);
     let labels: Vec<String> = texts(&items).iter().map(|r| r.text.clone()).collect();
     assert_eq!(

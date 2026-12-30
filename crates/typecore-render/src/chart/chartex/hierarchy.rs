@@ -13,7 +13,6 @@ use typecore_text::drawn::label::Anchor;
 use super::MAX_LEAVES;
 use super::look::{Area, LegendEntry, Look, PX_PER_PT, ascent, centred_baseline, line_height};
 use super::squarify::squarify;
-use crate::chart::common::value_text;
 use crate::error::RenderError;
 use crate::spec::FillSpec;
 
@@ -280,12 +279,12 @@ impl Look<'_, '_, '_> {
         }
         if visibility.value == Some(true) {
             // The labels' own `cx:numFmt` first, as a column's and a box's take it
-            // (`columns::label_code`); not read on a hierarchy.
+            // (`columns::label_code`): `testing/powerpoint-probes/number-formats`, `extended`.
             let code = own
                 .and_then(|f| f.format_code.as_deref())
                 .or(labels.format.format_code.as_deref())
                 .or(leaves.series.points.format_code.as_deref());
-            parts.push(value_text(node.value, code));
+            parts.push(self.env.numbers.text(node.value, code));
         }
         (!parts.is_empty()).then(|| parts.join(&separator))
     }

@@ -12,6 +12,7 @@ use typecore_text::chart::TitleKind;
 
 use super::named;
 use crate::chart::common::labels::{PointFacts, PointLabel, resolve_point_label};
+use crate::chart::common::numbers::Numbers;
 use crate::chart::dates::{DATES_PAST_PAGE, DateAxis};
 use crate::chart::frame::chart_items;
 use crate::chart::rig::{Rig, body, chart_data, numbered, runs};
@@ -71,17 +72,14 @@ fn a_label_filled_from_its_fields_is_cut() {
         fields: [Arc::default(), Arc::default()],
         range: None,
         cell: None,
+        series_name: Some("n".repeat(100)),
         layout: None,
     };
-    let name = "n".repeat(100);
-    let facts = PointFacts {
-        series_name: Some(&name),
-        ..PointFacts::default()
-    };
-    let drawn = label.text(&facts).expect("a text");
+    let drawn = label.text(&PointFacts::default(), &Numbers::default());
+    let drawn = drawn.expect("a text");
     // Each field takes one beside its characters.
     let whole = LABEL_CHARACTERS / 101;
-    assert_eq!(drawn.len(), LABEL_CHARACTERS - whole - 1);
+    assert_eq!(drawn.text.len(), LABEL_CHARACTERS - whole - 1);
 }
 
 /// The settings of a series are shared by its points, and each point finds its own among them.

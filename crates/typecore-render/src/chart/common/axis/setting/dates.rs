@@ -45,7 +45,7 @@ impl Names {
     ) -> TakenStep {
         let slot = room.share();
         let line = text.line();
-        let first = shown(&[dates.first_label(chart.empty)]);
+        let first = shown(&[dates.first_label(&chart.env.numbers, chart.empty)]);
         let setter = Setter {
             chart,
             text,

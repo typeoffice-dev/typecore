@@ -11,14 +11,13 @@ pub(crate) mod label_key;
 pub(crate) mod labels;
 pub(crate) mod legend;
 pub(crate) mod line;
+pub(crate) mod numbers;
 pub(crate) mod smooth;
 pub(crate) mod stroke;
 pub(crate) mod values;
 pub(crate) mod within;
 
 use typecore_model::chart::{ChartAxis, TickMark};
-
-pub(crate) use values::value_text;
 
 use crate::chart::scale::display_unit;
 

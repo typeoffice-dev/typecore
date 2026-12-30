@@ -127,6 +127,17 @@ pub struct NumberFormat {
     pub source_linked: Option<bool>,
 }
 
+impl NumberFormat {
+    /// The code its numbers are written by; `None` where they take that of their cells.
+    ///
+    /// PowerPoint 16.114 for Mac wrote the numbers of axes and labels by the code stated beside `sourceLinked="0"` alone:
+    /// one left without the attribute follows its cells as one under `sourceLinked="1"` does
+    /// (`testing/powerpoint-probes/number-formats` of the `TypeSlides` builder).
+    pub fn stated(&self) -> Option<&str> {
+        (self.source_linked == Some(false)).then_some(self.format_code.as_str())
+    }
+}
+
 /// `c:dispUnits`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DisplayUnits<'a> {
