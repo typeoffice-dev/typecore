@@ -1,8 +1,12 @@
 //! A raised shape with a line, against PowerPoint 16.114's pictures of
 //! rectangles 150 by 80 pt under `threePt` from the top, 300 pixels an inch.
 
+use std::slice;
+
 use super::super::slope::colour_at;
 use super::*;
+use crate::effects::items_bbox;
+use crate::spec::line::{Compound, DashStyle, LineFill};
 
 /// One pixel of the pictures, in px.
 const DOT: f64 = 96.0 / 300.0;
@@ -47,6 +51,31 @@ fn bevelled(points: f64) -> ShapeSpec {
         bevel_top: Some(bevel(a::BevelPresetType::Circle, points)),
         ..ShapeSpec::default()
     }
+}
+
+/// `line` as a file states it.
+fn stated(line: Line) -> OutlineSpec {
+    OutlineSpec {
+        width: line.width,
+        fill: LineFill::Solid(line.colour),
+        dash: DashStyle::Solid,
+        custom_dash: None,
+        cap: None,
+        join: None,
+        miter_limit: Some(line.miter_limit),
+        compound: Compound::Single,
+        inset: false,
+        head: None,
+        tail: None,
+    }
+}
+
+/// The sides of the turned rectangle as deep as [`deep`] of `colour`, with `line`.
+fn turned_sides(colour: Option<ResolvedColor>, line: Option<Line>) -> Vec<(Seen, ResolvedColor)> {
+    let line = line.map(stated);
+    let paint = (&blue(), line.as_ref());
+    let items = composed(&turned(), &deep(colour), paint, &rect(W, H), (W, H));
+    sides(seen(solid_in(&items).expect("a solid"), rgb(0x44_72C4)))
 }
 
 fn deep(colour: Option<ResolvedColor>) -> ShapeSpec {
@@ -167,37 +196,32 @@ fn a_bevel_narrower_than_the_line_is_the_line_alone() {
 }
 
 #[test]
-fn a_half_clear_line_is_clear_up_to_a_point_from_the_edge() {
-    // Black, half clear, 12 pt on white: half opaque for 20.8 pixels from
-    // the outer side, the line over the fill to 50, the fill from there.
-    let path = rect(W, H);
+fn a_half_clear_line_shows_the_fill_up_to_a_point_past_the_edge() {
+    // Black, half clear, 12 pt on white: PowerPoint drew it half opaque for 20.8 pixels from its
+    // outer side, over the fill to 50, and the fill from there.
     let black = ResolvedColor::new(Rgb::new(0, 0, 0), 0.5);
     let white = FillSpec::Solid(rgb(0xFF_FFFF));
-    let out = draw_lined(
-        &three_pt(),
-        Some(&bevelled(15.0)),
-        (&white, Some(line(12.0, black))),
-        &path,
-        (W, H),
-    );
-    assert!((top_at(&out, 10.0).alpha - 0.5).abs() < 1e-9);
-    assert!((top_at(&out, 19.0).alpha - 0.5).abs() < 1e-9);
-    for (dots, want) in [(25.5, 0x9B_9B9B), (38.5, 0xC8_C8C8), (48.5, 0xB4_B4B4)] {
-        let got = top_at(&out, dots);
-        assert!((got.alpha - 1.0).abs() < 1e-9, "{dots}: {got:?}");
-        assert!(near(got, want, 14), "{dots}: {got:?}");
-    }
-    assert!(near(top_at(&out, 55.0), 0xFF_FFFF, 2));
-    // The clear part lies over the page, not over the flat face, and no
-    // side shows through it: seen from the front they stand edge on.
-    assert!(out.face_clip.is_some());
-    assert!(paths(&out.behind).is_empty());
-    // The seam of the part next to it is in that part's own colour.
-    let strips = paths(&out.over);
-    let Some(Paint::Linear(seam)) = strips[1].stroke.as_ref().map(|s| &s.paint) else {
-        panic!("an opaque part closes its seams");
+    let stated = stated(line(12.0, black));
+    let paint = (&white, Some(&stated));
+    let items = composed(&three_pt(), &bevelled(15.0), paint, &rect(W, H), (W, H));
+    let [Item::Warp(warp)] = &items[..] else {
+        panic!("one drawing over its solid: {items:?}");
     };
-    assert!(seam.stops.as_slice().iter().all(|s| s.color.alpha >= 1.0));
+    let [fill, line] = &warp.source().items[..] else {
+        panic!("the fill and the line over it: {:?}", warp.source().items);
+    };
+    let fill = items_bbox(slice::from_ref(fill)).expect("a fill");
+    let past = 8.0 - 20.8 * DOT;
+    for got in [-fill.x, -fill.y, fill.right() - W, fill.bottom() - H] {
+        assert!((got - past).abs() < DOT / 10.0, "{got} for {past}");
+    }
+    let line = paths(slice::from_ref(line));
+    let stroke = line[0].stroke.as_ref().expect("a line");
+    assert!((stroke.width() - 50.0 * DOT).abs() < 1e-9);
+    let Paint::Solid(colour) = stroke.paint else {
+        panic!("one colour: {:?}", stroke.paint);
+    };
+    assert!((colour.alpha - 0.5).abs() < 1e-9);
 }
 
 #[test]
@@ -261,47 +285,34 @@ fn a_hole_s_bevel_runs_into_the_solid() {
 
 #[test]
 fn an_extrusion_takes_the_line_s_colour_where_it_states_none() {
-    let path = rect(W, H);
-    let side = |line: Option<Line>| {
-        let out = draw_lined(&turned(), Some(&deep(None)), (&blue(), line), &path, (W, H));
-        fills(&out.behind)
-    };
-    let (plain, lined) = (side(None), side(Some(green(6.0))));
-    assert!(plain.iter().any(|c| near(*c, 0x08_0E18, 4)), "{plain:?}");
-    assert!(lined.iter().any(|c| near(*c, 0x0D_1408, 4)), "{lined:?}");
+    let plain = turned_sides(None, None);
+    let lined = turned_sides(None, Some(green(6.0)));
+    for (sides, want) in [(plain, 0x08_0E18), (lined, 0x0D_1408)] {
+        assert_eq!(sides.len(), 1, "{sides:?}");
+        assert!(near(sides[0].1, want, 4), "{sides:?}");
+    }
 }
 
 #[test]
 fn a_clear_line_shows_the_far_side_lit_from_outside() {
-    let path = rect(W, H);
     let orange = Some(rgb(0xED_7D31));
-    let sides = |line: Line| {
-        let out = draw_lined(
-            &turned(),
-            Some(&deep(orange)),
-            (&blue(), Some(line)),
-            &path,
-            (W, H),
-        );
-        out.behind
-    };
-    let opaque = fills(&sides(green(6.0)));
-    assert_eq!(opaque.len(), 1, "an opaque line hides it");
+    let opaque = turned_sides(orange, Some(green(6.0)));
+    assert_eq!(opaque.len(), 1, "an opaque line hides it: {opaque:?}");
     let clear = Line {
         colour: ResolvedColor::new(rgb(0x70_AD47).rgb, 0.5),
         ..green(6.0)
     };
-    let behind = sides(clear);
-    // Cut to the front, through which alone it is seen; the sides above and
-    // below stand edge on and are not drawn.
-    let Some(Item::Group(far)) = behind.first() else {
-        panic!("the far side is cut to the front: {behind:?}");
-    };
-    assert!(far.clip.is_some());
-    assert_eq!(far.items.len(), 1);
-    let seen = fills(&behind);
-    assert!(seen.iter().any(|c| near(*c, 0x8A_491C, 6)), "{seen:?}");
-    assert!(seen.iter().any(|c| near(*c, 0x1C_0E06, 4)), "{seen:?}");
+    // The sides above and below stand edge on and are not drawn.
+    let sides = turned_sides(orange, Some(clear));
+    assert_eq!(sides.len(), 2, "{sides:?}");
+    for want in [0x8A_491C, 0x1C_0E06] {
+        assert!(
+            sides
+                .iter()
+                .any(|(side, c)| side.beneath && near(*c, want, 6)),
+            "{sides:?}"
+        );
+    }
 }
 
 #[test]

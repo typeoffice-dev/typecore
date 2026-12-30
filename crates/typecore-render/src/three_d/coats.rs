@@ -15,7 +15,7 @@ use typecore_draw::{
     Stroke,
 };
 
-use super::bevel::{SEAM, inset_of, lerp, opaque};
+use super::bevel::{SEAM, inset_of, opaque};
 use super::body::facing;
 use super::budget::{self, Solids};
 use super::contour::contour_of;
@@ -73,10 +73,8 @@ pub(crate) fn coated(
     let stage = Stage::of(three_d, outline.width, outline.height);
     let face = stage.face_shade();
     let bevel = three_d.shape.bevel_top.as_ref();
-    let cut = Cut::of(three_d, outline, bevel.is_some(), false, solids)?.filter(|cut| {
-        let lined = outline.line.is_some();
-        solids.take(budget::planes(three_d, cut, [bevel, None], false, lined))
-    });
+    let cut = Cut::of(three_d, outline, bevel.is_some(), false, solids)?
+        .filter(|cut| solids.take(budget::flat(cut)));
     let Some(cut) = cut else {
         return on_layers(coats, |coats| lit(drawn_by(coats), Some(face)));
     };
@@ -189,6 +187,11 @@ impl Band<'_> {
         }
         Ok(out)
     }
+}
+
+/// The point `f` of the way from `a` to `b`.
+fn lerp(a: (f64, f64), b: (f64, f64), f: f64) -> (f64, f64) {
+    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
 }
 
 /// A coat as the bevel shows it.

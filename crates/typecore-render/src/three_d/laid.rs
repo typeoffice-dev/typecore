@@ -17,16 +17,15 @@ use super::contour::{contour, contour_of};
 use super::look::{Look, Reach};
 use super::open::Open;
 use super::outline::{Cut, Outline};
-use super::planes::{self, Behind, Planes, SKIRT};
-use super::relief::Relief;
+use super::planes::{self, Behind, Edge, Planes, SKIRT};
 use super::scene::Stage;
 use super::sheen::face_light;
-use super::sides::projected_path;
-use super::spec::ThreeD;
-use super::surface::{clipped, lit, smooth_clip};
+use super::spec::{BevelSpec, ThreeD};
+use super::surface::{clipped, lit, projected_path, smooth_clip};
 use crate::effects::{grown as wider, items_bbox};
 use crate::error::RenderError;
 use crate::polygons::{Polygon, path_of, polygons};
+use crate::spec::FillSpec;
 
 /// How far past the box of what a shape paints flat its picture reaches, in px: two pixels of the
 /// 300 to the inch PowerPoint 16.114 draws a solid in for its PDF.
@@ -79,6 +78,42 @@ pub(super) fn laid(
     Ok(sheet(three_d, &stage, drawing, size)?)
 }
 
+/// `drawing`, all of the one colour `outline` is filled with and none of it short of its edge, over
+/// the solid `three_d` raises from it before `stage`'s camera, which moves depth on the page.
+/// `None` where the solid is made of more planes than `solids` has left.
+pub(super) fn raised(
+    three_d: &ThreeD,
+    stage: &Stage,
+    outline: &Outline<'_>,
+    drawing: Vec<Item>,
+    solids: &mut Solids<'_>,
+) -> Result<Option<Vec<Item>>, DrawError> {
+    let Some(mut cut) = Cut::of(three_d, outline, true, true, solids)? else {
+        return Ok(None);
+    };
+    let solid = Raised {
+        three_d,
+        outline,
+        open: None,
+        stage,
+        outlines: mem::take(&mut cut.fine),
+        cut: &cut,
+        size: (outline.width, outline.height),
+    };
+    let Some(area) = boxed(&solid.outlines) else {
+        return Ok(Some(Vec::new()));
+    };
+    let clear = matches!(outline.fill, FillSpec::Solid(colour) if colour.alpha < 1.0);
+    let sides = three_d.shape.extrusion_color;
+    let sides = sides.map_or(PlanePaint::Drawing, PlanePaint::Colour);
+    let Some(planes) = solid.planes(clear, sides, solids)? else {
+        return Ok(None);
+    };
+    let mut items = over(planes, drawing, area)?;
+    items.extend(solid.contour()?);
+    Ok(Some(items))
+}
+
 /// `drawing`, flat in a box of `size`, on a scene that raises nothing: lit as a sheet of paper is
 /// and seen as `stage`'s camera shows it.
 pub(super) fn sheet(
@@ -99,7 +134,12 @@ pub(super) fn sheet(
     };
     let area = wider(shown, SKIRT);
     let light = face_light(stage, &[corners(shown).to_vec()], size)?;
-    let mut planes = Planes::new(&stage.projection, size, Behind::Nothing);
+    let mut planes = Planes::new(
+        &stage.projection,
+        size,
+        PlanePaint::Drawing,
+        Behind::Nothing,
+    );
     planes.face(&[corners(area).to_vec()], stage.plane, light);
     over(planes.solid()?, drawing, area)
 }
@@ -138,16 +178,6 @@ struct Raised<'a> {
     /// The outlines of the solid, each run so that it faces out of it on the left.
     outlines: Vec<Polygon>,
     size: (f64, f64),
-}
-
-/// A bevel of a solid seen in depth.
-struct Edge<'a> {
-    relief: Relief<'a>,
-    /// Its depth at the outline and at its inner side.
-    depths: (f64, f64),
-    cuts: Vec<f64>,
-    /// Whether it lies around the face the camera sees.
-    around_face: bool,
 }
 
 impl Raised<'_> {
@@ -206,77 +236,115 @@ impl Raised<'_> {
         list: &mut DisplayList,
         solids: &mut Solids<'_>,
     ) -> Result<Option<Vec<Item>>, RenderError> {
-        let (shape, stage) = (&self.three_d.shape, self.stage);
-        let top = shape.bevel_top.as_ref().map_or(0.0, |b| b.height);
-        let back = -top - shape.extrusion;
-        let edges: Vec<Edge<'_>> = [
-            (shape.bevel_top.as_ref(), false, (-top, 0.0)),
-            (
-                shape.bevel_bottom.as_ref(),
-                true,
-                (back, -self.three_d.depth()),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(bevel, behind, depths)| {
-            let bevel = bevel?;
-            let relief = stage.relief(bevel, self.outline, behind, depths.1);
-            (relief.width() > 0.0).then(|| Edge {
-                cuts: planes::cuts(&relief, bevel.height),
-                around_face: behind != stage.front,
-                relief,
-                depths,
-            })
-        })
-        .collect();
-        let sides = usize::from(shape.extrusion > 0.0);
-        // An edge of a bevel turns twice for each that ends beside it.
-        let across = edges.iter().map(|edge| edge.cuts.len() + 1).sum::<usize>() + sides;
         let Some(area) = boxed(&self.outlines) else {
             return Ok(Some(Vec::new()));
         };
+        let Some(planes) = self.planes(look.is_clear(), self.side_paint(look), solids)? else {
+            return Ok(None);
+        };
+        let drawing = look.drawn(&self.reach(area)?, list, solids.notes)?;
+        let mut items = over(planes, drawing, area)?;
+        items.extend(self.contour()?);
+        Ok(Some(items))
+    }
+
+    /// The planes of the solid as a camera that moves depth on the page sees them, its sides
+    /// showing `sides`, where the drawing over it is `clear` or hides what lies behind it. `None`
+    /// where `solids` has too few left.
+    fn planes(
+        &self,
+        clear: bool,
+        sides: PlanePaint,
+        solids: &mut Solids<'_>,
+    ) -> Result<Option<Option<Solid>>, DrawError> {
+        let (shape, stage) = (&self.three_d.shape, self.stage);
+        let edges = self.edges();
+        // An edge of a bevel turns twice for each that ends beside it.
+        let walls = usize::from(shape.extrusion > 0.0);
+        let across = edges.iter().map(|(_, edge)| edge.profile.len() + 1);
+        let across = across.sum::<usize>() + walls;
         if !solids.take_item(budget::laid(&self.outlines, across)) {
             return Ok(None);
         }
         let behind = if stage.lighting.translucent() {
             Behind::All
-        } else if shape.extrusion_color.is_some_and(|c| c.alpha >= 1.0) && look.is_clear() {
+        } else if shape.extrusion_color.is_some_and(|c| c.alpha >= 1.0) && clear {
             Behind::Sides
         } else {
             Behind::Nothing
         };
-        let mut planes = Planes::new(&stage.projection, self.size, behind);
+        let mut planes = Planes::new(&stage.projection, self.size, PlanePaint::Drawing, behind);
         let mut face = None;
-        for edge in &edges {
-            let ends = planes.bevel(&self.outlines, &edge.relief, edge.depths, &edge.cuts)?;
-            if edge.around_face {
+        for (front, edge) in &edges {
+            let ends = planes.bevel(&self.outlines, edge)?;
+            if *front == stage.front {
                 let Some(within) = inside(ends, solids)? else {
                     return Ok(None);
                 };
                 face = Some(within);
             }
         }
-        if sides > 0 {
-            planes.sides(
-                &self.outlines,
-                (-top, back),
-                &stage.lighting,
-                self.side_paint(look),
-            );
+        if walls > 0 {
+            planes.sides(&self.outlines, self.walls(), &stage.lighting, sides)?;
         }
         let face = face.as_ref().unwrap_or(&self.outlines);
         if !face.is_empty() {
             planes.face(face, stage.plane, face_light(stage, face, self.size)?);
         }
-        let drawing = look.drawn(&self.reach(area)?, list, solids.notes)?;
-        let mut items = over(planes.solid()?, drawing, area)?;
-        // The contour follows the outline where it lies in depth.
-        let edge = if stage.front { -top } else { back };
-        let (w, h) = self.size;
-        if let Some(path) = projected_path(&self.cut.strokes, &stage.projection, edge, w, h)? {
-            items.extend(contour(self.three_d, &[&path])?);
+        planes.solid().map(Some)
+    }
+
+    /// The bevels of the solid in depth, each with whether it lies around the front.
+    fn edges(&self) -> Vec<(bool, Edge<'_>)> {
+        let shape = &self.three_d.shape;
+        let bevels = [
+            (true, shape.bevel_top.as_ref()),
+            (false, shape.bevel_bottom.as_ref()),
+        ];
+        bevels
+            .into_iter()
+            .filter_map(|(front, bevel)| Some((front, self.edge(front, bevel?)?)))
+            .collect()
+    }
+
+    /// The bevel `bevel` in depth, around the `front` or the back; `None` for one of no width.
+    fn edge<'e>(&'e self, front: bool, bevel: &'e BevelSpec) -> Option<Edge<'e>> {
+        let plane = self.three_d.plane(front);
+        let relief = self.stage.relief(bevel, self.outline, !front, plane);
+        if relief.width() <= 0.0 {
+            return None;
         }
-        Ok(Some(items))
+        let (highest, up) = if front {
+            (0.0, 1.0)
+        } else {
+            (-self.three_d.depth(), -1.0)
+        };
+        let profile = relief.profile().into_iter();
+        let profile = profile.map(|(at, height)| (at, height.mul_add(up, highest)));
+        Some(Edge {
+            profile: profile.collect(),
+            relief,
+            up,
+        })
+    }
+
+    /// The depths the sides of the extrusion run between: from the outline of the top bevel to
+    /// that of the bottom one.
+    fn walls(&self) -> (f64, f64) {
+        let shape = &self.three_d.shape;
+        let near = -shape.bevel_top.as_ref().map_or(0.0, |bevel| bevel.height);
+        (near, near - shape.extrusion)
+    }
+
+    /// The contour of the solid in depth, along the outline of the bevel nearer the viewer.
+    fn contour(&self) -> Result<Vec<Item>, DrawError> {
+        let (near, far) = self.walls();
+        let edge = if self.stage.front { near } else { far };
+        let (w, h) = self.size;
+        match projected_path(&self.cut.strokes, &self.stage.projection, edge, w, h)? {
+            Some(path) => contour(self.three_d, &[&path]),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// What the sides show: the extrusion's own colour, else what the shape shows at its edge.

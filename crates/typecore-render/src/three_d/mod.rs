@@ -22,10 +22,8 @@
 //!
 //! # What it does not do
 //!
-//! Under a perspective camera the face's text, and the bevel of a shape in
-//! one colour, keep the nearest affine matrix. Straight on a bevel lies
-//! flat on its face, the sides run the whole depth, and `a:bevelB` is drawn
-//! only when the camera shows the back.
+//! Under a perspective camera the text on a face keeps the nearest affine
+//! matrix.
 
 mod backdrop;
 mod bevel;
@@ -44,7 +42,6 @@ mod planes;
 mod relief;
 mod scene;
 mod sheen;
-mod sides;
 mod slope;
 pub mod spec;
 mod surface;
@@ -60,9 +57,12 @@ use typecore_draw::{Affine, DrawError, Group, Item, Path};
 
 use crate::spec::FillSpec;
 use camera::Projection;
-use laid::sheet;
+use laid::{raised, sheet};
+use look::past_edge;
 use scene::{Stage, scene};
+use spec::BevelSpec;
 use surface::{clipped, lit, smooth_clip};
+use table::bevel_heights;
 
 pub(crate) use backdrop::Backdrop;
 pub use body::Line;
@@ -83,12 +83,10 @@ impl ThreeD {
     pub(crate) fn face_transform(&self, w: f64, h: f64) -> Option<Affine> {
         let projection = Projection::of(&self.scene, self.placing, w, h);
         let front = projection.shows_front();
-        if projection.is_perspective() || !front {
-            Some(Affine::new(projection.plane_matrix(
-                w,
-                h,
-                self.plane(front),
-            )))
+        let plane = self.plane(front);
+        let moved = plane != 0.0 && projection.turns_depth();
+        if projection.is_perspective() || !front || moved {
+            Some(Affine::new(projection.plane_matrix(w, h, plane)))
         } else {
             projection.face_matrix(w, h).map(Affine::new)
         }
@@ -125,7 +123,7 @@ impl ThreeD {
         stage.front && !turned && !stage.lighting.translucent()
     }
 
-    /// How far the extrusion and both bevels reach behind the face.
+    /// How far the extrusion and both bevels reach behind the highest place of the front.
     fn depth(&self) -> f64 {
         let s = &self.shape;
         s.extrusion
@@ -133,10 +131,20 @@ impl ThreeD {
             + s.bevel_bottom.as_ref().map_or(0.0, |b| b.height)
     }
 
-    /// The plane of the face the camera sees: the front, or the back as
-    /// far back as the extrusion and both bevels reach.
+    /// The plane of the face the camera sees, the front or the back: as far
+    /// below the highest place of the bevel around it as that ends.
     fn plane(&self, front: bool) -> f64 {
-        if front { 0.0 } else { -self.depth() }
+        let below = |bevel: &Option<BevelSpec>| {
+            bevel.as_ref().map_or(0.0, |bevel| {
+                let end = bevel_heights(&bevel.preset).last();
+                end.map_or(0.0, |(_, height)| height * bevel.height)
+            })
+        };
+        if front {
+            below(&self.shape.bevel_top)
+        } else {
+            -self.depth() - below(&self.shape.bevel_bottom)
+        }
     }
 }
 
@@ -151,8 +159,8 @@ pub(crate) fn on_sheet(
 }
 
 /// `face`, the items painting the flat `path` (its fill in `fill`) in a box `w` by `h` px,
-/// drawn inside `three_d`'s scene: the sides behind it, the face lit, its bevel over it. For
-/// a drawing that is no shape, such as a chart's 3D bubble.
+/// drawn inside `three_d`'s scene: over its solid where the camera moves depth on the page, else
+/// lit with its bevel over it. For a drawing that is no shape, such as a chart's 3D bubble.
 pub(crate) fn lit_face(
     three_d: &ThreeD,
     path: &Path,
@@ -183,17 +191,24 @@ pub(crate) fn lit_in(
     face: Vec<Item>,
     solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, DrawError> {
+    let size = (outline.width, outline.height);
+    let stage = Stage::of(three_d, size.0, size.1);
+    if three_d.is_solid() && stage.in_depth {
+        let past = past_edge(face.clone())?;
+        return match raised(three_d, &stage, outline, past, solids)? {
+            Some(items) => Ok(items),
+            None => sheet(three_d, &stage, face, size),
+        };
+    }
     let scene = scene(three_d, outline, solids)?;
-    let mut out = scene.behind;
     let mut inner = clipped(lit(face, scene.face_shade)?, scene.face_clip);
     inner.extend(scene.over);
     match scene.face_transform {
         Some(transform) if !inner.is_empty() => {
             let mut group = Group::new(inner);
             group.transform = transform;
-            out.push(Item::Group(group));
+            Ok(vec![Item::Group(group)])
         }
-        _ => out.extend(inner),
+        _ => Ok(inner),
     }
-    Ok(out)
 }

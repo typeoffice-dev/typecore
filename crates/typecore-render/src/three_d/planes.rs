@@ -1,26 +1,26 @@
-//! The planes of a solid as its camera shows them: its bevels, cut across their width into planes
-//! that follow their profile, the sides of its extrusion, and its face. Each shows the place of
-//! the flat drawing that stands over it, straight through the depth of the solid.
+//! The planes of a solid as its camera shows them: its bevels, cut across their width at the
+//! corners of their profile, the sides of its extrusion, and its face. Each shows the place of
+//! the flat drawing that stands over it, straight through the depth of the solid, or one colour.
 
 use typecore_draw::{
-    DrawError, Plane, PlaneOutline, PlanePaint, Point, Rect, Shades, Shading, Sight, Solid,
+    DrawError, Plane, PlaneOutline, PlanePaint, Point, Rect, Shade, Shades, Shading, Sight, Solid,
 };
 
 use super::bevel::inset_of;
 use super::body::normals;
 use super::camera::Projection;
 use super::light::{Lighting, Vec3, dot};
-use super::relief::{Relief, Slants};
-use super::wave::wave;
+use super::relief::{Place, Relief, Slants};
+use super::wave::{Span, wave};
 use crate::polygons::Polygon;
-
-/// How far a bevel's planes may stray from its profile, in px, and the most of them there are
-/// across its width.
-const PROFILE_TOLERANCE: f64 = 0.1;
-const MOST_ACROSS: usize = 24;
 
 /// How far apart, in px, the points are that a plane is laid through.
 const APART: f64 = 8.0;
+
+/// How long a part of a side the light is taken once for under perspective, in px, and the most
+/// parts one has.
+const PART: f64 = 16.0;
+const MOST_PARTS: f64 = 16.0;
 
 /// How far past the outline of a solid that lies on the page its light reaches, in px: the smooth
 /// edge of the drawing ends within it down to a sixth of its size.
@@ -49,11 +49,22 @@ pub(super) enum Behind {
     All,
 }
 
+/// A bevel of a solid seen in depth.
+pub(super) struct Edge<'a> {
+    pub relief: Relief<'a>,
+    /// The corners of its profile from the outline inward: how far in each lies, and its depth.
+    pub profile: Vec<Place>,
+    /// `1` for a bevel that rises toward the viewer, `-1` for one at the back.
+    pub up: f64,
+}
+
 /// The planes of one solid.
 pub(super) struct Planes<'a> {
     projection: &'a Projection,
     /// The middle of the shape's box.
     centre: (f64, f64),
+    /// What the face and the bevels show.
+    paint: PlanePaint,
     behind: Behind,
     planes: Vec<Plane>,
     shades: Vec<Shades>,
@@ -69,11 +80,17 @@ struct Laid {
 }
 
 impl<'a> Planes<'a> {
-    /// No planes yet, for a shape of `size` seen by `projection`.
-    pub(super) fn new(projection: &'a Projection, size: (f64, f64), behind: Behind) -> Self {
+    /// No planes yet, for a shape of `size` seen by `projection` that shows `paint`.
+    pub(super) fn new(
+        projection: &'a Projection,
+        size: (f64, f64),
+        paint: PlanePaint,
+        behind: Behind,
+    ) -> Self {
         Self {
             projection,
             centre: (size.0 / 2.0, size.1 / 2.0),
+            paint,
             behind,
             planes: Vec::new(),
             shades: Vec::new(),
@@ -129,93 +146,56 @@ impl<'a> Planes<'a> {
         self.planes.push(Plane {
             outline: PlaneOutline::Polygons(shown),
             sight,
-            paint: PlanePaint::Drawing,
+            paint: self.paint,
             shading: Some(shading),
             beneath: false,
         });
     }
 
-    /// The bevel `relief` along `outlines`, from the depth `outer` at them to `inner` at its inner
-    /// side, cut across at `cuts`: the outlines it ends at.
+    /// The bevel `edge` along `outlines`: the outlines it ends at.
     pub(super) fn bevel(
         &mut self,
         outlines: &[Polygon],
-        relief: &Relief<'_>,
-        (outer, inner): (f64, f64),
-        cuts: &[f64],
+        edge: &Edge<'_>,
     ) -> Result<Vec<Polygon>, DrawError> {
-        let width = relief.width();
-        let up = if inner >= outer { 1.0 } else { -1.0 };
-        let depth = |f: f64| outer + (inner - outer) * relief.rise(f);
-        let mut slants = Slants::new(relief);
+        let width = edge.relief.width();
+        let mut slants = Slants::new(&edge.relief);
         let mut ends = Vec::with_capacity(outlines.len());
         for outline in outlines {
             let wave = wave(outline, width);
-            for ((i, &(ox, oy)), spans) in normals(outline, 1.0).iter().enumerate().zip(&wave.edges)
+            for ((i, &outward), spans) in normals(outline, 1.0).iter().enumerate().zip(&wave.edges)
             {
                 if spans.is_empty() {
                     continue;
                 }
-                let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
-                let shading = strip_shading(
-                    (a, b),
-                    (ox, oy),
-                    width,
-                    slants.of((ox, oy), &mut self.shades)?,
-                );
-                let pieces = spans.iter().flat_map(|span| {
-                    cuts.windows(2).filter_map(move |cut| {
-                        let from = (cut[0] * width).max(span.from);
-                        let to = (cut[1] * width).min(span.to);
-                        (to - from > 0.0).then_some((span, from, to))
-                    })
-                });
-                for (span, from, to) in pieces {
-                    let (f0, f1) = (from / width, to / width);
-                    let (z0, z1) = (depth(f0), depth(f1));
-                    // Square to the edge the plane runs `run` inward and rises by `rise`: it
-                    // faces out of the solid as far as it rises, and in where it falls.
-                    let run = (f1 - f0) * width;
-                    let rise = (z1 - z0) * up;
-                    let length = libm::hypot(run, rise);
-                    if length <= f64::EPSILON {
-                        continue;
-                    }
-                    let normal = [ox * rise / length, oy * rise / length, up * run / length];
-                    let ((p, q), (t, s)) = (span.at(from), span.at(to));
-                    let middle = self.within(
-                        between(between(p, q, 0.5), between(s, t, 0.5), 0.5),
-                        f64::midpoint(z0, z1),
-                    );
-                    // Facing the eye along the line to it: an oblique camera's own test reads a
-                    // side's turn along the shear alone, which a plane facing mostly forward
-                    // fails.
-                    let seen = dot(normal, self.projection.view_at(middle)) > SEEN;
-                    if !seen && self.behind != Behind::All {
-                        continue;
-                    }
-                    let laid = Laid {
-                        at: (a.0 - ox * width * f0, a.1 - oy * width * f0),
-                        z: z0,
-                        along: [-oy, ox, 0.0],
-                        across: [-ox * run / length, -oy * run / length, (z1 - z0) / length],
+                let sides = (outline[i], outline[(i + 1) % outline.len()]);
+                let shades = slants.of(outward, &mut self.shades)?;
+                let strip = strip_shading(sides, outward, width, shades);
+                for corners in edge.profile.windows(2) {
+                    let (outer, inner) = (corners[0], corners[1]);
+                    let rises = (inner.1 - outer.1) * edge.up > 0.0;
+                    let light = if inner.0 > outer.0 {
+                        strip
+                    } else {
+                        // An upright wall faces out of the solid where it rises, and into the
+                        // groove it bounds where it falls.
+                        let toward = if rises { 1.0 } else { -1.0 };
+                        let toward = (outward.0 * toward, outward.1 * toward);
+                        Shading {
+                            shades: slants.wall(toward, &mut self.shades),
+                            ..strip
+                        }
                     };
-                    let Some(sight) = self.sight(&laid) else {
-                        continue;
+                    let step = Step {
+                        from: sides.0,
+                        outward,
+                        up: edge.up,
+                        outer,
+                        inner,
                     };
-                    let corners = [
-                        self.shown(p, z0),
-                        self.shown(q, z0),
-                        self.shown(s, z1),
-                        self.shown(t, z1),
-                    ];
-                    self.planes.push(Plane {
-                        outline: PlaneOutline::Quad(corners),
-                        sight,
-                        paint: PlanePaint::Drawing,
-                        shading: Some(shading),
-                        beneath: !seen,
-                    });
+                    for span in spans {
+                        self.step(&step, span, light);
+                    }
                 }
             }
             if !wave.inner.is_empty() {
@@ -223,6 +203,69 @@ impl<'a> Planes<'a> {
             }
         }
         Ok(ends)
+    }
+
+    /// The plane of the bevel `step` along the part of its edge `span` holds, where the camera
+    /// may show it.
+    fn step(&mut self, step: &Step, span: &Span, light: Shading) {
+        let ((ox, oy), up) = (step.outward, step.up);
+        let ((w0, z0), (w1, z1)) = (step.outer, step.inner);
+        // Square to the edge the plane runs `run` inward and rises by `rise`: it faces out of the
+        // solid as far as it rises, and in where it falls.
+        let (run, rise) = (w1 - w0, (z1 - z0) * up);
+        let length = libm::hypot(run, rise);
+        if length <= f64::EPSILON {
+            return;
+        }
+        let depth = |at: f64| {
+            if run > 0.0 {
+                (z1 - z0).mul_add((at - w0) / run, z0)
+            } else {
+                z0
+            }
+        };
+        let (from, to) = (w0.max(span.from), w1.min(span.to));
+        let ((from, z_from), (to, z_to)) = if to > from {
+            ((from, depth(from)), (to, depth(to)))
+        } else if run <= 0.0 && (span.from..span.to).contains(&w0) {
+            (step.outer, step.inner)
+        } else {
+            return;
+        };
+        let normal = [ox * rise / length, oy * rise / length, up * run / length];
+        let ((p, q), (t, s)) = (span.at(from), span.at(to));
+        let middle = self.within(
+            between(between(p, q, 0.5), between(s, t, 0.5), 0.5),
+            f64::midpoint(z_from, z_to),
+        );
+        // Facing the eye along the line to it: an oblique camera's own test reads a side's turn
+        // along the shear alone, which a plane facing mostly forward fails.
+        let seen = dot(normal, self.projection.view_at(middle)) > SEEN;
+        if !seen && self.behind != Behind::All {
+            return;
+        }
+        let laid = Laid {
+            at: (step.from.0 - ox * w0, step.from.1 - oy * w0),
+            z: z0,
+            along: [-oy, ox, 0.0],
+            across: [-ox * run / length, -oy * run / length, (z1 - z0) / length],
+        };
+        let Some(sight) = self.sight(&laid) else {
+            return;
+        };
+        let corners = [
+            self.shown(p, z_from),
+            self.shown(q, z_from),
+            self.shown(s, z_to),
+            self.shown(t, z_to),
+        ];
+        self.planes.push(Plane {
+            outline: PlaneOutline::Quad(corners),
+            sight,
+            paint: self.paint,
+            shading: Some(light),
+            beneath: !seen,
+        });
     }
 
     /// The sides of an extrusion along `outlines`, from the depth `near` back to `far`, one plane
@@ -233,7 +276,7 @@ impl<'a> Planes<'a> {
         (near, far): (f64, f64),
         lighting: &Lighting,
         paint: PlanePaint,
-    ) {
+    ) -> Result<(), DrawError> {
         for outline in outlines {
             for (i, &a) in outline.iter().enumerate() {
                 let b = outline[(i + 1) % outline.len()];
@@ -262,12 +305,9 @@ impl<'a> Planes<'a> {
                 // eye.
                 let inside = !seen && self.behind == Behind::All;
                 let facing = if inside { normal.map(|v| -v) } else { normal };
-                let shade = lighting.shade_side(facing, self.projection.view_at(middle));
-                let shading = self.shaded(FaceLight {
-                    from: a,
-                    to: a,
-                    shades: Shades::even(shade),
-                });
+                let light =
+                    self.side_light((a, b), middle[2], |view| lighting.shade_side(facing, view))?;
+                let shading = self.shaded(light);
                 let corners = [
                     self.shown(a, near),
                     self.shown(b, near),
@@ -283,6 +323,41 @@ impl<'a> Planes<'a> {
                 });
             }
         }
+        Ok(())
+    }
+
+    /// The light along the side from `a` to `b` at the depth `z`: `shade` seen from where the eye
+    /// is of each place, one for all of them to a camera without perspective.
+    fn side_light(
+        &self,
+        (a, b): ((f64, f64), (f64, f64)),
+        z: f64,
+        shade: impl Fn(Vec3) -> Shade,
+    ) -> Result<FaceLight, DrawError> {
+        let at = |f: f64| shade(self.projection.view_at(self.within(between(a, b, f), z)));
+        let parts = if self.projection.view_varies() {
+            (libm::hypot(b.0 - a.0, b.1 - a.1) / PART)
+                .ceil()
+                .min(MOST_PARTS)
+        } else {
+            1.0
+        };
+        let shades = if parts > 1.0 {
+            let place = |part: usize| (part as f64 / parts).min(1.0);
+            Shades::new(
+                (0..=parts as usize)
+                    .map(place)
+                    .map(|f| (f, at(f)))
+                    .collect(),
+            )?
+        } else {
+            Shades::even(at(0.5))
+        };
+        Ok(FaceLight {
+            from: a,
+            to: b,
+            shades,
+        })
     }
 
     /// The solid the planes make; `None` for none.
@@ -292,6 +367,18 @@ impl<'a> Planes<'a> {
         }
         Solid::new(self.planes, self.shades).map(Some)
     }
+}
+
+/// One plane of a bevel along an edge of the outline.
+struct Step {
+    /// Where the edge starts.
+    from: (f64, f64),
+    /// The way out of the solid there, and up its bevel.
+    outward: (f64, f64),
+    up: f64,
+    /// The corners of the profile it runs between.
+    outer: Place,
+    inner: Place,
 }
 
 /// How far a plane must turn toward the eye to be seen.
@@ -382,40 +469,6 @@ pub(super) fn lying(
         face,
     ));
     Solid::new(planes, shades)
-}
-
-/// Where a bevel is cut across its width, `0` at the outline and `1` at its inner side: near
-/// enough together that its planes follow its profile, `height` px high.
-pub(super) fn cuts(relief: &Relief<'_>, height: f64) -> Vec<f64> {
-    let rise = |f: f64| relief.rise(f) * height;
-    // The place between two others where the profile strays the most from the straight line
-    // between them, and by how much.
-    let strays = |from: f64, to: f64| {
-        let (start, end) = (rise(from), rise(to));
-        (1..16)
-            .map(|k| f64::from(k) / 16.0)
-            .map(|share| {
-                let at = from + (to - from) * share;
-                (at, (rise(at) - start - (end - start) * share).abs())
-            })
-            .fold(
-                (from, 0.0),
-                |most, at| if at.1 > most.1 { at } else { most },
-            )
-    };
-    let mut cuts = vec![0.0, 1.0];
-    while cuts.len() <= MOST_ACROSS {
-        let (at, by) = cuts
-            .windows(2)
-            .map(|cut| strays(cut[0], cut[1]))
-            .fold((0.0, 0.0), |most, at| if at.1 > most.1 { at } else { most });
-        if by <= PROFILE_TOLERANCE {
-            break;
-        }
-        let place = cuts.partition_point(|cut| *cut < at);
-        cuts.insert(place, at);
-    }
-    cuts
 }
 
 /// The point `f` of the way from `a` to `b`.

@@ -1,9 +1,9 @@
 //! A shape's face drawn inside its 3D scene.
 //!
-//! A shape of one colour with a line of one colour is drawn from the planes of its solid: the
-//! extrusion behind it, the face lit (or its projected outline, shaded across it), then the bevel
-//! and the contour in the face's turn. Whatever else a shape shows is laid over its solid
-//! ([`super::laid`]).
+//! What a shape shows is laid over its solid ([`super::laid`]). One of one opaque colour with a
+//! line of one opaque colour that the camera looks straight at, or that the scene does not raise,
+//! is drawn from paths alone: the face lit (or its projected outline, shaded across it), then the
+//! bevel and the contour in the face's turn.
 
 use typecore_draw::{Affine, DisplayList, EdgeMode, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
@@ -22,7 +22,6 @@ use super::wire;
 use crate::error::RenderError;
 use crate::fill::Notes;
 use crate::geometry::Drawn;
-use crate::polygons::path_of;
 use crate::shape::face::Face;
 use crate::spec::FillSpec;
 
@@ -122,10 +121,11 @@ pub(crate) fn composed(
             None => look.drawn(&Reach::NONE, list, solids.notes),
         };
     }
-    let level = !Projection::of(&three_d.scene, three_d.placing, width, height).turns_depth();
+    let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
+    let straight_on = !projection.turns_depth() && projection.shows_front();
     let colour = shown
         .open
-        .filter(|_| level)
+        .filter(|_| straight_on)
         .and_then(|open| open.colour(&look));
     if let (Some(solid), Some(colour)) = (&solid, colour.filter(|colour| colour.alpha >= 1.0)) {
         // A line of one colour seen straight on is a shape filled with it.
@@ -144,10 +144,13 @@ pub(crate) fn composed(
         let drawn = Drawn::Single(solid.clone());
         return plain(three_d, &face, &drawn, false, &outline, list, solids);
     }
-    // A line lying flat in a scene bounds no face to show as the camera projects it.
-    let sheet = !three_d.is_solid() && strokes.iter().any(|path| has_ends(path));
-    let clear = three_d.is_solid() && look.is_clear();
-    if sheet || clear || shown.open.is_some() || !look.is_one_coloured() {
+    let paths_alone = if three_d.is_solid() {
+        straight_on && !look.is_clear()
+    } else {
+        // A line lying flat in a scene bounds no face to show as the camera projects it.
+        !strokes.iter().any(|path| has_ends(path))
+    };
+    if !paths_alone || shown.open.is_some() || !look.is_one_coloured() {
         return laid(three_d, &look, &outline, shown.open, list, solids);
     }
     let face = Face {
@@ -184,7 +187,7 @@ pub(crate) fn unraised(
 }
 
 /// `face`, of one colour with a line of one colour, drawn over `drawn` as the camera of `three_d`
-/// sees it, on the solid of `outline`: of the first path of `drawn` alone where it is `extruded`
+/// sees it, with the bevel of `outline`: of the first path of `drawn` alone where it is `extruded`
 /// by itself.
 fn plain(
     three_d: &ThreeD,
@@ -196,12 +199,10 @@ fn plain(
     solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, RenderError> {
     let scene = scene(three_d, outline, solids)?;
-    let beneath = fill_beneath(outline, drawn, solids)?;
-    let drawn = beneath.as_ref().unwrap_or(drawn);
     if scene.face_shade.is_none() {
         return face.items(drawn, list, solids.notes);
     }
-    let mut out = scene.behind;
+    let mut out = Vec::new();
     let mut sheen = scene.face_sheen;
     // A translucent face is one surface over the page: its colour across
     // it is drawn in place of its fill, not over it, which would cover the
@@ -236,18 +237,8 @@ fn plain(
             clip: path.clone(),
             ..moved.clone()
         };
-        let projected = match &scene.face_fill {
-            Some(fill) => Drawn::Layers {
-                fills: vec![(fill.clone(), None)],
-                strokes: vec![path.clone()],
-            },
-            None => Drawn::Single(path.clone()),
-        };
-        let items = flat.items(&projected, list, solids.notes)?;
-        let shown = shown(items, sheen.take())?;
-        // A translucent bevel lies over the page, not over the face: the
-        // projected face stops at the bevel's inner outline.
-        out.extend(clipped(shown, scene.projected_clip.clone()));
+        let items = flat.items(&Drawn::Single(path.clone()), list, solids.notes)?;
+        out.extend(shown(items, sheen.take())?);
         // The paths left flat on a projected face lie on it under the
         // face's turn, lit as the face is.
         match drawn {
@@ -288,36 +279,4 @@ fn plain(
         _ => out.extend(inner),
     }
     Ok(out)
-}
-
-/// `drawn` with its fill reaching as far past the shape's edge as a solid's
-/// does under its line, which shows where the line is clear; `None` where
-/// nothing shows of it, or `solids` has too few planes left to cut the edge.
-fn fill_beneath(
-    outline: &Outline<'_>,
-    drawn: &Drawn,
-    solids: &mut Solids<'_>,
-) -> Result<Option<Drawn>, RenderError> {
-    let Drawn::Single(edge) = drawn else {
-        return Ok(None);
-    };
-    if !outline.shows_beneath() {
-        return Ok(None);
-    }
-    let Some(mut cutting) = solids.cutting() else {
-        return Ok(None);
-    };
-    let fine = outline.fine(&[edge], &mut cutting)?;
-    let Some(fine) = fine.filter(|fine| cutting.look(fine, 1)) else {
-        solids.refuse();
-        return Ok(None);
-    };
-    solids.cut(&cutting);
-    let Some(fill) = outline.beneath(&fine) else {
-        return Ok(None);
-    };
-    Ok(path_of(&fill)?.map(|fill| Drawn::Layers {
-        fills: vec![(fill, None)],
-        strokes: vec![edge.clone()],
-    }))
 }

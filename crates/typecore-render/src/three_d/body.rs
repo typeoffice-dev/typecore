@@ -13,7 +13,7 @@
 //! with the face open, both its edges bevelled and walled. The fill of
 //! another reaches [`BENEATH`] past its edge, which a clear line shows.
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_color::ResolvedColor;
 
 use crate::polygons::{Polygon, contains, signed_area2};
 use crate::spec::OutlineSpec;
@@ -82,32 +82,6 @@ impl Line {
     /// 9 pt inside the edge in PowerPoint 16.114.
     pub fn laid_past(&self) -> f64 {
         if self.filled { BENEATH } else { 0.0 }
-    }
-
-    /// How wide the part of the line outside the fill is, from its outer
-    /// side.
-    pub fn bare(&self) -> f64 {
-        if self.filled {
-            self.outside - self.beneath()
-        } else {
-            self.width
-        }
-    }
-
-    /// The line's colour over a surface of `under`: a line half clear shows
-    /// the fill below it.
-    pub fn over(&self, under: ResolvedColor) -> ResolvedColor {
-        let alpha = self.colour.alpha;
-        let mix = |line: u8, under: u8| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            {
-                (f64::from(line) * alpha + f64::from(under) * (1.0 - alpha))
-                    .round()
-                    .clamp(0.0, 255.0) as u8
-            }
-        };
-        let (l, u) = (self.colour.rgb, under.rgb);
-        ResolvedColor::opaque(Rgb::new(mix(l.r, u.r), mix(l.g, u.g), mix(l.b, u.b)))
     }
 }
 
@@ -231,6 +205,8 @@ fn moved(poly: &Polygon, sign: f64, by: f64, miter_limit: f64) -> Polygon {
 
 #[cfg(test)]
 mod tests {
+    use typecore_color::Rgb;
+
     use super::*;
 
     /// A line of 8 px about the edge of a filled shape.
@@ -322,17 +298,16 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert!(same(&out[0], &square(6.0, 54.0)), "{out:?}");
         assert!(same(&out[1], &backwards(square(14.0, 46.0))), "{out:?}");
-        assert!((open.bare() - 8.0).abs() < 1e-9);
     }
 
     #[test]
-    fn the_fill_reaches_a_point_past_the_edge_under_the_line() {
-        assert!((line().bare() - (4.0 - 4.0 / 3.0)).abs() < 1e-9);
+    fn the_fill_reaches_a_point_past_the_edge_and_no_further_than_the_line() {
+        assert!((line().beneath() - 4.0 / 3.0).abs() < 1e-9);
         let thin = Line {
             width: 2.0,
             outside: 1.0,
             ..line()
         };
-        assert!(thin.bare().abs() < 1e-9);
+        assert!((thin.beneath() - 1.0).abs() < 1e-9);
     }
 }

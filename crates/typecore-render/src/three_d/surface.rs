@@ -5,9 +5,11 @@ use typecore_draw::{
     Primitive, Rect, Shade, Transfer,
 };
 
+use super::camera::Projection;
 use super::light::{Lighting, Vec3};
 use crate::effects::{even_opacity, items_bbox};
 use crate::fill::tight_bounds;
+use crate::polygons::{Polygon, path_of};
 
 /// How far the edge of a line may stray where the box round it is taken, in px.
 const LINE_TOLERANCE: f64 = 0.1;
@@ -153,4 +155,28 @@ pub(super) fn clipped(items: Vec<Item>, clip: Option<Clip>) -> Vec<Item> {
         }
         _ => items,
     }
+}
+
+/// The outline's polygons at depth `plane` as the camera draws them, in
+/// the shape's coordinates; `None` for an outline of no polygon.
+pub(super) fn projected_path(
+    polygons: &[Polygon],
+    projection: &Projection,
+    plane: f64,
+    width: f64,
+    height: f64,
+) -> Result<Option<Path>, DrawError> {
+    let (cx, cy) = (width / 2.0, height / 2.0);
+    let shown: Vec<Polygon> = polygons
+        .iter()
+        .map(|poly| {
+            poly.iter()
+                .map(|p| {
+                    let (x, y) = projection.project([p.0 - cx, p.1 - cy, plane]);
+                    (x + cx, y + cy)
+                })
+                .collect()
+        })
+        .collect();
+    path_of(&shown)
 }

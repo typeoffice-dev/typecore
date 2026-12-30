@@ -1,8 +1,11 @@
 //! What lies over a solid: its shape drawn flat.
 
 use typecore_color::ResolvedColor;
-use typecore_draw::{Affine, DisplayList, DrawError, Group, Item, Paint, Path, Rect};
+use typecore_draw::{
+    Affine, DisplayList, DrawError, Fill, Group, Item, Opacity, Paint, Path, Rect, Stroke,
+};
 
+use super::planes::SKIRT;
 use super::surface::{clipped, smooth_clip};
 use crate::error::RenderError;
 use crate::fill::Notes;
@@ -180,4 +183,51 @@ fn repaint(items: &mut [Item], gradient: &Paint) {
             Item::Glyphs(_) | Item::Picture(_) | Item::Warp(_) => {}
         }
     }
+}
+
+/// `items`, glyphs and paths filled with one colour each, drawn past their edges, so that none ends
+/// where the solid they lie over does. One with a line of its own ends at that.
+pub(super) fn past_edge(items: Vec<Item>) -> Result<Vec<Item>, DrawError> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            Item::Group(mut group) => {
+                group.items = past_edge(group.items)?;
+                Ok(Item::Group(group))
+            }
+            Item::Glyphs(mut run) => match skirted(run.fill.as_mut(), &mut run.stroke)? {
+                Some(opacity) => faded(Item::Glyphs(run), opacity),
+                None => Ok(Item::Glyphs(run)),
+            },
+            Item::Path(mut path) => match skirted(path.fill.as_mut(), &mut path.stroke)? {
+                Some(opacity) => faded(Item::Path(path), opacity),
+                None => Ok(Item::Path(path)),
+            },
+            Item::Picture(_) | Item::Warp(_) => Ok(item),
+        })
+        .collect()
+}
+
+/// Gives what is filled with `fill` a line of the same colour where it has no `stroke`, both
+/// opaque: how much of the two together shows, `None` where nothing changed.
+fn skirted(fill: Option<&mut Fill>, stroke: &mut Option<Stroke>) -> Result<Option<f64>, DrawError> {
+    let (Some(fill), None) = (fill, &stroke) else {
+        return Ok(None);
+    };
+    let Paint::Solid(colour) = fill.paint else {
+        return Ok(None);
+    };
+    fill.paint = Paint::Solid(ResolvedColor::opaque(colour.rgb));
+    *stroke = Some(Stroke::new(fill.paint.clone(), 2.0 * SKIRT)?);
+    Ok(Some(colour.alpha))
+}
+
+/// `item` as one layer `opacity` opaque.
+fn faded(item: Item, opacity: f64) -> Result<Item, DrawError> {
+    if opacity >= 1.0 {
+        return Ok(item);
+    }
+    let mut group = Group::new(vec![item]);
+    group.opacity = Opacity::new(opacity)?;
+    Ok(Item::Group(group))
 }

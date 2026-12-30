@@ -21,7 +21,8 @@
 //!   reach.
 //! * A bevel row is the slope of the preset's profile across its width,
 //!   recovered from the lit colour of the four edges of a 12 pt bevel
-//!   under `threePt` / `warmMatte`.
+//!   under `threePt` / `warmMatte`, and how high the profile stands there,
+//!   read from its silhouette under a turned camera.
 //! * A camera row is the projection of a rectangle's four shaded
 //!   quadrants, and the side its extrusion shows.
 //!
@@ -46,7 +47,7 @@ use typecore_model::schema::{a::LightRigDirection, a::LightRigType, a::PresetMat
 
 pub(crate) use back_glances::VIEWED_BACK_GLANCES;
 pub(crate) use back_lights::BACK_LIGHTS;
-pub(crate) use bevel::{BEVEL_SAMPLES, bevel_slopes};
+pub(crate) use bevel::{BEVEL_SAMPLES, bevel_heights, bevel_slopes};
 pub(crate) use camera::{
     CameraView, LEGACY_EYE_DISTANCE, LEGACY_EYE_OFFSET, PERSPECTIVE_REACH, camera,
 };

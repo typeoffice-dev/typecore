@@ -1,10 +1,8 @@
 //! The outline a solid is raised from: its paths cut into polygons, moved out to the outer side of
 //! the shape's line, and flattened finely enough for a bevel.
 
-use typecore_color::ResolvedColor;
 use typecore_draw::{Clip, DrawError, Path};
 
-use super::bevel;
 use super::body::{self, Line};
 use super::budget::Solids;
 use super::spec::ThreeD;
@@ -19,8 +17,7 @@ pub(crate) struct Outline<'a> {
     pub strokes: &'a [&'a Path],
     /// The area the geometry encloses, which cuts the bevel.
     pub clip: &'a Clip,
-    /// The shape's own fill: the bevel is lit from its colour, the
-    /// extrusion takes it where `a:extrusionClr` names none, and a solid
+    /// The shape's own fill: the bevel is lit from its colour, and a solid
     /// one shades a projected face.
     pub fill: &'a FillSpec,
     /// The shape's line, which the solid is raised with.
@@ -35,10 +32,8 @@ pub(crate) struct Outline<'a> {
 pub(super) struct Cut {
     /// The shape's edge, which the face covers.
     pub polygons: Vec<Polygon>,
-    /// What the sides run along: the edge moved out to the outer side of the shape's line.
-    pub solid: Vec<Polygon>,
-    /// What the bevels are drawn along, finer, each facing out of the solid on the left of its
-    /// run; none without a bevel.
+    /// What the solid is raised along, finer: the edge moved out to the outer side of the shape's
+    /// line, each facing out of the solid on the left of its run; none for a face alone.
     pub fine: Vec<Polygon>,
     /// What the contour follows: in depth, and along the outer side of a line, finer. None for a
     /// solid seen straight on whose contour runs along the shape's own edge.
@@ -78,7 +73,6 @@ impl Cut {
         else {
             return Ok(None);
         };
-        let solid = outline.solid(&polygons);
         let fine = if bevelled {
             bevel_outline(outline, cutting)?
         } else {
@@ -96,7 +90,6 @@ impl Cut {
             .map(|strokes| outline.outer_side(&strokes));
         Ok(fine.zip(strokes).map(|(fine, strokes)| Self {
             polygons,
-            solid,
             fine,
             strokes,
         }))
@@ -154,39 +147,6 @@ impl Outline<'_> {
     pub(super) fn shows_beneath(&self) -> bool {
         self.line
             .is_some_and(|line| line.is_clear() && line.filled && line.beneath() > 0.0)
-    }
-
-    /// The area the fill covers under a clear line, `polygons` moved out by
-    /// as far as it reaches past the shape's edge; `None` where the line
-    /// hides it or the shape has none.
-    pub(super) fn beneath(&self, polygons: &[Polygon]) -> Option<Vec<Polygon>> {
-        let line = self.line.as_ref().filter(|_| self.shows_beneath())?;
-        Some(body::grown(polygons, line.beneath(), line))
-    }
-
-    /// The colour of an extrusion that states none: the line's, the solid's
-    /// outer surface, else the fill's (PowerPoint 16.114).
-    pub(super) fn side_colour(&self, fill: ResolvedColor) -> ResolvedColor {
-        self.line.map_or(fill, |line| line.colour)
-    }
-
-    /// Whether the sides facing away show through the front: under a clear
-    /// line.
-    pub(super) fn shows_through(&self) -> bool {
-        self.line.is_some_and(|line| line.is_clear())
-    }
-
-    /// The part of the flat face inside the shape's line: `polygons`, which
-    /// lie `within` px inside the solid's outline, moved in to the line's
-    /// inner side.
-    pub(super) fn inside_line(&self, polygons: &[Polygon], within: f64) -> Vec<Polygon> {
-        let by = self.line.map_or(0.0, |line| line.width) - within;
-        if by <= 0.0 {
-            return polygons.to_vec();
-        }
-        (0..polygons.len())
-            .map(|k| bevel::inset_of(&polygons[k], body::facing(polygons, k), by).1)
-            .collect()
     }
 
     /// `paths` flattened finely enough for a bevel ([`bevel_outline`]);

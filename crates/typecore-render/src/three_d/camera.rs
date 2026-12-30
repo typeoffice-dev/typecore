@@ -255,20 +255,6 @@ impl Lens {
         matches!(self, Self::Perspective(..) | Self::Vanishing(_))
     }
 
-    /// How far toward the viewer a point of the shape's space sits, for
-    /// painting the far parts first.
-    #[must_use]
-    pub(crate) fn nearness(&self, p: Vec3) -> f64 {
-        match self {
-            Self::Turned(r) | Self::Perspective(r, _) => dot(r[2], p),
-            Self::Oblique(dx, dy) => p[2] - (p[0] * dx + p[1] * dy),
-            Self::Vanishing(eye) => {
-                let d = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]];
-                -dot(d, d).sqrt()
-            }
-        }
-    }
-
     /// How far from the eye the point `p` lies, the measure this lens divides its place on the
     /// page by (the same all over for a camera without perspective), and how near the viewer
     /// among the points shown in its place, in a measure that changes evenly across the page of
@@ -498,12 +484,6 @@ impl Projection {
     #[must_use]
     pub(crate) const fn is_vanishing(&self) -> bool {
         matches!(self.lens, Lens::Vanishing(_))
-    }
-
-    /// How far toward the viewer a point of the shape's space sits.
-    #[must_use]
-    pub(crate) fn nearness(&self, p: Vec3) -> f64 {
-        self.lens.nearness(self.placing.point(p))
     }
 
     /// The matrix (`a b c d e f`) that draws the face of a shape `w` by

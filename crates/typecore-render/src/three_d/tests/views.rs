@@ -30,6 +30,18 @@ fn flat(camera: a::PresetCameraType) -> SceneSpec {
     scene_of(camera, a::LightRigType::Flat, a::LightRigDirection::T)
 }
 
+/// The planes of a grey 3 by 2 inch rectangle extruded by `depth` points.
+fn box_planes(scene: &SceneSpec, depth: f64) -> Vec<Seen> {
+    let (path, size) = (rect(288.0, 192.0), (288.0, 192.0));
+    planes_over(scene, &extruded(depth), rgb(0x80_8080), &path, size)
+}
+
+/// The face of the same.
+fn face_seen(scene: &SceneSpec, depth: f64) -> Seen {
+    let mut planes = box_planes(scene, depth).into_iter();
+    planes.find(|plane| plane.face).expect("a face")
+}
+
 #[test]
 fn a_perspective_camera_draws_the_near_side_of_the_face_larger() {
     // perspectiveLeft on a 3 by 2 inch shape: PowerPoint drew the right
@@ -37,8 +49,7 @@ fn a_perspective_camera_draws_the_near_side_of_the_face_larger() {
     // left edge 139.6 pt tall at x -98.2 (points from the centre).
     let (w, h) = (288.0, 192.0);
     let sc = flat(a::PresetCameraType::PerspectiveLeft);
-    let out = draw(&sc, Some(&extruded(36.0)), &grey(), w, h);
-    let face = points(out.face_path.as_ref().expect("a projected face"));
+    let face = face_seen(&sc, 36.0).corners;
     let want = from_centre(
         &[(104.2, 74.8), (104.2, -74.8), (-98.2, 69.8), (-98.2, -69.8)],
         w,
@@ -56,8 +67,7 @@ fn a_wider_field_of_view_stands_the_camera_nearer() {
     let (w, h) = (288.0, 192.0);
     let mut sc = flat(a::PresetCameraType::PerspectiveLeft);
     sc.fov = Some(90.0);
-    let out = draw(&sc, Some(&extruded(36.0)), &grey(), w, h);
-    let face = points(out.face_path.as_ref().expect("a projected face"));
+    let face = face_seen(&sc, 36.0).corners;
     let want = from_centre(&[(109.8, 78.8), (-93.8, -66.8)], w, h);
     assert!(each_near(&face, &want, 1.0), "{face:?}");
 }
@@ -116,11 +126,9 @@ fn a_legacy_perspective_camera_keeps_the_face_and_draws_the_depth_toward_its_eye
     // toward an eye 10 in in front and 34.7 mm above the top edge.
     let sc = flat(a::PresetCameraType::LegacyPerspectiveTop);
     let out = draw(&sc, Some(&extruded(72.0)), &grey(), 288.0, 192.0);
-    assert!(out.face_transform.is_none() && out.face_path.is_none());
-    let corners: Vec<(f64, f64)> = paths(&out.behind)
-        .into_iter()
-        .flat_map(|p| points(&p.path))
-        .collect();
+    assert!(out.face_transform.is_none());
+    let planes = box_planes(&sc, 72.0);
+    let corners: Vec<(f64, f64)> = planes.into_iter().flat_map(|p| p.corners).collect();
     let top = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     assert!((top + 11.8).abs() < 0.3, "{top}");
     let left = corners
@@ -137,19 +145,8 @@ fn a_legacy_perspective_camera_keeps_the_face_and_draws_the_depth_toward_its_eye
         a::LightRigType::ThreePt,
         a::LightRigDirection::T,
     );
-    let out = draw(&sc, Some(&extruded(72.0)), &grey(), 288.0, 192.0);
-    let Some(Item::Path(sheen)) = &out.face_sheen else {
-        panic!("the face's colour changes across it");
-    };
-    let Some(Paint::Linear(gradient)) = sheen.fill.as_ref().map(|f| &f.paint) else {
-        panic!("a gradient");
-    };
-    let reds: Vec<u8> = gradient
-        .stops
-        .as_slice()
-        .iter()
-        .map(|s| s.color.rgb.r)
-        .collect();
+    let colours = face_seen(&sc, 72.0).colours;
+    let reds: Vec<u8> = colours.iter().map(|c| c.rgb.r).collect();
     let (lo, hi) = (reds.iter().min().unwrap(), reds.iter().max().unwrap());
     assert!(*hi >= 165 && *lo <= 147, "{reds:?}");
 }
@@ -167,15 +164,20 @@ fn a_bottom_bevel_is_drawn_only_when_the_camera_sees_the_back() {
         a::LightRigType::ThreePt,
         a::LightRigDirection::T,
     );
-    let front = draw(&sc, Some(&sp), &grey(), 288.0, 192.0);
-    assert!(front.over.is_empty());
+    let drawn = |scene: &SceneSpec| {
+        let (path, size) = (rect(288.0, 192.0), (288.0, 192.0));
+        composed(scene, &sp, (&grey(), None), &path, size)
+    };
+    let front = drawn(&sc);
+    assert!(solid_in(&front).is_none() && paths(&front).len() == 1);
     sc.rotation = Some(Rotation {
         lat: 0.0,
         lon: 180.0,
         rev: 0.0,
     });
-    let back = draw(&sc, Some(&sp), &grey(), 288.0, 192.0);
-    assert!(!back.over.is_empty() && back.face_path.is_some());
+    let back = drawn(&sc);
+    let solid = solid_in(&back).expect("a bevel round the back");
+    assert!(seen(solid, rgb(0x80_8080)).len() > 4);
 }
 
 /// #4472C4 through the face's shade, channel by channel, as the face is
@@ -237,35 +239,22 @@ fn a_face_under_a_steep_perspective_is_shaded_across_it() {
     // #4472C4 right triangle from (110, 156, 238) at its near corner to
     // (92, 138, 220); seen straight on the same face is one colour.
     let triangle = polygon(&[(0.0, 0.0), (0.0, 192.0), (288.0, 192.0)]);
-    let shaded = |camera| {
-        draw_over(
+    let reds = |camera| -> Vec<i32> {
+        let size = (288.0, 192.0);
+        let planes = planes_over(
             &flat(camera),
-            Some(&extruded(36.0)),
-            &blue(),
+            &extruded(36.0),
+            rgb(0x44_72C4),
             &triangle,
-            (288.0, 192.0),
-        )
+            size,
+        );
+        let face = planes.into_iter().find(|p| p.face).expect("a face");
+        face.colours.iter().map(|c| i32::from(c.rgb.r)).collect()
     };
-    let out = shaded(a::PresetCameraType::PerspectiveContrastingLeftFacing);
-    let Some(Item::Path(sheen)) = &out.face_sheen else {
-        panic!("a sheen: {out:?}");
-    };
-    let Some(Paint::Linear(gradient)) = sheen.fill.as_ref().map(|f| &f.paint) else {
-        panic!("a gradient: {sheen:?}");
-    };
-    let reds: Vec<i32> = gradient
-        .stops
-        .as_slice()
-        .iter()
-        .map(|s| i32::from(s.color.rgb.r))
-        .collect();
-    let spread = reds.iter().max().expect("stops") - reds.iter().min().expect("stops");
-    assert!(spread >= 10, "{reds:?}");
-    assert!(
-        shaded(a::PresetCameraType::OrthographicFront)
-            .face_sheen
-            .is_none()
-    );
+    let steep = reds(a::PresetCameraType::PerspectiveContrastingLeftFacing);
+    let spread = steep.iter().max().expect("shades") - steep.iter().min().expect("shades");
+    assert!(spread >= 10, "{steep:?}");
+    assert_eq!(reds(a::PresetCameraType::IsometricTopUp).len(), 1);
 }
 
 /// The extrusion's side colours, one per side the camera shows.
@@ -275,7 +264,12 @@ fn side_fills(camera: a::PresetCameraType, material: a::PresetMaterialType) -> V
         ..extruded(36.0)
     };
     let scene = scene_of(camera, a::LightRigType::ThreePt, a::LightRigDirection::T);
-    fills(&draw(&scene, Some(&shape), &grey(), 288.0, 192.0).behind)
+    let (path, size) = (rect(288.0, 192.0), (288.0, 192.0));
+    let planes = planes_over(&scene, &shape, rgb(0x80_8080), &path, size);
+    sides(planes)
+        .into_iter()
+        .map(|(_, colour)| colour)
+        .collect()
 }
 
 /// PowerPoint lit an extrusion's sides alike under every camera where

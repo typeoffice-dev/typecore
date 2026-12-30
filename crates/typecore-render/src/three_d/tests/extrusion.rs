@@ -1,18 +1,15 @@
 //! A custom geometry's paths extruded into one solid, and a path stating `extrusionOk="0"`
 //! left on the face.
 
-use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{Clip, EdgeMode, FillRule};
 use typecore_model::schema::a;
 
+use super::{planes_over, rgb, sides};
 use crate::fill::Notes;
 use crate::geometry::{Drawn, Geometry};
 use crate::page_work::PageWork;
-use crate::spec::FillSpec;
 use crate::test_support::xml;
-use crate::three_d::camera::Placing;
 use crate::three_d::spec::{SceneSpec, ShapeSpec};
-use crate::three_d::{self, Outline, PAGE_PLANES, Solids, ThreeD};
+use crate::three_d::{PAGE_PLANES, Solids};
 
 /// A 3 by 2 in rectangle's custom geometry with a triangle cut out of it by a second path
 /// filled `darken`, that path stating `ok` (an `extrusionOk`, or nothing).
@@ -41,16 +38,13 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
     };
     let walls = |ok: &str| -> usize {
         let g = geometry(ok);
-        let three_d = ThreeD {
-            scene: SceneSpec {
-                camera: a::PresetCameraType::IsometricTopUp,
-                ..SceneSpec::default()
-            },
-            shape: ShapeSpec {
-                extrusion: 48.0,
-                ..ShapeSpec::default()
-            },
-            placing: Placing::default(),
+        let scene = SceneSpec {
+            camera: a::PresetCameraType::IsometricTopUp,
+            ..SceneSpec::default()
+        };
+        let shape = ShapeSpec {
+            extrusion: 48.0,
+            ..ShapeSpec::default()
         };
         let (mut work, mut notes) = (PageWork::new(PAGE_PLANES), Notes::new());
         let mut solids = Solids {
@@ -64,27 +58,7 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
                 Drawn::Layers { fills, .. } => fills[0].0.clone(),
             },
         };
-        let fill = FillSpec::Solid(ResolvedColor::opaque(Rgb::new(0x80, 0x80, 0x80)));
-        let out = three_d::scene(
-            &three_d,
-            &Outline {
-                paths: &[&path],
-                strokes: &[&path],
-                clip: &Clip {
-                    path: path.clone(),
-                    rule: FillRule::NonZero,
-                    edges: EdgeMode::Smooth,
-                },
-                fill: &fill,
-                line: None,
-                widest: None,
-                width: w,
-                height: h,
-            },
-            &mut solids,
-        )
-        .expect("a scene");
-        out.behind.len()
+        sides(planes_over(&scene, &shape, rgb(0x80_8080), &path, (w, h))).len()
     };
     let (extruded, flat) = (walls(""), walls(r#" extrusionOk="0""#));
     assert_eq!(extruded, flat + 2, "{extruded} {flat}");

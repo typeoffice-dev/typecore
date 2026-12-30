@@ -2,6 +2,7 @@
 //! the same scene (SlideGlance 1's `three_d/tests.rs`, its assertions on
 //! SVG text turned into assertions on items).
 
+mod bevels;
 mod budget;
 mod extrusion;
 mod line;
@@ -10,16 +11,22 @@ mod translucent;
 mod views;
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{Clip, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, PathEl, PathItem};
+use typecore_draw::{
+    Clip, DisplayList, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, PathEl, PathItem,
+    PlaneOutline, PlanePaint, Point, Rect, Shade, Shades, Solid as Raised, Surface,
+};
 use typecore_model::schema::a;
 
 use super::camera::Placing;
 use super::scene::Scene;
 use super::spec::{BevelSpec, Rotation, SceneSpec, ShapeSpec};
 use super::*;
-use crate::fill::Notes;
+use crate::fill::tests::ROUND_JOINS;
+use crate::fill::{Notes, Placement};
+use crate::geometry::Drawn;
 use crate::page_work::PageWork;
-use crate::spec::FillSpec;
+use crate::shape::face::{Align, Face};
+use crate::spec::{FillSpec, OutlineSpec};
 
 /// 1 pt in px.
 const PT: f64 = 4.0 / 3.0;
@@ -138,24 +145,146 @@ fn draw(scene: &SceneSpec, shape: Option<&ShapeSpec>, fill: &FillSpec, w: f64, h
     draw_over(scene, shape, fill, &rect(w, h), (w, h))
 }
 
+/// A shape in `path`, all `fill` and with the line `outline`, as it is drawn in `scene`, its
+/// planes taken from `work`.
+fn composed_within(
+    scene: &SceneSpec,
+    shape: &ShapeSpec,
+    (fill, outline): (&FillSpec, Option<&OutlineSpec>),
+    path: &Path,
+    (w, h): (f64, f64),
+    (work, notes): (&mut PageWork, &mut Notes),
+) -> Vec<Item> {
+    let three_d = ThreeD {
+        scene: scene.clone(),
+        shape: shape.clone(),
+        placing: Placing::default(),
+    };
+    let face = Face {
+        fill,
+        background: None,
+        outline,
+        placement: Placement {
+            size: Some((w, h)),
+            ..Placement::default()
+        },
+        stroke_scale: 1.0,
+        crisp: false,
+        outline_edges: EdgeMode::Scene,
+        align: Align::Centre,
+        drawing_defaults: ROUND_JOINS,
+        clip: path.clone(),
+        growth: &[],
+        sampled_line: false,
+    };
+    let filled = !matches!(fill, FillSpec::None);
+    let body = Solid {
+        outline: None,
+        fill,
+        line: outline.and_then(|line| Line::of(line, 1.0, filled)),
+    };
+    compose(
+        &three_d,
+        &face,
+        &Drawn::Single(path.clone()),
+        &body,
+        &mut DisplayList::new(960.0, 540.0).expect("a list"),
+        &mut Solids { work, notes },
+    )
+    .expect("a shape")
+}
+
+/// [`composed_within`] all the planes of a page.
+fn composed(
+    scene: &SceneSpec,
+    shape: &ShapeSpec,
+    paint: (&FillSpec, Option<&OutlineSpec>),
+    path: &Path,
+    size: (f64, f64),
+) -> Vec<Item> {
+    let left = (&mut PageWork::new(PAGE_PLANES), &mut Notes::new());
+    composed_within(scene, shape, paint, path, size, left)
+}
+
+/// The solid `items` draw; `None` where they draw none.
+fn solid_in(items: &[Item]) -> Option<&Raised> {
+    items.iter().find_map(|item| match item {
+        Item::Group(group) => solid_in(&group.items),
+        Item::Warp(warp) => match warp.surface() {
+            Surface::Solid(solid) => Some(solid),
+            Surface::Sheet(_) => None,
+        },
+        _ => None,
+    })
+}
+
+/// One plane of a solid as the page shows it.
+#[derive(Debug)]
+struct Seen {
+    /// Its corners on the page, in order.
+    corners: Vec<(f64, f64)>,
+    /// What each of its shades makes of the colour it shows, from one end to the other.
+    colours: Vec<ResolvedColor>,
+    /// Whether the others lie over it.
+    beneath: bool,
+    /// Whether it is the face, which ends at the outline and not at four corners.
+    face: bool,
+}
+
+/// The planes of `solid`, over which a drawing all of `colour` lies.
+fn seen(solid: &Raised, colour: ResolvedColor) -> Vec<Seen> {
+    let plane = |plane: &typecore_draw::Plane| {
+        let colour = match plane.paint {
+            PlanePaint::Drawing => colour,
+            PlanePaint::Colour(own) => own,
+        };
+        let shades = plane.shading.map(|shading| &solid.shades()[shading.shades]);
+        let shades = shades.map_or(&[(0.0, Shade::CLEAR)][..], Shades::all);
+        Seen {
+            corners: plane
+                .outline
+                .polygons()
+                .flatten()
+                .map(|p| (p.x, p.y))
+                .collect(),
+            colours: shades.iter().map(|(_, s)| s.apply(colour)).collect(),
+            beneath: plane.beneath,
+            face: matches!(plane.outline, PlaneOutline::Polygons(_)),
+        }
+    };
+    solid.planes().iter().map(plane).collect()
+}
+
+/// The planes of the solid a shape in `path`, all `colour`, is drawn as in `scene`.
+fn planes_over(
+    scene: &SceneSpec,
+    shape: &ShapeSpec,
+    colour: ResolvedColor,
+    path: &Path,
+    size: (f64, f64),
+) -> Vec<Seen> {
+    let items = composed(scene, shape, (&FillSpec::Solid(colour), None), path, size);
+    seen(solid_in(&items).expect("a solid"), colour)
+}
+
+/// The sides of an extrusion among `planes`, each with its colour.
+fn sides(planes: Vec<Seen>) -> Vec<(Seen, ResolvedColor)> {
+    planes
+        .into_iter()
+        .filter(|plane| !plane.face)
+        .map(|plane| {
+            let colour = plane.colours[0];
+            (plane, colour)
+        })
+        .collect()
+}
+
 fn near(got: ResolvedColor, want: u32, tolerance: i32) -> bool {
     let w = rgb(want).rgb;
     let g = got.rgb;
     (i32::from(g.r) - i32::from(w.r)).abs() <= tolerance
         && (i32::from(g.g) - i32::from(w.g)).abs() <= tolerance
         && (i32::from(g.b) - i32::from(w.b)).abs() <= tolerance
-}
-
-/// The solid fill colours of the paths among `items` and in their groups,
-/// in order.
-fn fills(items: &[Item]) -> Vec<ResolvedColor> {
-    paths(items)
-        .into_iter()
-        .filter_map(|p| match p.fill.as_ref().map(|f| &f.paint) {
-            Some(Paint::Solid(c)) => Some(*c),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The points a path's moves and lines go to, in order.
@@ -218,7 +347,7 @@ fn a_scene_alone_lights_the_face() {
     let out = draw(&s, None, &grey(), 100.0, 100.0);
     assert!((lit_grey(&out) - 138.0).abs() < 3.0, "{}", lit_grey(&out));
     assert_eq!(out.face_transform, None);
-    assert!(out.behind.is_empty() && out.over.is_empty());
+    assert!(out.over.is_empty());
 }
 
 #[test]
@@ -236,17 +365,12 @@ fn an_oblique_extrusion_draws_its_lit_left_and_top_sides() {
         extrusion_color: Some(rgb(0x2F_5597)),
         ..ShapeSpec::default()
     };
-    let out = draw(&s, Some(&sp), &grey(), 240.0, 144.0);
-    let colours = fills(&out.behind);
-    assert_eq!(colours.len(), 2, "two sides show: {:?}", out.behind);
-    assert!(
-        colours.iter().any(|c| near(*c, 0x46_80E5, 12)),
-        "{colours:?}"
-    );
-    assert!(
-        colours.iter().any(|c| near(*c, 0x24_4478, 12)),
-        "{colours:?}"
-    );
+    let size = (240.0, 144.0);
+    let path = rect(size.0, size.1);
+    let shown = sides(planes_over(&s, &sp, rgb(0x80_8080), &path, size));
+    assert_eq!(shown.len(), 2, "two sides show: {shown:?}");
+    let of = |colour| shown.iter().find(|(_, c)| near(*c, colour, 12));
+    assert!(of(0x24_4478).is_some(), "{shown:?}");
     // 7.75 pt is 10.33 px.
     let want = [
         (0.0, 144.0),
@@ -254,17 +378,15 @@ fn an_oblique_extrusion_draws_its_lit_left_and_top_sides() {
         (-10.354, -10.354),
         (-10.354, 133.646),
     ];
-    let left = paths(&out.behind)
-        .into_iter()
-        .map(|p| points(&p.path))
-        .find(|pts| pts.len() == 4 && pts[0] == (0.0, 144.0))
-        .expect("the left side");
-    for (got, want) in left.iter().zip(want) {
+    let (left, _) = of(0x46_80E5).expect("the left side");
+    assert_eq!(left.corners.len(), 4);
+    for (got, want) in left.corners.iter().zip(want) {
         assert!(
             (got.0 - want.0).abs() < 1e-3 && (got.1 - want.1).abs() < 1e-3,
             "{left:?}"
         );
     }
+    let out = draw(&s, Some(&sp), &grey(), size.0, size.1);
     assert_eq!(out.face_transform, None);
 }
 
@@ -295,9 +417,10 @@ fn a_turned_camera_turns_the_face_and_shows_the_side_it_turns_toward() {
     assert!((m[3] - 1.0).abs() < 1e-9, "{m:?}");
     // One side, right of the face: every x in it is past the face's
     // right edge, which lands at 144 + 144 * cos 40.
-    let sides = paths(&out.behind);
-    assert_eq!(sides.len(), 1, "{:?}", out.behind);
-    let first = points(&sides[0].path)[0];
+    let path = rect(288.0, 192.0);
+    let shown = sides(planes_over(&s, &sp, rgb(0x80_8080), &path, (288.0, 192.0)));
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let first = shown[0].0.corners[0];
     assert!(
         (first.0 - 254.31).abs() < 0.01 && first.1.abs() < 1e-9,
         "{first:?}"
@@ -529,10 +652,8 @@ fn the_same_scene_draws_the_same_items() {
         a::LightRigType::Balanced,
         a::LightRigDirection::Tr,
     );
-    assert_eq!(
-        draw(&s, Some(&sp), &grey(), 120.0, 80.0),
-        draw(&s, Some(&sp), &grey(), 120.0, 80.0)
-    );
+    let drawn = || composed(&s, &sp, (&grey(), None), &rect(120.0, 80.0), (120.0, 80.0));
+    assert_eq!(drawn(), drawn());
 }
 
 #[test]

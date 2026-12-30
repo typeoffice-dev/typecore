@@ -3,13 +3,13 @@
 //! `tdiscs`).
 
 use super::*;
-use crate::effects::items_bbox;
 use crate::three_d::light::Lighting;
 
 /// 1 in in px.
 const INCH: f64 = 96.0;
 
-fn cylinder_like(material: a::PresetMaterialType) -> Scene {
+/// A square seen from above with an extrusion as deep as an inch.
+fn deep_square(material: a::PresetMaterialType) -> (SceneSpec, ShapeSpec) {
     let mut s = scene_of(
         a::PresetCameraType::OrthographicFront,
         a::LightRigType::ThreePt,
@@ -26,21 +26,20 @@ fn cylinder_like(material: a::PresetMaterialType) -> Scene {
         extrusion_color: Some(rgb(0xFF_0000)),
         ..ShapeSpec::default()
     };
-    draw(&s, Some(&sp), &grey(), 2.5 * INCH, 2.5 * INCH)
+    (s, sp)
 }
 
-fn side_paints(scene: &Scene) -> Vec<ResolvedColor> {
-    scene
-        .behind
-        .iter()
-        .filter_map(|item| match item {
-            Item::Path(p) => match p.fill.as_ref().map(|f| &f.paint) {
-                Some(Paint::Solid(c)) => Some(*c),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
+fn face_of(material: a::PresetMaterialType) -> Shade {
+    let (s, sp) = deep_square(material);
+    let out = draw(&s, Some(&sp), &grey(), 2.5 * INCH, 2.5 * INCH);
+    out.face_shade.expect("a shade")
+}
+
+fn walls_of(material: a::PresetMaterialType) -> Vec<(Seen, ResolvedColor)> {
+    let (s, sp) = deep_square(material);
+    let size = (2.5 * INCH, 2.5 * INCH);
+    let path = rect(size.0, size.1);
+    sides(planes_over(&s, &sp, rgb(0x80_8080), &path, size))
 }
 
 #[test]
@@ -48,14 +47,12 @@ fn a_clear_face_covers_as_much_as_its_turn_from_the_eye_gives() {
     // PowerPoint's picture of a `clear` face seen from `lat` 40 had an
     // opacity of 79 / 255 at its centre and of a straight-on one 25 / 255,
     // a `translucentPowder` one 136 / 255 and 178 / 255, under every rig.
-    let clear = cylinder_like(a::PresetMaterialType::Clear);
-    let alpha = clear.face_shade.expect("a shade").alpha;
+    let alpha = face_of(a::PresetMaterialType::Clear).alpha;
     assert!((alpha * 255.0 - 79.0).abs() < 1.5, "{alpha}");
-    let powder = cylinder_like(a::PresetMaterialType::TranslucentPowder);
-    let alpha = powder.face_shade.expect("a shade").alpha;
+    let alpha = face_of(a::PresetMaterialType::TranslucentPowder).alpha;
     assert!((alpha * 255.0 - 136.0).abs() < 1.5, "{alpha}");
-    let matte = cylinder_like(a::PresetMaterialType::Matte);
-    assert!((matte.face_shade.expect("a shade").alpha - 1.0).abs() < f64::EPSILON);
+    let alpha = face_of(a::PresetMaterialType::Matte).alpha;
+    assert!((alpha - 1.0).abs() < f64::EPSILON);
     for (material, want) in [
         (a::PresetMaterialType::Clear, 25.0),
         (a::PresetMaterialType::TranslucentPowder, 178.0),
@@ -72,24 +69,23 @@ fn a_clear_extrusion_shows_its_far_walls_through_the_face() {
     // the lower part of its #808080 face, at an opacity of 0.42 (the
     // wall's own turn from the eye), and a matte one drew only the walls
     // facing the eye.
-    let clear = side_paints(&cylinder_like(a::PresetMaterialType::Clear));
-    let matte = side_paints(&cylinder_like(a::PresetMaterialType::Matte));
-    assert!(matte.iter().all(|c| (c.alpha - 1.0).abs() < f64::EPSILON));
-    assert!(
-        clear.len() > matte.len() + matte.len() / 2,
-        "{} {}",
-        clear.len(),
-        matte.len()
-    );
+    let matte = walls_of(a::PresetMaterialType::Matte);
+    assert_eq!(matte.len(), 1, "{matte:?}");
+    assert!((matte[0].1.alpha - 1.0).abs() < f64::EPSILON);
     // The walls above and below the face, one seen from outside and one
     // from inside, both at `|n . v|` = sin 40; the walls left and right
     // are seen edge on.
-    let seen: Vec<_> = clear.iter().filter(|c| c.rgb.r > c.rgb.g).collect();
-    assert_eq!(seen.len(), 2, "{clear:?}");
+    let clear = walls_of(a::PresetMaterialType::Clear);
+    assert_eq!(clear.len(), 2, "{clear:?}");
     assert!(
-        seen.iter().all(|c| (c.alpha - 0.42).abs() < 0.02),
-        "{seen:?}"
+        clear
+            .iter()
+            .all(|(_, c)| c.rgb.r > c.rgb.g && (c.alpha - 0.42).abs() < 0.02),
+        "{clear:?}"
     );
+    // The far one lies beneath the face.
+    let beneath = clear.iter().filter(|(wall, _)| wall.beneath).count();
+    assert_eq!(beneath, 1, "{clear:?}");
 }
 
 #[test]
@@ -375,6 +371,15 @@ fn a_clear_back_face_under_flat_takes_powerpoints_colour_from_every_side() {
     assert!(mean < 2.0, "{mean}");
 }
 
+/// The box of the solid a grey 2 in square is raised to.
+fn square_solid(scene: &SceneSpec, shape: &ShapeSpec) -> Rect {
+    let size = (2.0 * INCH, 2.0 * INCH);
+    let path = rect(size.0, size.1);
+    let items = composed(scene, shape, (&grey(), None), &path, size);
+    let solid = solid_in(&items).expect("a solid");
+    solid.bounds().expect("planes")
+}
+
 #[test]
 fn a_bevel_alone_seen_turned_draws_no_side() {
     // A matte 2 in square with a 20 pt bevel and no extrusion seen from
@@ -403,8 +408,7 @@ fn a_bevel_alone_seen_turned_draws_no_side() {
         }),
         ..ShapeSpec::default()
     };
-    let out = draw(&s, Some(&sp), &grey(), 2.0 * INCH, 2.0 * INCH);
-    let solid = items_bbox(&out.behind).expect("the bevel");
+    let solid = square_solid(&s, &sp);
     // The flat face spans the centre plus or minus 96 cos 45 px.
     let half = 96.0 * libm::cos(45f64.to_radians());
     let (flat_left, flat_right) = (96.0 - half, 96.0 + half);
@@ -478,8 +482,7 @@ fn an_oblique_camera_draws_a_bevel_in_depth() {
         }),
         ..ShapeSpec::default()
     };
-    let out = draw(&s, Some(&sp), &grey(), 2.0 * INCH, 2.0 * INCH);
-    let solid = items_bbox(&out.behind).expect("the bevel drawn in depth");
+    let solid = square_solid(&s, &sp);
     assert!((solid.x + 5.0).abs() < 1.5, "{solid:?}");
     let right = solid.x + solid.width;
     assert!((right - (2.0 * INCH - 5.0)).abs() < 1.5, "{solid:?}");
@@ -507,17 +510,12 @@ fn a_contour_follows_the_outline_where_it_lies_in_depth() {
         contour_width: 2.0,
         ..ShapeSpec::default()
     };
-    let out = draw(&s, Some(&sp), &grey(), 2.0 * INCH, 2.0 * INCH);
-    let stroked: Vec<_> = out
-        .behind
-        .iter()
-        .chain(&out.over)
-        .filter_map(|i| match i {
-            Item::Path(p) if p.fill.is_none() && p.stroke.is_some() => {
-                Some(p.path.control_bounds())
-            }
-            _ => None,
-        })
+    let size = (2.0 * INCH, 2.0 * INCH);
+    let items = composed(&s, &sp, (&grey(), None), &rect(size.0, size.1), size);
+    let stroked: Vec<_> = paths(&items)
+        .into_iter()
+        .filter(|p| p.fill.is_none() && p.stroke.is_some())
+        .map(|p| p.path.control_bounds())
         .collect();
     assert_eq!(stroked.len(), 1, "{stroked:?}");
     assert!((stroked[0].x + 5.75).abs() < 0.1, "{:?}", stroked[0]);

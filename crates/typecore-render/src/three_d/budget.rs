@@ -1,16 +1,14 @@
 //! What the solids of one page may be made of.
 //!
-//! A solid has a plane for each edge of its flattened outline, and a bevel seen in depth ten:
-//! a letter of a word takes hundreds. So the planes are counted before they are made and taken
-//! from the ones the page has; a solid past them is its lit face alone. The outline is cut into
-//! lines before its edges can be counted, so the cutting is held to what the planes left are
-//! worth and takes its share of them, and once none is left no outline is cut.
+//! A solid has a plane for each edge of its flattened outline, and a bevel seen in depth one for
+//! each part of its profile: a letter of a word takes hundreds. So the planes are counted before
+//! they are made and taken from the ones the page has; a solid past them is its lit face alone. The
+//! outline is cut into lines before its edges can be counted, so the cutting is held to what the
+//! planes left are worth and takes its share of them, and once none is left no outline is cut.
 
 use typecore_draw::MAX_SOLID_PLANES;
 
-use super::bevel::RAISED_PIECES;
 use super::outline::Cut;
-use super::spec::{BevelSpec, ThreeD};
 use crate::fill::Notes;
 use crate::page_work::PageWork;
 use crate::polygons::{Cutting, Polygon, looks};
@@ -80,10 +78,6 @@ impl Solids<'_> {
     }
 }
 
-/// How many more pieces a bevel's strip is cut into where the colours of the shape's line end: the
-/// line past the fill, and the line over it.
-const LINE_CUTS: u64 = 2;
-
 fn edges(of: &[Polygon]) -> u64 {
     of.iter().map(|p| p.len() as u64).sum()
 }
@@ -100,25 +94,8 @@ pub(super) fn laid(outlines: &[Polygon], across: usize) -> u64 {
         .saturating_add(FACES + looks(outlines) / STEPS_A_PLANE)
 }
 
-/// The planes of a solid of `three_d`: the sides of its extrusion along the outline `cut`, and
-/// `bevels` along the finer one, in depth when `raised`, cut where the shape's line ends when it is
-/// `lined`.
-pub(super) fn planes(
-    three_d: &ThreeD,
-    cut: &Cut,
-    bevels: [Option<&BevelSpec>; 2],
-    raised: bool,
-    lined: bool,
-) -> u64 {
-    let sides = if three_d.depth() > 0.0 {
-        edges(&cut.solid) + looks(&cut.solid) / STEPS_A_PLANE
-    } else {
-        0
-    };
-    let strips = if raised { RAISED_PIECES as u64 } else { 1 } + if lined { LINE_CUTS } else { 0 };
-    let bevel = edges(&cut.fine)
-        .saturating_mul(strips)
-        .saturating_add(looks(&cut.fine) / STEPS_A_PLANE);
-    let bevels = bevels.iter().flatten().count() as u64;
-    sides.saturating_add(bevel.saturating_mul(bevels))
+/// The planes of a solid seen straight on, which `cut` holds the outline of: the strips of its
+/// bevel.
+pub(super) fn flat(cut: &Cut) -> u64 {
+    edges(&cut.fine).saturating_add(looks(&cut.fine) / STEPS_A_PLANE)
 }
