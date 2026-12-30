@@ -13,8 +13,8 @@
 //! takes its own turn and flips from `dsp:txXfrm`.
 //!
 //! The drawing's own `dsp:spTree` stands at the frame's origin at the frame's size, so its
-//! children are drawn in the frame's space directly. The model keeps no relationships for
-//! the drawing part, so a picture its shapes would fill with is not found and is reported.
+//! children are drawn in the frame's space directly. The product finds the pictures its shapes
+//! are filled with through the drawing part's own relationships.
 
 use std::mem;
 
