@@ -166,12 +166,14 @@ pub(super) fn draw(
             }),
             _ => None,
         };
-        let line = face.line.as_ref().or(seam.as_ref());
-        out.extend(
-            chart
-                .env
-                .path_item(path.finish()?, face.fill.as_ref(), line)?,
-        );
+        let line = face.line.map(|line| OutlineSpec {
+            width: space.line_width(line.width, &face.corners),
+            ..line
+        });
+        let line = line.or(seam);
+        let fill = face.fill.as_ref();
+        let env = &chart.env;
+        out.extend(env.path_item_as_stated(path.finish()?, fill, line.as_ref())?);
     }
     Ok(out)
 }

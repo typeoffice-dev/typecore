@@ -4,7 +4,8 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::kurbo::{Circle, RoundedRect, Shape as _};
 use typecore_draw::{
-    Affine, EdgeMode, Fill as DrawFill, FillRule, Item, Paint, Path, PathBuilder, PathItem, Point,
+    Affine, Coverage, EdgeMode, Fill as DrawFill, FillRule, Item, Paint, Path, PathBuilder,
+    PathItem, Point, Stroke,
 };
 use typecore_model::chart::ShapeLook;
 use typecore_model::resolve::{Applied, AppliedLine, Source};
@@ -228,7 +229,12 @@ impl Env<'_> {
     }
 
     /// `path` filled with `fill` and stroked with `line`, each where given and drawing
-    /// something; `None` for neither.
+    /// something; `None` for neither. Pixels show the line a whole number of them wide, at least
+    /// one ([`EdgeMode::Whole`]).
+    ///
+    /// PowerPoint 16.114 drew every line of a flat chart so in its pictures, slanted ones and ones
+    /// stating `w="0"` too: gridlines, axes, the outlines of columns and the lines of series, from
+    /// 0 to 2 pt wide (`testing/powerpoint-probes/text-outline-width`, `other-outlines`).
     pub(crate) fn path_item(
         &self,
         path: Path,
@@ -246,20 +252,65 @@ impl Env<'_> {
         fill: Option<&FillSpec>,
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
-        // A pattern tiles from the page's grid, as a shape's does: PowerPoint 16.114 for Mac
-        // drew a chart's patterned series lines, gridlines, axis line and column outlines as
-        // tiled strokes (`testing/powerpoint-probes/chart-3d`, `patterns`).
-        let (x, y) = snap::origin();
-        let to_page = Affine::translate(x + at.0, y + at.1);
+        let mut stroke = self.stroke(at, &path, line)?;
+        if let Some(stroke) = &mut stroke {
+            stroke.coverage = Coverage::Eighths;
+        }
+        let edges = if stroke.is_some() {
+            EdgeMode::Whole
+        } else {
+            EdgeMode::Smooth
+        };
+        self.item(at, path, fill, stroke, edges)
+    }
+
+    /// [`Self::path_item`] with the line exactly as wide as it states, fainter below a pixel and
+    /// not drawn at width 0.
+    ///
+    /// PowerPoint 16.114 drew the lines of an extended chart so in its pictures: gridlines and the
+    /// outlines of columns a quarter of a pixel wide at 500 EMU, three and a half at 0.75 pt
+    /// (`testing/powerpoint-probes/chartex-drawing`, `lines`).
+    pub(crate) fn path_item_as_stated(
+        &self,
+        path: Path,
+        fill: Option<&FillSpec>,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Option<Item>, RenderError> {
+        let at = (0.0, 0.0);
+        let stroke = self.stroke(at, &path, line)?;
+        let stroke = stroke.filter(|stroke| stroke.width() > 0.0);
+        self.item(at, path, fill, stroke, EdgeMode::Smooth)
+    }
+
+    /// The stroke `line` draws along `path`, which its caller moves to `at` in the chart.
+    fn stroke(
+        &self,
+        at: (f64, f64),
+        path: &Path,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Option<Stroke>, RenderError> {
+        let Some(line) = line else {
+            return Ok(None);
+        };
+        let defaults = &self.drawing_defaults;
+        Ok(stroke(line, path, 1.0, 1.0, Some(on_page(at)), defaults)?)
+    }
+
+    /// `path`, which its caller moves to `at` in the chart, filled with `fill` and stroked with
+    /// `stroke`, its edges drawn as `edges`; `None` where neither draws.
+    fn item(
+        &self,
+        at: (f64, f64),
+        path: Path,
+        fill: Option<&FillSpec>,
+        stroke: Option<Stroke>,
+        edges: EdgeMode,
+    ) -> Result<Option<Item>, RenderError> {
         let fill = match fill {
-            Some(f) => self.paint(f, &path, to_page)?.map(|paint| DrawFill {
+            Some(f) => self.paint(f, &path, on_page(at))?.map(|paint| DrawFill {
                 paint,
                 rule: FillRule::NonZero,
             }),
-            None => None,
-        };
-        let stroke = match line {
-            Some(l) => stroke(l, &path, 1.0, 1.0, Some(to_page), &self.drawing_defaults)?,
             None => None,
         };
         if fill.is_none() && stroke.is_none() {
@@ -270,7 +321,7 @@ impl Env<'_> {
             fill,
             stroke,
             stroke_first: false,
-            edges: EdgeMode::Smooth,
+            edges,
             frame: None,
             growth: None,
         })))
@@ -304,6 +355,16 @@ impl Env<'_> {
     }
 }
 
+/// The map onto the page of what stands at `at` in the chart.
+///
+/// A pattern tiles from the page's grid, as a shape's does: PowerPoint 16.114 for Mac drew a
+/// chart's patterned series lines, gridlines, axis line and column outlines as tiled strokes
+/// (`testing/powerpoint-probes/chart-3d`, `patterns`).
+fn on_page(at: (f64, f64)) -> Affine {
+    let (x, y) = snap::origin();
+    Affine::translate(x + at.0, y + at.1)
+}
+
 /// The line `outline` states: in `default` where it states no fill, `default_px` wide where it
 /// states no width, and both where there is none. A line of no fill draws nothing, and one painted
 /// with a gradient is drawn as the default.
@@ -320,7 +381,7 @@ pub(crate) fn line_or(
     let Some(outline) = outline else {
         return Some(plain_line(default, default_px));
     };
-    let width = if outline.width_stated && outline.width > 0.0 {
+    let width = if outline.width_stated {
         outline.width
     } else {
         default_px

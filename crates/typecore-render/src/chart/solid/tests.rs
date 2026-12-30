@@ -2,9 +2,11 @@
 //! `testing/powerpoint-probes/chart-3d`.
 
 use typecore_color::Rgb;
+use typecore_draw::{Coverage, EdgeMode};
 use typecore_model::chart::{
     BarShape, ChartAxis, ChartBandFormat, ChartData, ChartDataLabels, ChartGrouping,
-    ChartPictureOptions, ChartSeries, ChartType, ChartView3d, PictureFormat, ShapeLook, TickMark,
+    ChartPictureOptions, ChartSeries, ChartSurface, ChartType, ChartView3d, PictureFormat,
+    ShapeLook, TickMark,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
@@ -15,7 +17,7 @@ use super::space::tests::turned;
 use super::space::{DRAWN_ROOM_PT, P3, Space, View};
 use crate::chart::common::pt_px;
 use crate::chart::rig::{
-    Rig, chart_data, fills, line, near, paths, runs_of, segments, series, sized,
+    Rig, chart_data, fills, line, near, paths, runs_of, segments, series, sized, stroked,
 };
 use crate::test_support::{encoded_png, xml};
 
@@ -612,4 +614,72 @@ fn a_surface_of_colourless_bands_stops_at_the_budget() {
         .collect();
     let notes = Rig::default().notes(&c, 864.0, 444.0);
     assert!(notes.contains(&super::faces::PIECES_CUT), "{notes:?}");
+}
+
+/// A 3D chart's gridlines, axis lines and wall borders lie in its scene, drawn as wide as they are
+/// seen there and with smooth edges, and its tick marks stand on the page, whole pixels wide.
+#[test]
+fn the_lines_of_a_solid_chart_are_as_wide_as_they_are_seen() {
+    let widths = |emu: u32| {
+        let stated = |rgb: &str| {
+            line(&format!(
+                r#"<a:ln w="{emu}"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:ln>"#
+            ))
+        };
+        let (axis, grid, wall) = (stated("AA0000"), stated("00AA00"), stated("0000AA"));
+        let mut c = chart_data(ChartType::Bar, vec![series(&[1.0, 3.0, 2.0], "4472C4")]);
+        c.three_d = true;
+        c.view_3d = Some(ChartView3d {
+            rotation_x: Some(15),
+            rotation_y: Some(20),
+            right_angle_axes: Some(true),
+            ..ChartView3d::default()
+        });
+        c.value_axis = Some(ChartAxis {
+            delete: Some(false),
+            line: Some(&axis),
+            major_gridlines: true,
+            major_gridline: Some(&grid),
+            major_tick_mark: Some(TickMark::Out),
+            ..ChartAxis::default()
+        });
+        c.back_wall = Some(ChartSurface {
+            look: ShapeLook {
+                line: Some(&wall),
+                ..ShapeLook::default()
+            },
+            ..ChartSurface::default()
+        });
+        let items = Rig::default().draw(&c, 960.0, 540.0);
+        let lines = |rgb: &str, edges: (EdgeMode, Option<Coverage>)| {
+            let drawn = stroked(&items, rgb);
+            let mut widths = drawn
+                .iter()
+                .filter(|d| d.edges == edges)
+                .map(|d| d.stroke.expect("a line").1);
+            let first = widths.next().expect("a line of the colour");
+            assert!(widths.all(|w| (w - first).abs() < 1e-9), "{rgb}");
+            (first, drawn.len())
+        };
+        let scene = (EdgeMode::Smooth, Some(Coverage::Area));
+        let (upright, of_axis) = lines("AA0000", scene);
+        let (mark, _) = lines("AA0000", (EdgeMode::Whole, Some(Coverage::Eighths)));
+        assert!(of_axis > 3, "an axis line and its marks");
+        [
+            upright,
+            lines("00AA00", scene).0,
+            lines("0000AA", scene).0,
+            mark,
+        ]
+    };
+    let (none, thin, two) = (widths(0), widths(12_700), widths(25_400));
+    let scale = thin[0] / (96.0 / 72.0);
+    assert!((0.7..0.95).contains(&scale), "{scale}");
+    for k in 0..3 {
+        assert!((thin[k] - thin[0]).abs() < 1e-9, "{thin:?}");
+        assert!((none[k] - thin[k]).abs() < 1e-9, "{none:?}");
+        assert!((two[k] - 2.0 * thin[k]).abs() < 1e-9, "{two:?}");
+    }
+    let marks = [none[3], thin[3], two[3]];
+    assert_eq!(marks, [0.0, 96.0 / 72.0, 192.0 / 72.0]);
 }

@@ -1,7 +1,7 @@
 //! The camera against the tick marks PowerPoint 16.114 for Mac drew over its pictures of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use super::{MAX_PERSPECTIVE, Space, View};
+use super::{DRAWN_ROOM_PT, MAX_PERSPECTIVE, Space, View};
 
 /// The view tilted by `rot_x` and turned by `rot_y`, its axes turned with the box and without
 /// perspective.
@@ -147,5 +147,120 @@ fn a_perspective_past_the_format_is_seen_as_its_largest() {
     };
     for past in [241.0, 360.0, 400.0, f64::from(u32::MAX)] {
         assert_eq!(corner(past), corner(MAX_PERSPECTIVE), "perspective {past}");
+    }
+}
+
+/// How wide the gridlines of a box are on the page: the mean over the length of the one along the
+/// top of the back wall, or the middle of it, in PowerPoint 16.114's pictures of
+/// `testing/powerpoint-probes/text-outline-width`, `solid-sizes`, within 5 percent. Up to 1 pt they
+/// are one width (`solid-outlines`), 0 among them.
+#[test]
+fn a_line_of_the_box_is_as_wide_as_it_is_seen() {
+    let view = |rot: (f64, f64), right_angle, perspective| View {
+        right_angle,
+        perspective,
+        ..turned(rot.0, rot.1)
+    };
+    let front = view((15.0, 20.0), true, 30.0);
+    let near = view((15.0, 20.0), false, 30.0);
+    let far = view((15.0, 20.0), false, 0.0);
+    let above = view((60.0, 45.0), false, 100.0);
+    const PT: f64 = 96.0 / 72.0;
+    // The plot and the depth of the box, px, how far up the wall the line runs, and its widths on
+    // the page, pt, where it states 1 pt and 2 pt.
+    let cases = [
+        (
+            "front, 380 x 240",
+            front,
+            (477.33, 290.67, 198.89),
+            0.5,
+            (0.846, 1.664),
+        ),
+        (
+            "front, 180 x 150",
+            front,
+            (210.67, 170.67, 87.78),
+            0.5,
+            (0.846, 1.718),
+        ),
+        (
+            "near, 120 x 80",
+            near,
+            (130.67, 77.33, 54.44),
+            1.0,
+            (0.735, 1.463),
+        ),
+        (
+            "near, 325 x 260",
+            near,
+            (404.0, 317.33, 168.33),
+            1.0,
+            (0.783, 1.569),
+        ),
+        (
+            "near, 325 x 260, half way",
+            near,
+            (404.0, 317.33, 168.33),
+            0.5,
+            (0.735, 1.475),
+        ),
+        (
+            "near, 195 x 60",
+            near,
+            (230.67, 50.67, 96.11),
+            1.0,
+            (0.486, 0.96),
+        ),
+        (
+            "far, 380 x 240",
+            far,
+            (477.33, 290.67, 198.89),
+            1.0,
+            (0.735, 1.464),
+        ),
+        (
+            "far, 195 x 60",
+            far,
+            (230.67, 50.67, 96.11),
+            1.0,
+            (0.513, 1.027),
+        ),
+        (
+            "above, 200 x 130",
+            above,
+            (237.33, 144.0, 98.89),
+            1.0,
+            (0.612, 1.229),
+        ),
+        (
+            "above, 325 x 260",
+            above,
+            (404.0, 317.33, 168.33),
+            1.0,
+            (0.776, 1.551),
+        ),
+        (
+            "above, 325 x 260, half way",
+            above,
+            (404.0, 317.33, 168.33),
+            0.5,
+            (0.594, 1.2),
+        ),
+    ];
+    for (name, view, (w, h, d), up, (one, two)) in cases {
+        let plot = (0.0, 0.0, w, h);
+        let solid = ([0.0; 3], [w, h, d]);
+        let space = Space::fit(&view, plot, (w, h, d), solid, DRAWN_ROOM_PT * PT);
+        let line = [[0.0, up * h, d], [w, up * h, d]];
+        let wide = |stated: f64| space.line_width(stated * PT, &line) / PT;
+        for (stated, read) in [(1.0, one), (2.0, two)] {
+            let got = wide(stated);
+            assert!(
+                (got / read - 1.0).abs() < 0.05,
+                "{name}: {got} against {read}"
+            );
+        }
+        assert_eq!(wide(0.0), wide(1.0), "{name}");
+        assert_eq!(wide(0.25), wide(1.0), "{name}");
     }
 }

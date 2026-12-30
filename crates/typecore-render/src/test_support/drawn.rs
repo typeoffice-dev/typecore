@@ -2,7 +2,9 @@
 //! fills and lines, its runs of text, and what its groups carry.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::{Affine, Item, LineCap, Paint, PathEl, Point, Primitive, Rect};
+use typecore_draw::{
+    Affine, Coverage, EdgeMode, Item, LineCap, Paint, PathEl, Point, Primitive, Rect,
+};
 
 use crate::fill::tight_bounds;
 
@@ -27,6 +29,8 @@ pub struct Drawn {
     pub points: Vec<(f64, f64)>,
     /// The stroke's cap.
     pub cap: Option<LineCap>,
+    /// How its edges are drawn, and how the pixels its stroke covers are counted.
+    pub edges: (EdgeMode, Option<Coverage>),
     /// Whether the fill is a linear gradient.
     pub linear: bool,
     /// Whether the fill is a pattern, which a picture fill paints with.
@@ -121,6 +125,7 @@ fn walk(items: &[Item], at: Affine, above: (bool, Option<Rect>), out: &mut Vec<L
                         })
                         .collect(),
                     cap: p.stroke.as_ref().map(|s| s.cap),
+                    edges: (p.edges, p.stroke.as_ref().map(|s| s.coverage)),
                     linear: p
                         .fill
                         .as_ref()

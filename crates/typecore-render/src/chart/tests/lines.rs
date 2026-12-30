@@ -2,6 +2,7 @@
 //! second value axis.
 
 use typecore_color::Rgb;
+use typecore_draw::{Coverage, EdgeMode};
 use typecore_model::chart::{
     AxisGroup, BarDirection, ChartAxis, ChartData, ChartLegend, ChartLines, ChartTrendline,
     ChartType, CrossBetween, LegendPosition, ScatterStyle, TickMark, TrendlineType,
@@ -179,6 +180,40 @@ fn an_unstated_series_width_follows_the_chart_style_row() {
     assert_eq!(width(Some(2), false, Some(25_400)), 8.0);
     assert_eq!(width(Some(9), false, Some(25_400)), 13.33);
     assert_eq!(width(Some(26), false, Some(25_400)), 18.67);
+}
+
+/// Pixels show each line of a flat chart whole pixels wide, at least one, and one stating `w="0"` as
+/// thin as they show any: PowerPoint 16.114 drew gridlines, axes, the outlines of columns and slanted
+/// lines of 0 to 0.25 pt one pixel wide (`testing/powerpoint-probes/text-outline-width`,
+/// `other-outlines`).
+#[test]
+fn the_lines_of_a_flat_chart_are_whole_pixels_wide_and_kept_at_width_0() {
+    for (emu, px) in [(0, 0.0), (500, 0.052), (19_050, 2.0)] {
+        let stated = line(&format!(
+            r#"<a:ln w="{emu}"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#
+        ));
+        let look = |kind| {
+            let mut one = series(&[1.0, 3.0, 2.0], "00FF00");
+            one.look.line = Some(&stated);
+            let mut c = chart_data(kind, vec![one]);
+            c.value_axis = Some(ChartAxis {
+                delete: Some(false),
+                line: Some(&stated),
+                major_gridlines: true,
+                major_gridline: Some(&stated),
+                ..ChartAxis::default()
+            });
+            stroked(&Rig::default().draw(&c, W, H), "123456")
+        };
+        let (columns, sloping) = (look(ChartType::Bar), look(ChartType::Line));
+        // An axis, gridlines, and three columns or the line through the points.
+        assert!(columns.len() >= 7 && sloping.len() >= 5, "at {emu} EMU");
+        for one in columns.iter().chain(&sloping) {
+            let width = one.stroke.expect("a line").1;
+            assert!((width - px).abs() < 1e-3, "{width} at {emu} EMU");
+            assert_eq!(one.edges, (EdgeMode::Whole, Some(Coverage::Eighths)));
+        }
+    }
 }
 
 /// PowerPoint 16.113 for Mac: the key of a stated 6 pt line and of an unstated 5.25 pt one

@@ -472,7 +472,7 @@ impl Look<'_, '_, '_> {
         let mut stroke = plain_line(color, HEAVY_LINE_PX);
         stroke.cap = Some(Cap::Round);
         stroke.join = Some(Join::Round);
-        self.env.path_item(path.finish()?, None, Some(&stroke))
+        self.path(path.finish()?, None, Some(&stroke))
     }
 
     /// A funnel: one centred bar per category, as wide against the widest as its value, the

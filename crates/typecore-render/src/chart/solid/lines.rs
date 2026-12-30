@@ -11,6 +11,7 @@ use crate::chart::common::axis::{axis_line, major_gridline};
 use crate::chart::context::Chart;
 use crate::chart::scale::{AxisScale, axis_is_deleted};
 use crate::error::RenderError;
+use crate::spec::OutlineSpec;
 
 /// The value axis's gridlines across the back wall and along the side wall's inner face, or
 /// along the floor where the values run across (`horizontal`, `bars` slide 5).
@@ -48,8 +49,7 @@ pub(super) fn gridlines(
                 [open_x, y, back_z],
             ]
         };
-        let path = polyline(space, &points)?;
-        out.extend(chart.env.path_item(path, None, Some(&line))?);
+        out.extend(line_through(chart, space, &points, &line)?);
     }
     Ok(out)
 }
@@ -147,12 +147,24 @@ fn line_along(
     let Some(line) = axis_line(chart, stated.as_ref()) else {
         return Ok(Vec::new());
     };
-    let path = polyline(space, points)?;
-    Ok(chart
-        .env
-        .path_item(path, None, Some(&line))?
+    Ok(line_through(chart, space, points, &line)?
         .into_iter()
         .collect())
+}
+
+/// `line` drawn through `points` of the box, as wide as it is seen there.
+fn line_through(
+    chart: &Chart<'_, '_>,
+    space: &Space,
+    points: &[P3],
+    line: &OutlineSpec,
+) -> Result<Option<Item>, RenderError> {
+    let line = OutlineSpec {
+        width: space.line_width(line.width, points),
+        ..line.clone()
+    };
+    let path = polyline(space, points)?;
+    chart.env.path_item_as_stated(path, None, Some(&line))
 }
 
 /// The open path through `points` of the box on the page.

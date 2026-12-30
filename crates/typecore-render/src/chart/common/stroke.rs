@@ -120,13 +120,13 @@ impl Chart<'_, '_> {
             return Ok(None);
         };
         // An `a:ln` that states no width is 0.75 pt, the schema's default line.
-        let width = self.line_width(series).filter(|width| *width > 0.0);
+        let width = self.line_width(series).unwrap_or(1.0);
         Ok(Some(OutlineSpec {
             fill,
             dash: stated.dash,
             custom_dash: stated.custom_dash,
             cap: stated.cap,
-            ..plain_line(series.color, width.unwrap_or(1.0))
+            ..plain_line(series.color, width)
         }))
     }
 

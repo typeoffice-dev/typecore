@@ -118,6 +118,9 @@ pub(crate) fn unseen(chart: &ChartData<'_>) -> bool {
     chart.three_d && !view.right_angle && view.perspective == 1.0
 }
 
+/// The least width of a line in the scene, px of the box before the fit: 1 pt.
+const LEAST_LINE: f64 = 96.0 / 72.0;
+
 /// The field of view of a chart seen without perspective, degrees: the viewer stands so far off
 /// that every part of the box is seen the same way.
 const FAR_FIELD: f64 = 0.1;
@@ -349,13 +352,41 @@ impl Space {
         let [across, up, away] = self.seen(p);
         match self.projection {
             Projection::Oblique { .. } => (across, up),
-            Projection::Turned {
-                distance, beside, ..
-            } => {
-                let near = distance / (distance + away);
+            Projection::Turned { beside, .. } => {
+                let near = self.near(away);
                 ((across - beside.0) * near, (up - beside.1) * near)
             }
         }
+    }
+
+    /// How much larger than at the middle of a turned box a length `away` from the viewer, as
+    /// [`Space::seen`] tells it, is seen; 1 under right-angle axes.
+    fn near(&self, away: f64) -> f64 {
+        match self.projection {
+            Projection::Oblique { .. } => 1.0,
+            Projection::Turned { distance, .. } => distance / (distance + away),
+        }
+    }
+
+    /// How wide a line stating `width` px is on the page where it runs along `points` of the box.
+    ///
+    /// The line lies in the scene: the fit makes it smaller with the box and the perspective larger
+    /// the nearer it runs to the viewer, here by the mean along its way, and it is [`LEAST_LINE`]
+    /// wide there at least. Measured in PowerPoint 16.114's pictures of
+    /// `testing/powerpoint-probes/text-outline-width`: the gridlines 1 and 2 pt wide of boxes of six
+    /// sizes in four views (`solid-sizes`) are within 4 percent of it, and lines stating no width, 0
+    /// and up to 1 pt are one width (`solid-outlines`).
+    pub(super) fn line_width(&self, width: f64, points: &[P3]) -> f64 {
+        let (mut long, mut seen) = (0.0, 0.0);
+        for (a, b) in points.iter().zip(points.iter().skip(1)) {
+            let (from, to) = (self.page(*a), self.page(*b));
+            let length = libm::hypot(to.x - from.x, to.y - from.y);
+            let near = f64::midpoint(self.near(self.depth(*a)), self.near(self.depth(*b)));
+            long += length;
+            seen += length * near;
+        }
+        let near = if long > 0.0 { seen / long } else { 1.0 };
+        width.max(LEAST_LINE) * self.scale * near
     }
 
     /// Where `p` lands on the page.

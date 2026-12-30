@@ -356,7 +356,7 @@ impl Look<'_, '_, '_> {
         };
         let line = self.outline_of(&leaves.series.look)?;
         let path = annulus(rings.center, inner, outer, start, sweep)?;
-        let drawn = self.env.path_item(path, Some(&fill), line.as_ref())?;
+        let drawn = self.path(path, Some(&fill), line.as_ref())?;
         let point = first_point(node);
         let suffix = if node.children.is_empty() { "" } else { "p" };
         out.extend(

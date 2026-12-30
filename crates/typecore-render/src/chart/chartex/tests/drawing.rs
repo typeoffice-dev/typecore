@@ -1,11 +1,11 @@
 //! The title and legend a person moved in an extended chart (SlideGlance 1's
 //! `chartex_fallback.rs`).
 
-use typecore_draw::{Item, Point};
+use typecore_draw::{Coverage, EdgeMode, Item, Point};
 use typecore_model::schema::cx;
 
 use super::{Rig, data_of, plot, space};
-use crate::chart::rig::runs_of;
+use crate::chart::rig::{runs_of, stroked};
 
 /// A waterfall titled "Moved words" whose title states `offset` (a `cx:offset`, or
 /// nothing).
@@ -72,4 +72,39 @@ fn a_moved_legend_is_drawn_under_a_group_that_moves_it() {
         &with_legend(r#"<cx:legend><cx:offset left="-0.2" top="0.2"/></cx:legend>"#),
         moved
     ));
+}
+
+/// The lines of an extended chart are exactly as wide as they state, and one of width 0 is not
+/// drawn: PowerPoint 16.114 drew the gridlines and the outlines of columns 0.25 px wide at 500 EMU
+/// (`testing/powerpoint-probes/chartex-drawing`, `lines`).
+#[test]
+fn the_lines_of_an_extended_chart_are_as_wide_as_they_state() {
+    let rig = Rig::default();
+    let lines = |emu: i64| {
+        let look = format!(
+            r#"<cx:spPr><a:ln w="{emu}"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></cx:spPr>"#
+        );
+        let axes = format!(
+            r#"<cx:axis id="0"><cx:catScaling/>{look}</cx:axis><cx:axis id="1"><cx:valScaling/><cx:majorGridlines>{look}</cx:majorGridlines>{look}</cx:axis>"#
+        );
+        let bodies = r#"<cx:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill><a:ln w="EMU"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></cx:spPr>"#
+            .replace("EMU", &emu.to_string());
+        let plotted = plot("clusteredColumn", "", &axes).replacen(
+            "<cx:dataLabels/>",
+            &format!("{bodies}<cx:dataLabels/>"),
+            1,
+        );
+        let space = space(&data_of(&[], &[4.0, 1.5, 2.5]), &plotted, "");
+        stroked(&rig.draw(&rig.read(&space), (288.0, 192.0)), "123456")
+    };
+    for (emu, px) in [(500, 0.052), (12_700, 4.0 / 3.0)] {
+        let drawn = lines(emu);
+        assert!(drawn.len() >= 5, "{} lines at {emu} EMU", drawn.len());
+        for one in &drawn {
+            let width = one.stroke.expect("a line").1;
+            assert!((width - px).abs() < 1e-3, "{width} at {emu} EMU");
+            assert_eq!(one.edges, (EdgeMode::Smooth, Some(Coverage::Area)));
+        }
+    }
+    assert_eq!(lines(0).len(), 0, "no line of width 0");
 }

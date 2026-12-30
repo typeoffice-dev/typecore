@@ -178,7 +178,7 @@ impl Look<'_, '_, '_> {
                         .line_to(cx + cap / 2.0, y_to)
                         .move_to(cx, y_to)
                         .line_to(cx, y_from);
-                    drawn.extend(self.env.path_item(whisker.finish()?, None, Some(&line))?);
+                    drawn.extend(self.path(whisker.finish()?, None, Some(&line))?);
                 }
                 let (top, bottom) = (plot.y(stats.q3), plot.y(stats.q1));
                 drawn.extend(self.rect((x, top, box_w, bottom - top), fill, stroke.as_ref())?);
@@ -247,7 +247,7 @@ impl Look<'_, '_, '_> {
                         .line_to(cx + h, mean_y + h)
                         .move_to(cx - h, mean_y + h)
                         .line_to(cx + h, mean_y - h);
-                    drawn.extend(self.env.path_item(x_mark.finish()?, None, Some(&line))?);
+                    drawn.extend(self.path(x_mark.finish()?, None, Some(&line))?);
                     if labels && labels_left > 0 {
                         labels_left -= 1;
                         marks.push(Mark {
@@ -270,9 +270,7 @@ impl Look<'_, '_, '_> {
                     FillSpec::Solid(c) => *c,
                     _ => self.accent(si),
                 };
-                let mean = self
-                    .env
-                    .path_item(path, None, Some(&plain_line(color, LINE_PX)))?;
+                let mean = self.path(path, None, Some(&plain_line(color, LINE_PX)))?;
                 out.extend(self.env.mark(si, None, "m", mean.into_iter().collect())?);
             }
         }

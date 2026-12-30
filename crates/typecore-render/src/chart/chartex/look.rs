@@ -2,7 +2,7 @@
 //! theme, its text, its fills and lines, the boxes around its texts, and the chart space.
 
 use typecore_color::{Hsl, ResolvedColor, Rgb};
-use typecore_draw::Item;
+use typecore_draw::{Item, Path};
 use typecore_model::chart::ShapeLook;
 use typecore_model::chartex::{ChartExAxis, ChartExData, ChartExOffset};
 use typecore_model::resolve::{Fill, Theme};
@@ -304,7 +304,18 @@ impl Look<'_, '_, '_> {
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
         let path = rect_path(Rect::new(x, y, w.max(0.0), h.max(0.0)))?;
-        self.env.path_item(path, Some(fill), line)
+        self.path(path, Some(fill), line)
+    }
+
+    /// `path` filled and outlined, its line exactly as wide as it states; nothing where both
+    /// draw nothing.
+    pub fn path(
+        &self,
+        path: Path,
+        fill: Option<&FillSpec>,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Option<Item>, RenderError> {
+        self.env.path_item_as_stated(path, fill, line)
     }
 
     /// A circle of radius `radius` about `(cx, cy)`, filled and outlined.
@@ -315,8 +326,7 @@ impl Look<'_, '_, '_> {
         fill: &FillSpec,
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
-        self.env
-            .path_item(circle(cx, cy, radius)?, Some(fill), line)
+        self.path(circle(cx, cy, radius)?, Some(fill), line)
     }
 
     /// The segment from `from` to `to` stroked in `color`, `width` px wide, with `cap`.
@@ -331,7 +341,7 @@ impl Look<'_, '_, '_> {
         let mut stroke = plain_line(color, width);
         stroke.cap = cap;
         let path = segment(from.0, from.1, to.0, to.1)?;
-        self.env.path_item(path, None, Some(&stroke))
+        self.path(path, None, Some(&stroke))
     }
 
     /// The segment from `from` to `to` stroked with `line`.
@@ -342,7 +352,7 @@ impl Look<'_, '_, '_> {
         line: &OutlineSpec,
     ) -> Result<Option<Item>, RenderError> {
         let path = segment(from.0, from.1, to.0, to.1)?;
-        self.env.path_item(path, None, Some(line))
+        self.path(path, None, Some(line))
     }
 
     /// The box `look` states around the rectangle `(x, y, w, h)`: its fill and its line,
