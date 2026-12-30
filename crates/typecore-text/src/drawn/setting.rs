@@ -10,7 +10,7 @@ use typecore_font::visual_order;
 use super::lines::Flow;
 use super::paragraph::{Item, Line, LineFigures, ParagraphPass};
 use super::pieces::{bullet_glyphs, shifted_all, text_width};
-use super::{DrawnBullet, DrawnLine, DrawnPiece};
+use super::{DrawnBullet, DrawnLine};
 use crate::paragraph_room::{
     first_text_run, picture_bullet_size_px, run_draws_something, start_aligned,
 };
@@ -66,16 +66,21 @@ impl ParagraphPass<'_> {
     }
 
     /// `items` (logical order, each placed from `x = 0`) set across the
-    /// line at its alignment in visual order, with the bullet on a first
+    /// line at its alignment in visual order, over its column where the
+    /// alignment fills it ([`Self::fill`]), with the bullet on a first
     /// line.
     pub(super) fn set_line(
         &self,
         flow: &Flow,
-        items: Vec<(Item, &str)>,
+        mut items: Vec<(Item<'_>, &str)>,
         figures: LineFigures,
         first_line: bool,
     ) -> DrawnLine {
         let ctx = self.ctx;
+        let trailing = trailing_space(&items, |props, kept| {
+            text_width(ctx.measurer, self.sizing(), kept, props)
+        });
+        let filled = self.fill(&mut items, figures.ending, first_line);
         let width: f64 = items.iter().map(|(item, _)| item.width()).sum();
         let texts: Vec<&str> = items.iter().map(|(_, text)| *text).collect();
         let order = visual_order(&texts, self.para.properties.rtl);
@@ -96,17 +101,19 @@ impl ParagraphPass<'_> {
         if first_line {
             x += self.first_line_start_shift;
         }
+        x += if self.para.properties.rtl {
+            -filled.inwards
+        } else {
+            filled.inwards
+        };
         let left = x;
-        let trailing = trailing_space(&items, |piece, kept| {
-            text_width(ctx.measurer, self.sizing(), kept, &piece.props)
-        });
         let widths: Vec<f64> = items.iter().map(|(item, _)| item.width()).collect();
         let mut slots: Vec<Option<Item>> = items.into_iter().map(|(item, _)| Some(item)).collect();
         let mut pieces = Vec::with_capacity(slots.len());
         for index in order {
             match slots.get_mut(index).and_then(Option::take) {
-                Some(Item::Piece(placed)) => {
-                    pieces.extend(shifted_all(*placed, x));
+                Some(Item::Run(run)) => {
+                    pieces.extend(shifted_all(run.placed, x));
                 }
                 Some(Item::Tab { .. }) | None => {}
             }
@@ -135,6 +142,7 @@ impl ParagraphPass<'_> {
             bullet,
             pieces,
             trailing: Vec::new(),
+            spread: filled.spread,
         }
     }
 
@@ -197,9 +205,12 @@ impl ParagraphPass<'_> {
 
 /// The width of the whitespace that ends a line's words, which the box a
 /// gradient is laid over leaves out: `items` in logical order, and
-/// `measure` the width of a piece's text with its trailing whitespace taken
+/// `measure` the width of a run's text with its trailing whitespace taken
 /// off. A tab is whitespace whole.
-fn trailing_space(items: &[(Item, &str)], measure: impl Fn(&DrawnPiece, &str) -> f64) -> f64 {
+fn trailing_space(
+    items: &[(Item<'_>, &str)],
+    measure: impl Fn(&RunProperties, &str) -> f64,
+) -> f64 {
     let mut trailing = 0.0;
     for (item, text) in items.iter().rev() {
         let kept = text.trim_end();
@@ -208,10 +219,9 @@ fn trailing_space(items: &[(Item, &str)], measure: impl Fn(&DrawnPiece, &str) ->
             continue;
         }
         if kept.len() < text.len()
-            && let Item::Piece(placed) = item
-            && let Some(piece) = placed.pieces.first()
+            && let Item::Run(run) = item
         {
-            trailing += (item.width() - measure(piece, kept)).max(0.0);
+            trailing += (item.width() - measure(run.props, kept)).max(0.0);
         }
         break;
     }

@@ -28,6 +28,8 @@ mod reflection;
 #[cfg(test)]
 mod reflection_tests;
 mod runs;
+#[cfg(test)]
+mod units_tests;
 mod warp;
 #[cfg(test)]
 mod warp_tests;
@@ -836,7 +838,7 @@ fn paragraph_groups(
                         painter.at.word = Some(word);
                         painter.at.letter = letter;
                         let drawn = painter.piece(line, &sub)?;
-                        let extent = glyph_extent(&sub);
+                        let extent = glyph_extent(&sub.glyphs);
                         let w = match words.last_mut() {
                             Some(w) if w.index == word => w,
                             _ => {
@@ -997,8 +999,10 @@ fn unit_spans(
     out
 }
 
-/// The part of `piece` drawing its characters `range` (of its drawn text): their glyphs, from
-/// the first glyph's left edge as far as the last one advances.
+/// The part of `piece` drawing its characters `range` (of its drawn text): their glyphs, and the
+/// line as far as the letter after them, or as the piece reaches behind its last, so what the
+/// letters stand on (a highlight, an underline) runs on across the spacing of the run and the
+/// room of a line spread over its column.
 fn sub_piece(piece: &DrawnPiece, range: Range<usize>) -> DrawnPiece {
     let text: String = piece
         .text
@@ -1006,20 +1010,30 @@ fn sub_piece(piece: &DrawnPiece, range: Range<usize>) -> DrawnPiece {
         .skip(range.start)
         .take(range.len())
         .collect();
-    let glyphs: Vec<_> = piece
+    let (own, others): (Vec<_>, Vec<_>) = piece
         .glyphs
         .iter()
-        .filter(|g| range.contains(&g.cluster))
+        .partition(|g| range.contains(&g.cluster));
+    let glyphs: Vec<_> = own
+        .into_iter()
         .map(|g| DrawnGlyph {
             cluster: g.cluster - range.start,
             ..g.clone()
         })
         .collect();
-    let (x, width) = match glyphs.iter().fold(None, |acc: Option<(f64, f64)>, g| {
-        let (l, r) = (g.x, g.x + g.advance);
-        Some(acc.map_or((l, r), |(a, b)| (a.min(l), b.max(r))))
-    }) {
-        Some((l, r)) => (l, r - l),
+    let (x, width) = match glyph_extent(&glyphs) {
+        Some((left, right)) => {
+            let from = match others.iter().any(|g| g.x < left) {
+                true => left,
+                false => left.min(piece.x),
+            };
+            let to = others
+                .iter()
+                .map(|g| g.x)
+                .filter(|&x| x > left)
+                .fold(piece.x + piece.width, f64::min);
+            (from, right.max(to) - from)
+        }
         None => (piece.x, 0.0),
     };
     DrawnPiece {
@@ -1031,9 +1045,12 @@ fn sub_piece(piece: &DrawnPiece, range: Range<usize>) -> DrawnPiece {
     }
 }
 
-/// How far across a piece's glyphs reach; `None` for a piece with none.
-fn glyph_extent(piece: &DrawnPiece) -> Option<(f64, f64)> {
-    (!piece.glyphs.is_empty()).then_some((piece.x, piece.x + piece.width))
+/// How far across `glyphs` reach; `None` for none.
+fn glyph_extent(glyphs: &[DrawnGlyph]) -> Option<(f64, f64)> {
+    glyphs
+        .iter()
+        .map(|g| (g.x, g.x + g.advance))
+        .reduce(|(a, b), (l, r)| (a.min(l), b.max(r)))
 }
 
 /// The frame `body`'s warp is evaluated in: the body's frame, at the size the

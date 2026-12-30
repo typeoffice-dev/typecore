@@ -1,5 +1,7 @@
 //! What a selection, a composition and a deletion around the caret cover.
 
+use typecore_font::text_model::ParagraphAlignment;
+
 use super::*;
 use crate::editing::TextSpan;
 use crate::writing::Direction;
@@ -49,6 +51,72 @@ fn a_selection_is_one_box_a_line_across_its_strip() {
                 (from - low).abs() < 1e-6 && (to - high).abs() < 1e-6,
                 "{script} {vert:?}"
             );
+        }
+    }
+}
+
+/// A selection of a line spread over its column covers the column: one box from its first letter
+/// to its last, the room between them in it.
+#[test]
+fn a_selection_of_a_spread_line_covers_its_column() {
+    for (script, lang, text) in SCRIPTS {
+        for vert in [
+            TextVerticalType::Horz,
+            TextVerticalType::Vert,
+            TextVerticalType::EaVert,
+        ] {
+            let mut b = body(vec![paragraph(vec![run(text, lang)])], vert);
+            b.paragraphs[0].properties.alignment = Some(ParagraphAlignment::Dist);
+            let e = edit(&b, frame(vert, 125.0));
+            let n = text.chars().count();
+            let rects = e.selection_rects(range((0, 0), (0, n)));
+            assert_eq!(rects.len(), e.lines.len(), "{script} {vert:?}");
+            for r in rects {
+                let bounds = r.quad.bounds();
+                let (start, long) = match vert {
+                    TextVerticalType::Horz => (bounds.x, bounds.width),
+                    _ => (bounds.y, bounds.height),
+                };
+                let what = format!("{script} {vert:?} line {}: {bounds:?}", r.line);
+                let letters = e.paragraphs[0].slots.iter().filter(|s| s.line == r.line);
+                if letters.count() == 1 {
+                    // A letter alone has no room to share and stands in the middle.
+                    assert!((start + long / 2.0 - 62.5).abs() < 0.2, "{what}");
+                    continue;
+                }
+                // The space a line wraps at is selected with it, past the column.
+                let past = if text.contains(' ') { 8.0 } else { 0.2 };
+                assert!(
+                    start.abs() < 0.2 && (-0.2..past).contains(&(long - 125.0)),
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+/// The length a paragraph takes with none of its lines broken holds nothing of the room an
+/// alignment spreads over them.
+#[test]
+fn a_spread_paragraph_is_as_long_unbroken_as_a_left_aligned_one() {
+    for (script, lang, text) in SCRIPTS {
+        let unbroken = |alignment, along: f64| {
+            let mut b = body(
+                vec![paragraph(vec![run(text, lang)])],
+                TextVerticalType::Horz,
+            );
+            b.paragraphs[0].properties.alignment = Some(alignment);
+            edit(&b, frame(TextVerticalType::Horz, along)).unbroken()
+        };
+        let whole = unbroken(ParagraphAlignment::L, 125.0);
+        for alignment in [ParagraphAlignment::Just, ParagraphAlignment::Dist] {
+            for along in [125.0, 2000.0] {
+                let ours = unbroken(alignment, along);
+                assert!(
+                    (ours - whole).abs() < 1e-6,
+                    "{script} {alignment:?}: {ours} beside {whole}"
+                );
+            }
         }
     }
 }

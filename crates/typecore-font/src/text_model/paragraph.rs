@@ -252,7 +252,9 @@ pub struct ParagraphProperties {
     /// taking the character before it down. `None` means inherited, and
     /// hanging where nothing in the chain names it: `PowerPoint` hangs a
     /// `，` or a `」` past the right inset of a body placeholder whose
-    /// list styles state no `hangingPunct` at all.
+    /// list styles state no `hangingPunct` at all. A paragraph aligned
+    /// [`ParagraphAlignment::JustLow`] or [`ParagraphAlignment::ThaiDist`]
+    /// hangs none.
     pub hanging_punctuation: Option<bool>,
     /// `<a:pPr @latinLnBrk>`: whether a line may break inside a word,
     /// Latin or Hangul, at any character. `None` means inherited, and

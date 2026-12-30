@@ -14,8 +14,10 @@
 //! ([`DrawnBody::turn`]).
 
 pub mod char_boxes;
+mod filled;
 pub mod frame;
 pub mod item_breaks;
+mod kashida;
 pub mod label;
 pub mod layout;
 pub mod line_boxes;
@@ -28,6 +30,7 @@ mod pieces;
 pub use pieces::SCRIPT_SHARE;
 mod prepare;
 mod setting;
+mod spread;
 pub mod stacked;
 mod upright;
 mod warp;
@@ -128,6 +131,9 @@ pub struct BlankLine {
     /// the ascender share above the baseline.
     pub size_pt: f64,
     pub ascender_ratio: f64,
+    /// For a cell of a stacked column, how much room an alignment that
+    /// spreads the column puts after it, in px.
+    pub spread: f64,
 }
 
 /// One line of a body.
@@ -158,6 +164,11 @@ pub struct DrawnLine {
     /// `testing/powerpoint-probes/caret-places`). Empty where the line's
     /// pieces draw them (a line that does not wrap) and in a stacked body.
     pub trailing: Vec<f64>,
+    /// How much further the line's characters reach than they advance, in
+    /// px: the room an alignment that spreads its lines gave them
+    /// (`<a:pPr @algn>` `just`, `justLow`, `dist`, `thaiDist`), in a
+    /// stacked column the room after the line's one character.
+    pub spread: f64,
 }
 
 /// A paragraph's bullet, drawn on its first line.

@@ -16,9 +16,15 @@
 //! a dash steps down the column by its own advance instead
 //! ([`mark_step`]). Nothing turns.
 
-use typecore_font::text_model::{Paragraph, RunProperties, TextBody, TextRun, WrapMode};
-use typecore_font::{FontStyle, Kinsoku, TextMeasurer, east_asian_language, forbids_break_in_run};
+use typecore_font::text_model::{
+    Paragraph, ParagraphAlignment, RunProperties, TextBody, TextRun, WrapMode,
+};
+use typecore_font::{
+    FontStyle, Kinsoku, TextMeasurer, east_asian_language, forbids_break_in_run,
+    is_east_asian_language,
+};
 
+use super::spread::{Cluster, spread};
 use crate::text_block::PX_PER_PT;
 
 /// One stacked cell in px: its height down the column, how far its
@@ -187,6 +193,107 @@ pub struct StackedColumn {
     pub x: f64,
     pub pitch: f64,
     pub length: f64,
+}
+
+/// A cell of a stacked column as a cluster of a line, as wide as it steps down the column: of the
+/// character `ch` of a run with `props`, `size_pt` high.
+pub(super) fn cell_of_column(
+    ch: Option<char>,
+    cell: CellPx,
+    size_pt: f64,
+    props: &RunProperties,
+) -> Cluster {
+    Cluster {
+        ch,
+        width: cell.pitch,
+        em: size_pt * PX_PER_PT,
+        east_asian: is_east_asian_language(props.lang.as_deref()),
+        letters: 1,
+        joint: None,
+        kashida: None,
+    }
+}
+
+/// The cells of a stacked column, in order, and the alignment that sets them down it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct ColumnCells {
+    alignment: Option<ParagraphAlignment>,
+    cells: Vec<Cluster>,
+}
+
+impl ColumnCells {
+    pub(super) fn new(alignment: Option<ParagraphAlignment>) -> Self {
+        Self {
+            alignment,
+            cells: Vec::new(),
+        }
+    }
+
+    pub(super) fn push(&mut self, cell: Cluster) {
+        self.cells.push(cell);
+    }
+
+    /// How far down each cell moves in a column `room` px long, and how much of the room stands
+    /// after it; `length` is how far down the column its cells reach, `wraps` whether the box
+    /// breaks its columns at its height and `ends_paragraph` whether the paragraph ends in this
+    /// one.
+    ///
+    /// Under `ctr` half of what the cells leave of the room stands before them, under `r` all
+    /// of it; a column longer than the room moves up. Measured in PowerPoint 16.114 for Mac
+    /// (`wordArtVert` and `wordArtVertRtl`, 18 pt Korean and a digit, `noAutofit`): in a box
+    /// 216 pt tall wrapping, under `algn="r"` each column ends at the foot of the text area,
+    /// the full ones and the shorter last alike (the last glyphs end at 284.7 and 283.5 pt, the
+    /// text area at 284.4 pt), and under `algn="ctr"` each stands half its spare length lower
+    /// (8.9 pt for a column of 190.9 pt in 208.8 pt); in a box 60 pt tall not wrapping, a
+    /// column of 379.5 pt ends at the foot under `r` and runs 163.4 pt above the text area
+    /// under `ctr`.
+    ///
+    /// The other alignments spread a column over the room as they do a line ([`spread`]), the
+    /// paragraph's last under `dist` alone, and a mark that hangs starts at the foot. Measured in
+    /// the same version (`testing/powerpoint-probes/line-ends`, 14 pt in a box 180 pt tall): of
+    /// Korean and Japanese every cell opens under `just` and `dist`, of Latin the spaces under
+    /// `just`, `justLow` and `thaiDist` and every cell under `dist`.
+    pub(super) fn moves(
+        &self,
+        room: f64,
+        length: f64,
+        (wraps, ends_paragraph): (bool, bool),
+    ) -> Vec<(f64, f64)> {
+        let whole = |dy: f64| vec![(dy, 0.0); self.cells.len()];
+        let alignment = match self.alignment {
+            Some(ParagraphAlignment::Ctr) => return whole((room - length) * 0.5),
+            Some(ParagraphAlignment::R) => return whole(room - length),
+            Some(alignment) if alignment.spreads() => alignment,
+            _ => return whole(0.0),
+        };
+        let last_filled = alignment == ParagraphAlignment::Dist;
+        let ends_words = |cell: &Cluster| cell.ch.is_none_or(|ch| !ch.is_whitespace());
+        let Some(last) = self.cells.iter().rposition(ends_words) else {
+            return whole(0.0);
+        };
+        if !wraps || (ends_paragraph && !last_filled) {
+            return whole(0.0);
+        }
+        let held = &self.cells[..=last];
+        let left = room - held.iter().map(|cell| cell.width).sum::<f64>();
+        let hung = if left < 0.0 { held[last].width } else { 0.0 };
+        let Some(openings) = spread(alignment, held, left + hung, false) else {
+            return whole(if ends_paragraph && left > 0.0 {
+                left / 2.0
+            } else {
+                0.0
+            });
+        };
+        let mut moved = 0.0;
+        (0..self.cells.len())
+            .map(|i| {
+                let after = openings.get(i).map_or(0.0, |opening| opening.after);
+                let dy = moved;
+                moved += after;
+                (dy, after)
+            })
+            .collect()
+    }
 }
 
 /// The width a stacked box's `columns` stand in side by side, and the

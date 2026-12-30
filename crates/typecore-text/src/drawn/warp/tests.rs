@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use typecore_draw::Rect;
+use typecore_draw::kurbo::Shape as _;
 use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TextBody,
     TextRun, TextWarp,
@@ -328,6 +329,32 @@ fn plain_stretches_the_ink_over_the_shape_whatever_the_alignment() {
     assert!(
         (b.width - 288.0).abs() < 0.5 && (b.height - 96.0).abs() < 0.5,
         "{b:?}"
+    );
+}
+
+/// `dist` spreads a line over the box before the envelope stretches it, so its letters are
+/// narrower than under the other alignments, whose line is spread by none of its paragraph's
+/// last: PowerPoint 16.114 drew `one two three four` so 0.764 times as wide
+/// (`testing/powerpoint-probes/justified-text`, `textPlain`). Along a path no alignment spreads.
+#[test]
+fn a_distributed_line_is_spread_before_it_is_bent() {
+    let letter = |preset: &str, alignment| {
+        let drawn = draw(preset, &["xzx"], alignment);
+        drawn.glyphs[0].outline.to_kurbo().bounding_box().width()
+    };
+    let left = letter("textPlain", ParagraphAlignment::L);
+    let spread = letter("textPlain", ParagraphAlignment::Dist);
+    assert!(spread < 0.9 * left, "{spread} beside {left}");
+    for alignment in [
+        ParagraphAlignment::Just,
+        ParagraphAlignment::JustLow,
+        ParagraphAlignment::ThaiDist,
+    ] {
+        assert_eq!(letter("textPlain", alignment), left, "{alignment:?}");
+    }
+    assert_eq!(
+        draw("textArchUp", &["xzx"], ParagraphAlignment::Dist),
+        draw("textArchUp", &["xzx"], ParagraphAlignment::L)
     );
 }
 

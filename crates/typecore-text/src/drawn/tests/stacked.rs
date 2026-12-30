@@ -8,7 +8,10 @@ use typecore_font::{FontStyle, Kinsoku};
 
 use super::*;
 use crate::drawn::layout::is_stacked;
-use crate::drawn::stacked::{CellPx, StackedColumns, cell_px, hangs, stacked_body, stacked_words};
+use crate::drawn::stacked::{
+    CellPx, ColumnCells, StackedColumns, cell_of_column, cell_px, hangs, stacked_body,
+    stacked_words,
+};
 
 fn stacked(runs: Vec<&str>) -> TextBody {
     let mut b = body(vec![paragraph(
@@ -322,6 +325,136 @@ fn a_stacked_column_stands_by_its_paragraphs_alignment() {
         "{above:?}"
     );
     assert!(above[0].1 < 0.0, "{above:?}");
+}
+
+/// The columns of a box 180 pt tall stand their cells where PowerPoint 16.114 stood them, 14 pt
+/// Arial in cells of 18.24 pt and Malgun Gothic in cells of 21.72 pt
+/// (`testing/powerpoint-probes/line-ends`): `dist` puts the same room after every cell, a column's
+/// last left out, `just` after the spaces among Latin words and after every cell of Korean ones,
+/// and none in the paragraph's last column.
+#[test]
+fn a_stacked_column_fills_the_box_by_its_paragraphs_alignment() {
+    let set = |alignment, (text, lang): (&str, &str), ends_paragraph| {
+        let pitch = if lang == "ko-KR" { 21.72 } else { 18.24 };
+        let first = if lang == "ko-KR" { 18.04 } else { 14.04 };
+        let props = RunProperties {
+            lang: Some(lang.to_owned()),
+            ..RunProperties::default()
+        };
+        let mut cells = ColumnCells::new(Some(alignment));
+        for ch in text.chars() {
+            cells.push(cell_of_column(Some(ch), cell(pitch, 4.0), 14.0, &props));
+        }
+        let length = pitch * text.chars().count() as f64;
+        cells
+            .moves(180.0, length, (true, ends_paragraph))
+            .iter()
+            .enumerate()
+            .map(|(i, (dy, _))| first + pitch * i as f64 + dy)
+            .collect::<Vec<_>>()
+    };
+    let stands = |ours: Vec<f64>, read: &[(usize, f64)]| {
+        for &(cell, y) in read {
+            assert!(
+                (ours[cell] - y).abs() < 0.3,
+                "cell {cell} at {y}: {ours:.2?}"
+            );
+        }
+    };
+    let (just, dist) = (ParagraphAlignment::Just, ParagraphAlignment::Dist);
+    for alignment in [
+        just,
+        ParagraphAlignment::JustLow,
+        ParagraphAlignment::ThaiDist,
+    ] {
+        stands(
+            set(alignment, ("one two ", "en-US"), false),
+            &[(0, 14.04), (1, 32.28), (2, 50.52), (4, 139.32), (6, 175.8)],
+        );
+        stands(
+            set(alignment, ("four five", "en-US"), true),
+            &[(3, 68.76), (5, 105.24)],
+        );
+    }
+    stands(
+        set(just, ("three ", "en-US"), false),
+        &[(0, 14.04), (4, 87.0)],
+    );
+    stands(
+        set(dist, ("one two ", "en-US"), false),
+        &[(0, 13.92), (1, 41.04), (2, 67.92), (4, 121.92), (6, 175.68)],
+    );
+    stands(
+        set(dist, ("three ", "en-US"), false),
+        &[(0, 13.92), (1, 54.48), (2, 94.8), (3, 135.36), (4, 175.68)],
+    );
+    stands(
+        set(dist, ("six", "en-US"), true),
+        &[(0, 13.92), (1, 94.8), (2, 175.68)],
+    );
+    stands(
+        set(just, ("모든 국민은 법", "ko-KR"), false),
+        &[
+            (0, 18.04),
+            (1, 40.6),
+            (3, 85.96),
+            (4, 108.52),
+            (5, 131.08),
+            (7, 176.2),
+        ],
+    );
+    stands(
+        set(just, ("누구든지 성별", "ko-KR"), true),
+        &[(1, 39.76), (6, 148.36)],
+    );
+    stands(
+        set(dist, ("누구든지 성별", "ko-KR"), true),
+        &[(1, 44.44), (2, 70.84), (3, 97.24), (5, 149.8), (6, 176.2)],
+    );
+}
+
+/// A mark that hangs starts at the foot of a column that is spread, what stands before it filling
+/// the column.
+#[test]
+fn a_mark_hanging_past_a_spread_column_starts_at_its_foot() {
+    let props = RunProperties {
+        lang: Some("ja-JP".to_owned()),
+        ..RunProperties::default()
+    };
+    let mut cells = ColumnCells::new(Some(ParagraphAlignment::Just));
+    for ch in "いる。".chars() {
+        cells.push(cell_of_column(Some(ch), cell(20.0, 4.0), 14.0, &props));
+    }
+    let moves = cells.moves(50.0, 60.0, (true, false));
+    assert_eq!(moves, [(0.0, 5.0), (5.0, 5.0), (10.0, 0.0)]);
+}
+
+/// The columns of a stacked body hold what they held, each spread over the box's height, and a
+/// column that does not wrap is not spread.
+#[test]
+fn a_stacked_body_spreads_its_columns_as_drawn() {
+    let measurer = dejavu();
+    let cell = cell_px(&measurer, "H", &dejavu_run(), 18.0);
+    let at = |alignment, wrap| {
+        let mut body = stacked(vec!["HHHHH"]);
+        body.paragraphs[0].properties.alignment = Some(alignment);
+        body.body_properties.wrap = wrap;
+        placed(&draw_in(&body, (960.0, 3.5 * cell.pitch), &measurer))
+    };
+    let left = at(ParagraphAlignment::L, WrapMode::Square);
+    let spread = at(ParagraphAlignment::Dist, WrapMode::Square);
+    let columns = |of: &[(f64, f64)]| of.iter().map(|(x, _)| *x).collect::<Vec<_>>();
+    assert_eq!(columns(&left), columns(&spread));
+    let foot = 3.5 * cell.pitch - cell.descent;
+    for (first, last) in [(0, 2), (3, 4)] {
+        assert_eq!(left[first].1, spread[first].1);
+        assert!((spread[last].1 - foot).abs() < 0.01, "{spread:?}");
+    }
+    assert!((spread[1].1 - left[1].1 - 0.25 * cell.pitch).abs() < 0.01);
+    assert_eq!(
+        at(ParagraphAlignment::Dist, WrapMode::None),
+        at(ParagraphAlignment::L, WrapMode::None)
+    );
 }
 
 /// A stacked box's anchor moves its columns across the box: `b` to its right edge and

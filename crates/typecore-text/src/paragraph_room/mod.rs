@@ -325,16 +325,22 @@ pub fn bullet_extent_px(
 }
 
 /// Whether a paragraph's lines start at the edge its bullet hangs from:
-/// left-aligned or justified for a left-to-right paragraph, right-aligned
-/// or justified for a right-to-left one, and either where it names no
-/// alignment.
+/// left-aligned for a left-to-right paragraph, right-aligned for a
+/// right-to-left one, and either where it names no alignment or one that
+/// spreads its lines ([`ParagraphAlignment::spreads`]).
 #[must_use]
 pub fn start_aligned(props: &ParagraphProperties) -> bool {
     match props.alignment {
-        None | Some(ParagraphAlignment::Just) => true,
+        None
+        | Some(
+            ParagraphAlignment::Just
+            | ParagraphAlignment::JustLow
+            | ParagraphAlignment::Dist
+            | ParagraphAlignment::ThaiDist,
+        ) => true,
         Some(ParagraphAlignment::L) => !props.rtl,
         Some(ParagraphAlignment::R) => props.rtl,
-        Some(_) => false,
+        Some(ParagraphAlignment::Ctr) => false,
     }
 }
 

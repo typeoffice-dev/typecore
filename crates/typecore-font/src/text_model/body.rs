@@ -253,7 +253,8 @@ pub struct Paragraph {
     pub end_para_run_properties: Option<RunProperties>,
 }
 
-/// `<a:pPr @algn>` (paragraph alignment).
+/// `<a:pPr @algn>` (paragraph alignment): every value of `ST_TextAlignType`
+/// (ECMA-376 Part 1, 20.1.10.59).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ParagraphAlignment {
     /// Left.
@@ -262,8 +263,29 @@ pub enum ParagraphAlignment {
     Ctr,
     /// Right.
     R,
-    /// Justify.
+    /// Justify: every line but the paragraph's last fills its column.
     Just,
+    /// Justify low: as [`Self::Just`], the words of an Arabic line drawn out
+    /// by kashidas as well.
+    JustLow,
+    /// Distribute: every line fills its column, letter by letter.
+    Dist,
+    /// Distribute Thai: as [`Self::JustLow`], a line of Thai alone letter by
+    /// letter.
+    ThaiDist,
+}
+
+impl ParagraphAlignment {
+    /// Whether the alignment spreads the lines of a paragraph over the width
+    /// of their column. The lines it leaves as they are start where those of
+    /// a paragraph stating no alignment do.
+    #[must_use]
+    pub fn spreads(self) -> bool {
+        match self {
+            Self::Just | Self::JustLow | Self::Dist | Self::ThaiDist => true,
+            Self::L | Self::Ctr | Self::R => false,
+        }
+    }
 }
 
 /// `<a:pPr @algn>` for [`DefaultParagraphLevelProperties`]: the same set as

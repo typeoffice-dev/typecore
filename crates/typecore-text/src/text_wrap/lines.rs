@@ -143,6 +143,7 @@ impl Filler<'_> {
                 );
             if token.force_break || hangs_here {
                 state.opened_by_wrap = !token.force_break;
+                let broken = token.force_break;
                 if hangs_here {
                     state.current_line.push(token);
                 }
@@ -153,7 +154,7 @@ impl Filler<'_> {
                     ruler,
                     prefix_width,
                 );
-                lines.push(WrappedLine { segments });
+                lines.push(WrappedLine { segments, broken });
                 state.current_line.clear();
                 state.current_width = 0.0;
             } else if fits {
@@ -205,7 +206,7 @@ impl Filler<'_> {
                     prefix_width,
                 );
                 if !segments.is_empty() {
-                    lines.push(WrappedLine { segments });
+                    lines.push(WrappedLine::of(segments));
                 }
                 // A word wider than the whole column opens the next line and
                 // is broken by character there, as it is when it opens a
@@ -265,7 +266,7 @@ impl ParagraphEnd {
                 prefix_width,
             );
             if !segments.is_empty() {
-                lines.push(WrappedLine { segments });
+                lines.push(WrappedLine::of(segments));
             }
         }
         if self.ends_on_break && current_line.is_empty() {

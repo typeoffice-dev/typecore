@@ -409,12 +409,10 @@ fn paragraph_properties<'a>(
             a::TextAlignType::Ctr => Some(ParagraphAlignment::Ctr),
             a::TextAlignType::R => Some(ParagraphAlignment::R),
             a::TextAlignType::Just => Some(ParagraphAlignment::Just),
-            // The font crate sets four alignments; the distributed ones were left to its
-            // default by SlideGlance 1 as well.
-            a::TextAlignType::JustLow
-            | a::TextAlignType::Dist
-            | a::TextAlignType::ThaiDist
-            | a::TextAlignType::Unknown(_) => None,
+            a::TextAlignType::JustLow => Some(ParagraphAlignment::JustLow),
+            a::TextAlignType::Dist => Some(ParagraphAlignment::Dist),
+            a::TextAlignType::ThaiDist => Some(ParagraphAlignment::ThaiDist),
+            a::TextAlignType::Unknown(_) => None,
         },
         line_spacing,
         line_spacing_points,

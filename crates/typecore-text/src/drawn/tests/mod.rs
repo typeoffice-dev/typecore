@@ -7,6 +7,7 @@ mod bullets;
 mod centre;
 mod char_boxes;
 mod columns;
+mod filled;
 mod frame;
 mod highlight;
 mod hostile;

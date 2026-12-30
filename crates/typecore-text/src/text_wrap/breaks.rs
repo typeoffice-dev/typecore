@@ -379,7 +379,7 @@ pub(super) fn keep_all_but_last(
         if j < last_idx {
             let segments = line_segments(&chunk, runs);
             if !segments.is_empty() {
-                lines.push(WrappedLine { segments });
+                lines.push(WrappedLine::of(segments));
             }
         } else {
             current = chunk;

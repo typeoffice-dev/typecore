@@ -214,16 +214,18 @@ pub(super) fn line_anchor(
         .map_or(0.0, typecore_units::Emu::to_pixels);
     let start_x = at.margin_left + margin_left;
     let column = text_width - margin_left - margin_right;
-    let (anchor_x, anchor) = match para.and_then(|p| p.properties.alignment) {
-        Some(typecore_font::text_model::ParagraphAlignment::Ctr) => {
-            (start_x + column / 2.0, "middle")
-        }
-        Some(typecore_font::text_model::ParagraphAlignment::R) => {
-            (at.width - at.margin_right - margin_right, "end")
-        }
-        _ => (start_x, "start"),
-    };
-    (anchor_x, anchor)
+    match para.and_then(|p| p.properties.alignment) {
+        Some(ParagraphAlignment::Ctr) => (start_x + column / 2.0, "middle"),
+        Some(ParagraphAlignment::R) => (at.width - at.margin_right - margin_right, "end"),
+        Some(
+            ParagraphAlignment::L
+            | ParagraphAlignment::Just
+            | ParagraphAlignment::JustLow
+            | ParagraphAlignment::Dist
+            | ParagraphAlignment::ThaiDist,
+        )
+        | None => (start_x, "start"),
+    }
 }
 
 /// The strip a placed line's words occupy, in px from the box's top.

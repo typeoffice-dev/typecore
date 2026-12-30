@@ -508,7 +508,14 @@ fn shifts(frame: &FitFrame) -> (Shift, Shift) {
     {
         Some(ParagraphAlignment::Ctr) => Shift::Half,
         Some(ParagraphAlignment::R) => Shift::Whole,
-        Some(ParagraphAlignment::L | ParagraphAlignment::Just) | None => Shift::None,
+        Some(
+            ParagraphAlignment::L
+            | ParagraphAlignment::Just
+            | ParagraphAlignment::JustLow
+            | ParagraphAlignment::Dist
+            | ParagraphAlignment::ThaiDist,
+        )
+        | None => Shift::None,
     };
     let mirror = |s: Shift| match s {
         Shift::None => Shift::Whole,

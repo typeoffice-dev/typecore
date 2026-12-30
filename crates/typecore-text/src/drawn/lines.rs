@@ -3,8 +3,8 @@
 //! line (SlideGlance 1's `render_text_body_as_path`).
 
 use typecore_font::text_model::{
-    HorizontalOverflow, Paragraph, RunProperties, TextBody, TextVerticalType, VerticalAnchor,
-    VerticalOverflow, WrapMode,
+    HorizontalOverflow, Paragraph, ParagraphAlignment, RunProperties, TextBody, TextVerticalType,
+    VerticalAnchor, VerticalOverflow, WrapMode,
 };
 use typecore_font::{ColumnMeasurer, TextMeasurer, UprightMeasurer};
 use typecore_units::Pt;
@@ -19,7 +19,8 @@ use super::math::paragraph_placement;
 use super::overflow::cut_to_frame;
 use super::paragraph::{Line, ParagraphPass};
 use super::prepare::{Prepared, prepare};
-use super::stacked::{CellPx, StackedColumn, StackedColumns, StackedWord};
+use super::spread::Cluster;
+use super::stacked::{CellPx, ColumnCells, StackedColumn, StackedColumns, StackedWord};
 use super::warp::warp;
 use super::{BlankLine, DrawRequest, DrawnBody, DrawnLine, WARP_NOT_DRAWN};
 use crate::paragraph_room::{AutoNumCounters, ParagraphColumn};
@@ -50,8 +51,8 @@ pub(super) struct Flow {
     /// A stacked box's columns as they are filled.
     pub stacked: Vec<StackedColumn>,
     /// For each of `stacked`, the first of [`Self::lines`] and of [`Self::blank`] kept
-    /// in it, and the share of its spare length its paragraph's alignment puts before it.
-    pub stacked_spans: Vec<(usize, usize, f64)>,
+    /// in it, and what its cells are set down it by.
+    pub stacked_cells: Vec<(usize, usize, ColumnCells)>,
     pub current_y: f64,
     pub is_first_line: bool,
     pub shifts: Vec<LineShift>,
@@ -75,14 +76,15 @@ impl Flow {
 
     /// Places a stacked line, a character in `cell`, in the columns
     /// ([`StackedColumns::place_in_words`]), keeping the column it lands in;
-    /// `at` is its paragraph and its line in the paragraph.
+    /// `at` is its paragraph and its line in the paragraph, `cluster` what it
+    /// is to its column and `alignment` is its paragraph's.
     pub(super) fn place_stacked(
         &mut self,
-        cell: CellPx,
+        (cell, cluster): (CellPx, Cluster),
         (opens_paragraph, hangs): (bool, bool),
         word: StackedWord,
         at: (usize, usize),
-        along: f64,
+        alignment: Option<ParagraphAlignment>,
     ) {
         let opened = self
             .columns
@@ -97,9 +99,15 @@ impl Flow {
             }
             _ => {
                 self.stacked.push(column);
-                self.stacked_spans
-                    .push((self.lines.len(), self.blank.len(), along));
+                self.stacked_cells.push((
+                    self.lines.len(),
+                    self.blank.len(),
+                    ColumnCells::new(alignment),
+                ));
             }
+        }
+        if let Some((_, _, cells)) = self.stacked_cells.last_mut() {
+            cells.push(cluster);
         }
     }
 
@@ -132,34 +140,35 @@ impl Flow {
         }
     }
 
-    /// Moves each stacked column's lines down by the share of its spare length, `room`
-    /// less what its cells take, that its paragraph's alignment puts before it: none
-    /// for `l` and `just`, half for `ctr`, all of it for `r`. A column longer than the
-    /// room moves up.
-    ///
-    /// Measured in PowerPoint 16.114 for Mac (`wordArtVert` and `wordArtVertRtl`, 18 pt
-    /// Korean and a digit, `noAutofit`): in a box 216 pt tall wrapping, under `algn="r"`
-    /// each column ends at the foot of the text area, the full ones and the shorter last
-    /// alike (the last glyphs end at 284.7 and 283.5 pt, the text area at 284.4 pt), and
-    /// under `algn="ctr"` each stands half its spare length lower (8.9 pt for a column of
-    /// 190.9 pt in 208.8 pt); in a box 60 pt tall not wrapping, a column of 379.5 pt ends
-    /// at the foot under `r` and runs 163.4 pt above the text area under `ctr`.
-    pub(super) fn align_stacked(&mut self, room: f64) {
-        for i in 0..self.stacked.len() {
-            let (first_line, first_blank, along) = self.stacked_spans[i];
-            if along == 0.0 {
-                continue;
-            }
-            let dy = (room - self.stacked[i].length) * along;
-            let (end_line, end_blank) = self
-                .stacked_spans
+    /// Sets each stacked column's cells down the `room` it stands in by its paragraph's
+    /// alignment ([`ColumnCells::moves`]); a column that does not wrap (`wraps`) is not
+    /// spread.
+    pub(super) fn align_stacked(&mut self, room: f64, wraps: bool) {
+        for (i, column) in self.stacked.iter().enumerate() {
+            let (first_line, first_blank, cells) = &self.stacked_cells[i];
+            let ends_paragraph = self
+                .stacked
                 .get(i + 1)
-                .map_or((self.lines.len(), self.blank.len()), |s| (s.0, s.1));
-            for line in &mut self.lines[first_line..end_line] {
-                move_line(line, LineShift { dx: 0.0, dy });
-            }
-            for blank in &mut self.blank[first_blank..end_blank] {
-                blank.baseline += dy;
+                .is_none_or(|next| next.paragraph != column.paragraph);
+            let (end_line, end_blank) = self
+                .stacked_cells
+                .get(i + 1)
+                .map_or((self.lines.len(), self.blank.len()), |next| {
+                    (next.0, next.1)
+                });
+            let (mut line, mut blank) = (*first_line, *first_blank);
+            for (dy, spread) in cells.moves(room, column.length, (wraps, ends_paragraph)) {
+                // A cell drawing nothing is kept among the blank lines, with how many lines are
+                // drawn before it.
+                if blank < end_blank && self.blank[blank].line <= line {
+                    self.blank[blank].baseline += dy;
+                    self.blank[blank].spread = spread;
+                    blank += 1;
+                } else if line < end_line {
+                    move_line(&mut self.lines[line], LineShift { dx: 0.0, dy });
+                    self.lines[line].spread = spread;
+                    line += 1;
+                }
             }
         }
     }
@@ -184,6 +193,7 @@ impl Flow {
                 baseline: line.baseline + shift.dy,
                 size_pt: line.size_pt,
                 ascender_ratio: line.ascender_ratio,
+                spread: 0.0,
             });
             return;
         }
@@ -368,7 +378,7 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
         // two paragraphs of fourteen characters `wrap="none"` resize their
         // box to two columns, each 379.55 pt down, from a box 60 pt tall).
         stacked: Vec::new(),
-        stacked_spans: Vec::new(),
+        stacked_cells: Vec::new(),
         columns: StackedColumns::new(if request.body.body_properties.wrap == WrapMode::None {
             f64::INFINITY
         } else {
@@ -435,7 +445,8 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
         };
     }
     if stacked {
-        flow.align_stacked(usable_height);
+        let wraps = request.body.body_properties.wrap != WrapMode::None;
+        flow.align_stacked(usable_height, wraps);
         if !request.is_table_cell {
             flow.anchor_stacked(
                 ctx.layout.text_width,
@@ -464,6 +475,7 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
             baseline,
             size_pt: ctx.paragraph_size_pt(&off.para),
             ascender_ratio: ctx.layout.default_ascender_ratio,
+            spread: 0.0,
         });
     }
     drawn.stacked = flow.stacked;
@@ -543,14 +555,20 @@ impl Body<'_> {
 
     /// Where a line of `width` px starts in `column`, by `alignment`.
     pub(super) fn line_x(&self, line: &Line, column: &ParagraphColumn, inset_right: f64) -> f64 {
-        use typecore_font::text_model::ParagraphAlignment;
         let text_start = column.left;
         let x = match line.alignment {
             Some(ParagraphAlignment::Ctr) => text_start + (column.width() - line.width) / 2.0,
             Some(ParagraphAlignment::R) => {
                 self.layout.dims.width - column.margin_right_px(inset_right) - line.width
             }
-            _ => text_start,
+            Some(
+                ParagraphAlignment::L
+                | ParagraphAlignment::Just
+                | ParagraphAlignment::JustLow
+                | ParagraphAlignment::Dist
+                | ParagraphAlignment::ThaiDist,
+            )
+            | None => text_start,
         };
         x - line.centre_shift_px
     }

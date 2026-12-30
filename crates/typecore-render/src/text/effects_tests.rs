@@ -329,6 +329,7 @@ fn line(words: (f64, f64), baseline: f64, size_pt: f64, ascender_ratio: f64) -> 
         bullet: None,
         pieces: Vec::new(),
         trailing: Vec::new(),
+        spread: 0.0,
     }
 }
 

@@ -146,18 +146,18 @@ fn reverse_runs(levels: &[u8]) -> Vec<usize> {
     order
 }
 
-/// The alignment a paragraph is drawn with: its own, or the right edge
+/// The alignment a paragraph's lines stand at: its own, or the right edge
 /// for a right-to-left paragraph that states none, which is where
-/// PowerPoint starts such a paragraph's lines. A justified right-to-left
-/// paragraph's lines, which are drawn unstretched, start at the right
-/// edge too: `PowerPoint` 16 drew `AB<tab>CD` in an `algn="just"`
-/// `rtl="1"` paragraph where it drew the `algn="r"` one.
+/// PowerPoint starts such a paragraph's lines. The lines of a justified or
+/// distributed right-to-left paragraph ([`ParagraphAlignment::spreads`])
+/// start at the right edge too: `PowerPoint` 16 drew `AB<tab>CD` in an
+/// `algn="just"` `rtl="1"` paragraph where it drew the `algn="r"` one.
 #[must_use]
 pub fn effective_alignment(props: &ParagraphProperties) -> Option<ParagraphAlignment> {
-    match (props.alignment, props.rtl) {
-        (None | Some(ParagraphAlignment::Just), true) => Some(ParagraphAlignment::R),
-        (alignment, _) => alignment,
+    if props.rtl && props.alignment.is_none_or(ParagraphAlignment::spreads) {
+        return Some(ParagraphAlignment::R);
     }
+    props.alignment
 }
 
 #[cfg(test)]
@@ -234,9 +234,20 @@ mod tests {
         assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::R));
         props.alignment = Some(ParagraphAlignment::Ctr);
         assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::Ctr));
-        props.alignment = Some(ParagraphAlignment::Just);
-        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::R));
-        props.rtl = false;
-        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::Just));
+        for spread in [
+            ParagraphAlignment::Just,
+            ParagraphAlignment::JustLow,
+            ParagraphAlignment::Dist,
+            ParagraphAlignment::ThaiDist,
+        ] {
+            let mut props = ParagraphProperties {
+                alignment: Some(spread),
+                rtl: true,
+                ..ParagraphProperties::default()
+            };
+            assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::R));
+            props.rtl = false;
+            assert_eq!(effective_alignment(&props), Some(spread));
+        }
     }
 }

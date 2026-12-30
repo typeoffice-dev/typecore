@@ -43,6 +43,7 @@ fn measured_line() -> DrawnLine {
         bullet: None,
         pieces: Vec::new(),
         trailing: Vec::new(),
+        spread: 0.0,
     }
 }
 

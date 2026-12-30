@@ -156,6 +156,7 @@ pub fn place(
             bullet: None,
             pieces,
             trailing: Vec::new(),
+            spread: 0.0,
         });
     }
     out

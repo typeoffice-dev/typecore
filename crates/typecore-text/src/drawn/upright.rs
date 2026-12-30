@@ -12,14 +12,13 @@
 use std::ops::Range;
 
 use ttf_parser::GlyphId;
-use typecore_font::fallback::RunGlyphs;
 use typecore_font::text_model::RunProperties;
 use typecore_font::{
-    FontFace, TextPart, kumimoji_pieces, shapes_right_to_left, split_by_orientation,
+    FontFace, KumimojiPiece, TextPart, kumimoji_pieces, shapes_right_to_left, split_by_orientation,
     upright_glyph_centre_of, visual_order,
 };
 
-use super::pieces::{LETTER_SPACING_TRICK_PAD_EM, is_letter_spacing_trick, place_chars};
+use super::pieces::{Along, place_chars};
 use super::{DrawnGlyph, DrawnPiece, PieceKind};
 use crate::text_block::PX_PER_PT;
 
@@ -31,9 +30,11 @@ pub(super) struct Upright<'a> {
     /// The baseline, a superscript's move included.
     pub y: f64,
     pub size_pt: f64,
-    /// The measurer's glyphs and advances for the whole run, tracked.
-    pub shaped: &'a RunGlyphs,
-    pub advances: &'a [f64],
+    /// The measurer's glyphs and advances for the whole run, tracked, and what each character
+    /// takes of its line's room.
+    pub along: Along<'a>,
+    /// The room each space of a run spelt out with spaces takes beside its advance, px.
+    pub boost: f64,
 }
 
 impl Upright<'_> {
@@ -72,15 +73,31 @@ fn centre_y(face: &FontFace, y: f64, size_px: f64) -> f64 {
     y - size_px * centre
 }
 
+/// The pairs of digits of a `kumimoji` run of `props` drawn as `text` that stand side by side
+/// across the column, each the characters it holds: one digit where a run of them is odd.
+pub(super) fn digit_pairs(text: &str, props: &RunProperties) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for oriented in split_by_orientation(text, props.lang.as_deref()) {
+        if oriented.upright {
+            at += oriented.part.text.chars().count();
+            continue;
+        }
+        for piece in kumimoji_pieces(&oriented.part.text) {
+            let (KumimojiPiece::Turned(text) | KumimojiPiece::Digits(text)) = piece;
+            let end = at + text.chars().count();
+            if matches!(piece, KumimojiPiece::Digits(_)) {
+                out.extend((at..end).step_by(2).map(|i| i..(i + 2).min(end)));
+            }
+            at = end;
+        }
+    }
+    out
+}
+
 /// The pieces of an upright run placed from `x = 0`, and how far they
 /// advance.
 pub(super) fn place(run: &Upright<'_>) -> (Vec<DrawnPiece>, f64) {
-    let size_px = run.size_pt * PX_PER_PT;
-    let boost = if is_letter_spacing_trick(run.text) {
-        size_px * LETTER_SPACING_TRICK_PAD_EM
-    } else {
-        0.0
-    };
     // The partition `UprightMeasurer` measures by: the parts that stand
     // upright and the parts turned with the line.
     let parts = split_by_orientation(run.text, run.props.lang.as_deref());
@@ -99,12 +116,12 @@ pub(super) fn place(run: &Upright<'_>) -> (Vec<DrawnPiece>, f64) {
             continue;
         };
         let part = &oriented.part;
-        let part_boost = if boost > 0.0 && !oriented.upright && part.text.chars().all(|c| c == ' ')
-        {
-            boost * part.text.chars().count() as f64
-        } else {
-            0.0
-        };
+        let part_boost =
+            if run.boost > 0.0 && !oriented.upright && part.text.chars().all(|c| c == ' ') {
+                run.boost * part.text.chars().count() as f64
+            } else {
+                0.0
+            };
         pen += part_boost / 2.0;
         if oriented.upright {
             pen = upright_chars(run, range.clone(), pen, &mut pieces);
@@ -126,17 +143,11 @@ fn turned(
     pen: f64,
     pieces: &mut Vec<DrawnPiece>,
 ) -> f64 {
-    let width: f64 = run
-        .advances
-        .get(range.clone())
-        .unwrap_or_default()
-        .iter()
-        .sum();
+    let width = run.along.width(range.clone());
     let mut glyphs = Vec::new();
     let start = range.start;
     place_chars(
-        &run.shaped.glyphs,
-        run.advances,
+        &run.along,
         range,
         (pen, run.y, shapes_right_to_left(text)),
         &mut glyphs,
@@ -155,7 +166,8 @@ fn turned(
 /// Each upright character of `range` standing in its cell: its
 /// glyph centred across the cell as wide as its horizontal advance, moved so
 /// the top of its own vertical cell meets the cell the line reserved where
-/// the face states its vertical origin, and turned back a quarter.
+/// the face states its vertical origin, and turned back a quarter. What the
+/// character takes of its line's room stands after its cell.
 fn upright_chars(
     run: &Upright<'_>,
     range: Range<usize>,
@@ -165,9 +177,9 @@ fn upright_chars(
     let size_px = run.size_pt * PX_PER_PT;
     let chars: Vec<char> = run.text.chars().collect();
     for k in range {
-        let cell = run.advances.get(k).copied().unwrap_or(0.0);
+        let cell = run.along.advance(k..k + 1);
         let mut glyphs = Vec::new();
-        if let Some(Some(drawn)) = run.shaped.glyphs.get(k)
+        if let Some(Some(drawn)) = run.along.glyphs.get(k)
             && let Some(first) = drawn.glyphs.first()
         {
             let face = &drawn.face;
@@ -202,8 +214,9 @@ fn upright_chars(
             }
         }
         let text = chars.get(k).map_or_else(String::new, char::to_string);
-        pieces.push(run.piece(text, pen, cell, glyphs));
-        pen += cell;
+        let width = run.along.width(k..k + 1);
+        pieces.push(run.piece(text, pen, width, glyphs));
+        pen += width;
     }
     pen
 }
@@ -223,8 +236,8 @@ fn kumimoji(
     let mut at = start;
     for piece in kumimoji_pieces(&part.text) {
         let (text, digits) = match piece {
-            typecore_font::KumimojiPiece::Turned(text) => (text, false),
-            typecore_font::KumimojiPiece::Digits(digits) => (digits, true),
+            KumimojiPiece::Turned(text) => (text, false),
+            KumimojiPiece::Digits(digits) => (digits, true),
         };
         let count = text.chars().count();
         if !digits {
@@ -236,15 +249,10 @@ fn kumimoji(
         for pair in chars.chunks(2) {
             let range = at..at + pair.len();
             at += pair.len();
-            let row: f64 = run
-                .advances
-                .get(range.clone())
-                .unwrap_or_default()
-                .iter()
-                .sum();
+            let row = run.along.advance(range.clone());
+            let width = run.along.width(range.clone());
             let drawn: Vec<_> = range
-                .clone()
-                .filter_map(|k| run.shaped.glyphs.get(k).cloned().flatten())
+                .filter_map(|k| run.along.glyphs.get(k).cloned().flatten())
                 .collect();
             let across: f64 = drawn
                 .iter()
@@ -276,8 +284,8 @@ fn kumimoji(
                 }
                 x += d.glyphs.iter().map(|g| g.advance).sum::<f64>();
             }
-            pieces.push(run.piece(pair.iter().collect(), pen, row, glyphs));
-            pen += row;
+            pieces.push(run.piece(pair.iter().collect(), pen, width, glyphs));
+            pen += width;
         }
     }
     pen

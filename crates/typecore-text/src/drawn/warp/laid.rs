@@ -4,11 +4,13 @@
 
 use typecore_font::text_model::{ParagraphAlignment, RunProperties, TextBody};
 use typecore_font::{
-    CharacterGlyphs, FontStyle, OutlineCommand, TextMeasurer, glyph_is_coloured, glyph_outline,
+    CharacterGlyphs, FontStyle, OutlineCommand, TextMeasurer, effective_alignment,
+    glyph_is_coloured, glyph_outline, is_east_asian_language,
 };
 use typecore_units::Pt;
 
 use super::LINE_HEIGHT_EM;
+use crate::drawn::spread::{Cluster, spread};
 use crate::text_block::PX_PER_PT;
 
 /// The size a run stating none is drawn at, in pt.
@@ -61,7 +63,8 @@ fn style_of(props: &RunProperties) -> FontStyle {
 /// last space that fits, or between characters for a word wider than the
 /// line), or not at all when `wrap_width` is `None`. A character is as wide
 /// as the measurer measures it alone, and drawn with the glyphs the measurer
-/// shaped its whole run into.
+/// shaped its whole run into. A line its paragraph's alignment fills the
+/// column with ([`openings`]) is as wide as `wrap_width`.
 pub(super) fn lay_out_lines<'a>(
     body: &'a TextBody,
     measurer: &dyn TextMeasurer,
@@ -69,10 +72,8 @@ pub(super) fn lay_out_lines<'a>(
 ) -> Vec<LaidLine<'a>> {
     let mut lines = Vec::new();
     for (p, paragraph) in body.paragraphs.iter().enumerate() {
-        let alignment = paragraph
-            .properties
-            .alignment
-            .unwrap_or(ParagraphAlignment::L);
+        let alignment = effective_alignment(&paragraph.properties).unwrap_or(ParagraphAlignment::L);
+        let spread_by = paragraph.properties.alignment.filter(|a| a.spreads());
         let mut chars: Vec<LaidChar<'a>> = Vec::new();
         for (r, run) in paragraph.runs.iter().enumerate() {
             let props = &run.properties;
@@ -102,15 +103,21 @@ pub(super) fn lay_out_lines<'a>(
             .map(|c| font_px(c.props))
             .or_else(|| paragraph.end_para_run_properties.as_ref().map(font_px))
             .unwrap_or(DEFAULT_SIZE_PT * PX_PER_PT);
-        for mut line in break_lines(chars, wrap_width) {
+        let mut broken = break_lines(chars, wrap_width).into_iter().peekable();
+        while let Some(mut line) = broken.next() {
             // Trailing spaces hang past the line's end and take no room.
             while line.last().is_some_and(|c| c.ch == ' ') {
                 line.pop();
             }
+            let filled = spread_by
+                .filter(|a| broken.peek().is_some() || *a == ParagraphAlignment::Dist)
+                .zip(wrap_width)
+                .map(|(by, column)| openings(&line, by, column, paragraph.properties.rtl))
+                .unwrap_or_default();
             let mut x = 0.0;
-            for c in &mut line {
+            for (k, c) in line.iter_mut().enumerate() {
                 c.x = x;
-                x += c.advance;
+                x += c.advance + filled.get(k).copied().unwrap_or(0.0);
             }
             let font_px = line
                 .iter()
@@ -126,6 +133,49 @@ pub(super) fn lay_out_lines<'a>(
         }
     }
     lines
+}
+
+/// How much further each character after one of `line` stands on a line `alignment` fills its
+/// `column` px wide with, as an unwarped line is filled ([`spread`]).
+///
+/// PowerPoint 16.114 for Mac set each line of a `textPlain` and a `textWave1` body over its box
+/// under `dist` before it bent them: `one two three four`, 160.5 pt at 20 pt in a box 210 pt
+/// wide, drew its letters 0.764 times as wide as under `l`
+/// (`testing/powerpoint-probes/justified-text`).
+fn openings(
+    line: &[LaidChar<'_>],
+    alignment: ParagraphAlignment,
+    column: f64,
+    rtl: bool,
+) -> Vec<f64> {
+    let mut clusters: Vec<Cluster> = Vec::with_capacity(line.len());
+    // The last character of each cluster.
+    let mut ends: Vec<usize> = Vec::with_capacity(line.len());
+    for (k, c) in line.iter().enumerate() {
+        let carried = c.glyphs.as_ref().is_some_and(|g| g.glyphs.is_empty());
+        if let (true, Some(cluster), Some(end)) = (carried, clusters.last_mut(), ends.last_mut()) {
+            cluster.width += c.advance;
+            *end = k;
+            continue;
+        }
+        clusters.push(Cluster {
+            ch: Some(c.ch),
+            width: c.advance,
+            em: font_px(c.props),
+            east_asian: is_east_asian_language(c.props.lang.as_deref()),
+            letters: 1,
+            joint: None,
+            kashida: None,
+        });
+        ends.push(k);
+    }
+    let room = column - line.iter().map(|c| c.advance).sum::<f64>();
+    let mut out = vec![0.0; line.len()];
+    let spread = spread(alignment, &clusters, room, rtl).unwrap_or_default();
+    for (end, opening) in ends.into_iter().zip(spread) {
+        out[end] = opening.after;
+    }
+    out
 }
 
 /// `chars` broken into lines no wider than `wrap_width`.
@@ -270,6 +320,10 @@ pub(super) fn align_offset(alignment: ParagraphAlignment, slack: f64) -> f64 {
     match alignment {
         ParagraphAlignment::Ctr => slack / 2.0,
         ParagraphAlignment::R => slack,
-        _ => 0.0,
+        ParagraphAlignment::L
+        | ParagraphAlignment::Just
+        | ParagraphAlignment::JustLow
+        | ParagraphAlignment::Dist
+        | ParagraphAlignment::ThaiDist => 0.0,
     }
 }

@@ -18,6 +18,9 @@ pub struct ParagraphPlacement {
     pub alignment: Option<ParagraphAlignment>,
     /// How far left of the centred position the line sits, in px.
     pub centre_shift_px: f64,
+    /// The alignment that spreads its lines over their column ([`super::spread`]); `None` where
+    /// none does, a displayed equation among them.
+    pub spread: Option<ParagraphAlignment>,
 }
 
 /// The placement of `para`, sized at `default_font_size` under
@@ -45,6 +48,7 @@ pub fn paragraph_placement(
     let keep = ParagraphPlacement {
         alignment: own,
         centre_shift_px: 0.0,
+        spread: para.properties.alignment.filter(|a| a.spreads()),
     };
     let drawn: Vec<&TextRun> = para
         .runs
@@ -66,12 +70,14 @@ pub fn paragraph_placement(
             return ParagraphPlacement {
                 alignment: Some(ParagraphAlignment::L),
                 centre_shift_px: 0.0,
+                spread: None,
             };
         }
         Some(Justification::Right) => {
             return ParagraphPlacement {
                 alignment: Some(ParagraphAlignment::R),
                 centre_shift_px: 0.0,
+                spread: None,
             };
         }
         Some(Justification::Center | Justification::CenterGroup) | None => {}
@@ -109,5 +115,6 @@ pub fn paragraph_placement(
     ParagraphPlacement {
         alignment: Some(ParagraphAlignment::Ctr),
         centre_shift_px,
+        spread: None,
     }
 }

@@ -19,7 +19,9 @@ pub use typecore_font::line_metrics::{
     line_ascender_ratio,
 };
 use typecore_font::text_measurer::{FaceLine, TextMeasurer};
-use typecore_font::text_model::{Paragraph, RunProperties, SpacingValue, TextBody, TextRun};
+use typecore_font::text_model::{
+    Paragraph, ParagraphAlignment, RunProperties, SpacingValue, TextBody, TextRun,
+};
 use typecore_units::Pt;
 
 /// The line spacing factor when `<a:lnSpc>` is absent (single spacing).

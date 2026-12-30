@@ -292,13 +292,22 @@ fn bulleted_paragraphs_lay_out_as_drawn_whole() {
 }
 
 #[test]
-fn a_justified_paragraph_lays_out_as_drawn_whole() {
-    let text = long(LATIN, 500);
-    let properties = ParagraphProperties {
-        alignment: Some(ParagraphAlignment::Just),
-        ..ParagraphProperties::default()
-    };
-    holds(&series(&body_of(&[&text], &properties), 0));
+fn a_spread_paragraph_lays_out_as_drawn_whole() {
+    for alignment in [
+        ParagraphAlignment::Just,
+        ParagraphAlignment::JustLow,
+        ParagraphAlignment::Dist,
+        ParagraphAlignment::ThaiDist,
+    ] {
+        for words in [LATIN, KOREAN, MIXED] {
+            let text = long(words, 500);
+            let properties = ParagraphProperties {
+                alignment: Some(alignment),
+                ..ParagraphProperties::default()
+            };
+            holds(&series(&body_of(&[&text], &properties), 0));
+        }
+    }
 }
 
 #[test]

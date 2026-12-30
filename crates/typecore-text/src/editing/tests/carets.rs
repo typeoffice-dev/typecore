@@ -64,6 +64,29 @@ fn every_place_is_hit_back_from_its_caret_in_every_script_and_writing() {
     }
 }
 
+/// A caret on a line an alignment spreads over its column stands where its letter does, and a
+/// press there picks it, whatever the room between two letters.
+#[test]
+fn every_place_of_a_spread_line_is_hit_back_from_its_caret() {
+    for alignment in [
+        ParagraphAlignment::Just,
+        ParagraphAlignment::JustLow,
+        ParagraphAlignment::Dist,
+        ParagraphAlignment::ThaiDist,
+    ] {
+        for (script, lang, text) in SCRIPTS {
+            for vert in VERTS {
+                let mut b = body(vec![paragraph(vec![run(text, lang)])], vert);
+                b.paragraphs[0].properties.alignment = Some(alignment);
+                let e = edit(&b, frame(vert, 125.0));
+                let what = format!("{alignment:?} {script} {vert:?}");
+                assert!(e.lines.len() > 1, "{what} wraps");
+                assert_hits_back(&e, |p| middle(&e, p), &what);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_caret_lies_across_its_line_and_moves_the_way_characters_advance() {
     for (script, lang, text) in SCRIPTS {

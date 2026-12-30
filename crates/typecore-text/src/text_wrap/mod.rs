@@ -42,7 +42,9 @@
 //! [`typecore_font::text_measure::measure_text_width`] and is the default for
 //! callers that have not yet plugged in an opentype-backed measurer.
 
-use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TabStopAlignment};
+use typecore_font::text_model::{
+    Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TabStopAlignment,
+};
 use typecore_units::Emu;
 
 use crate::memo::wraps_of;
@@ -51,6 +53,7 @@ use typecore_font::kinsoku::{
     EastAsianBreaking, Kinsoku, KinsokuLevel, east_asian_language, forbids_break_in_run,
     forbids_spaced_break_in_run,
 };
+use typecore_font::shaping::ADVANCE_GRID_PX;
 use typecore_font::text_measure::is_cjk_codepoint;
 use typecore_font::text_measurer::{AtomicRunBox, FontStyle, TextMeasurer};
 use unicode_segmentation::UnicodeSegmentation;
@@ -80,9 +83,8 @@ const FIT_EPSILON_PX: f64 = 1e-6;
 /// in a measure 0.15 px past 217.75 pt and fits one 0.2 px past it, where
 /// the grid step 217.875 pt lies, between 3.75 pt and 3.6 pt insets and
 /// in `vert` boxes alike.
-fn line_room(width: f64) -> f64 {
-    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
-    (width / grid + FIT_EPSILON_PX).floor() * grid
+pub(crate) fn line_room(width: f64) -> f64 {
+    (width / ADVANCE_GRID_PX + FIT_EPSILON_PX).floor() * ADVANCE_GRID_PX
 }
 
 /// The narrowest column that holds a line `width` px wide: `width` on the
@@ -91,8 +93,7 @@ fn line_room(width: f64) -> f64 {
 /// asks this, so the widest line stays whole when it is off the grid.
 #[must_use]
 pub fn column_holding(width: f64) -> f64 {
-    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
-    (width / grid - FIT_EPSILON_PX).ceil() * grid
+    (width / ADVANCE_GRID_PX - FIT_EPSILON_PX).ceil() * ADVANCE_GRID_PX
 }
 
 /// Bond between a run's text fragment and its source run properties.
@@ -127,6 +128,18 @@ pub struct WrappedLine {
     /// Segments in source order; concatenating their `text` yields the
     /// rendered line.
     pub segments: Vec<LineSegment>,
+    /// Whether a line break of the text ends it (`<a:br>`, a `\n`).
+    pub broken: bool,
+}
+
+impl WrappedLine {
+    /// A line of `segments` the text goes on from, or ends at.
+    pub(crate) fn of(segments: Vec<LineSegment>) -> Self {
+        Self {
+            segments,
+            broken: false,
+        }
+    }
 }
 
 /// The box a run occupies on its own, at the size the wrap sets it in,
@@ -405,6 +418,20 @@ fn prefix_measure<'a>(
     }
 }
 
+/// Whether closing punctuation that does not fit a line of a paragraph of `properties` hangs past
+/// its column: as `@hangingPunct` says, and never where `algn` is `justLow` or `thaiDist`.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/justified-text`): the lines
+/// of a Japanese paragraph broke under `justLow` and `thaiDist` where they break under
+/// `hangingPunct="0"`, and under `just` and `dist` where they break under `l`.
+pub(crate) fn hangs_marks(properties: &ParagraphProperties) -> bool {
+    properties.hanging_punctuation.unwrap_or(true)
+        && !matches!(
+            properties.alignment,
+            Some(ParagraphAlignment::JustLow | ParagraphAlignment::ThaiDist)
+        )
+}
+
 /// What fills `paragraph`'s lines in `column`.
 fn filler<'a>(
     paragraph: &'a Paragraph,
@@ -419,7 +446,7 @@ fn filler<'a>(
         available_width: line_room(column.width).max(1.0),
         first_line_width: line_room(column.first_line_width).max(1.0),
         kinsoku: &column.kinsoku,
-        hanging: paragraph.properties.hanging_punctuation.unwrap_or(true),
+        hanging: hangs_marks(&paragraph.properties),
         ruler,
         starts: (column.first_line_start, column.line_start),
         default_font_size,

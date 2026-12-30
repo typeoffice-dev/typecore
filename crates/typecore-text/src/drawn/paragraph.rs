@@ -12,14 +12,14 @@ use typecore_font::text_model::{Paragraph, ParagraphAlignment, RunProperties, Te
 use super::BlankLine;
 use super::lines::{Body, Flow};
 use super::math::ParagraphPlacement;
-use super::pieces::{Placed, Sizing, place_piece, text_width};
-use super::stacked::{StackedWord, cell_px, hangs, stacked_words};
+use super::pieces::{ShapedRun, Sizing, text_width};
+use super::stacked::{StackedWord, cell_of_column, cell_px, hangs, stacked_words};
 use crate::paragraph_room::{
     AutoNumCounters, ParagraphColumn, bullet_extent_px, first_line_shift, first_line_start_shift,
     first_text_run, paragraph_has_text, run_draws_something,
 };
 use crate::text_block::{
-    AtomicLine, PX_PER_PT, compute_line_natural_height, empty_paragraph_line_height_pt,
+    AtomicLine, LineEnding, PX_PER_PT, compute_line_natural_height, empty_paragraph_line_height_pt,
     face_line_size, line_box, line_break, line_face_line, line_mark, on_face_line,
     paragraph_face_line, paragraph_mark, pitch_pt,
 };
@@ -43,18 +43,30 @@ pub(super) struct LineFigures {
     pub ascender: f64,
     /// Its highlight band.
     pub band: Option<(f64, f64)>,
+    /// What ends it.
+    pub ending: LineEnding,
 }
 
 /// One item of a line in logical order: a run's piece, or a tab's advance.
-pub(super) enum Item {
-    Piece(Box<Placed>),
+pub(super) enum Item<'a> {
+    Run(Box<ShapedRun<'a>>),
     Tab { advance: f64 },
 }
 
-impl Item {
+impl Item<'_> {
+    /// How far the item reaches along the line as it is placed.
     pub(super) fn width(&self) -> f64 {
         match self {
-            Item::Piece(placed) => placed.width,
+            Item::Run(run) => run.placed.width,
+            Item::Tab { advance } => *advance,
+        }
+    }
+
+    /// How much of a line spread over its column the item holds before it is spread
+    /// ([`ShapedRun::advance`]).
+    pub(super) fn advance(&self) -> f64 {
+        match self {
+            Item::Run(run) => run.advance(),
             Item::Tab { advance } => *advance,
         }
     }
@@ -300,11 +312,14 @@ impl<'a> ParagraphPass<'a> {
                 let text = first.map_or("", |s| s.text.as_str());
                 let cell = cell_px(ctx.measurer, text, &props, size_pt);
                 flow.place_stacked(
-                    cell,
+                    (
+                        cell,
+                        cell_of_column(text.chars().next(), cell, size_pt, &props),
+                    ),
                     (line_index == 0, hangs(text, &props, ctx.request.kinsoku)),
                     words.get(line_index).copied().unwrap_or_default(),
                     (self.index, line_index),
-                    along_column(self.para),
+                    self.para.properties.alignment,
                 );
                 flow.current_y = ctx.block_top + flow.columns.baseline();
                 if !flow.columns.shows() {
@@ -365,12 +380,13 @@ impl<'a> ParagraphPass<'a> {
                 .map(|s| (self.item(s, flow), s.text.as_str()))
                 .collect();
             let next = wrapped.get(line_index + 1);
+            let broken = line_break(&self.para.runs, line, next);
             let band_runs = line
                 .segments
                 .iter()
                 .filter(|s| !s.text.is_empty())
                 .map(|s| (s.text.as_str(), &s.properties, s.source_run));
-            let band = self.highlight_band(band_runs, line_break(&self.para.runs, line, next));
+            let band = self.highlight_band(band_runs, broken);
             let mut drawn = self.set_line(
                 flow,
                 items,
@@ -379,6 +395,11 @@ impl<'a> ParagraphPass<'a> {
                     largest_pt: self.largest_size_pt(&line.segments),
                     ascender,
                     band,
+                    ending: match (next, line.broken) {
+                        (None, _) => LineEnding::Paragraph,
+                        (_, true) => LineEnding::Break,
+                        (_, false) => LineEnding::Wrap,
+                    },
                 },
                 line_index == 0,
             );
@@ -497,14 +518,14 @@ impl<'a> ParagraphPass<'a> {
         let items: Vec<(Item, &str)> = runs
             .iter()
             .map(|(index, run)| {
-                let piece = place_piece(
+                let shaped = ShapedRun::new(
                     ctx.measurer,
                     self.sizing(),
                     (&run.text, &run.properties, self.origin(*index)),
                     (flow.current_y, ctx.upright),
                     &mut flow.notes,
                 );
-                (Item::Piece(Box::new(piece)), run.text.as_str())
+                (Item::Run(Box::new(shaped)), run.text.as_str())
             })
             .collect();
         let band = self.highlight_band(
@@ -523,6 +544,7 @@ impl<'a> ParagraphPass<'a> {
                 largest_pt: self.largest_size_pt(&self.para.runs),
                 ascender,
                 band,
+                ending: LineEnding::Paragraph,
             },
             true,
         );
@@ -532,10 +554,10 @@ impl<'a> ParagraphPass<'a> {
 
     /// A segment of a wrapped line as an item placed from `x = 0` on the
     /// line's baseline.
-    fn item(&self, segment: &LineSegment, flow: &mut Flow) -> Item {
+    fn item<'s>(&self, segment: &'s LineSegment, flow: &mut Flow) -> Item<'s> {
         match segment.tab_advance {
             Some(advance) => Item::Tab { advance },
-            None => Item::Piece(Box::new(place_piece(
+            None => Item::Run(Box::new(ShapedRun::new(
                 self.ctx.measurer,
                 self.sizing(),
                 (
@@ -588,11 +610,11 @@ impl<'a> ParagraphPass<'a> {
                 .map_or_else(RunProperties::default, |r| r.properties.clone());
             let cell = cell_px(ctx.measurer, "", &props, size_pt);
             flow.place_stacked(
-                cell,
+                (cell, cell_of_column(Some(' '), cell, size_pt, &props)),
                 (line_index == 0, false),
                 StackedWord::default(),
                 (self.index, line_index),
-                along_column(self.para),
+                self.para.properties.alignment,
             );
             flow.current_y = ctx.block_top + flow.columns.baseline();
             let shift = flow.next_shift();
@@ -603,6 +625,7 @@ impl<'a> ParagraphPass<'a> {
                 baseline: flow.current_y + shift.dy,
                 size_pt,
                 ascender_ratio: layout.default_ascender_ratio,
+                spread: 0.0,
             });
             flow.is_first_line = false;
             return;
@@ -659,16 +682,7 @@ impl<'a> ParagraphPass<'a> {
             baseline: flow.current_y + shift.dy,
             size_pt,
             ascender_ratio: ascender,
+            spread: 0.0,
         });
-    }
-}
-
-/// The share of a stacked column's spare length `para`'s alignment puts before its
-/// cells ([`super::lines::Flow::align_stacked`]).
-fn along_column(para: &Paragraph) -> f64 {
-    match para.properties.alignment {
-        Some(ParagraphAlignment::Ctr) => 0.5,
-        Some(ParagraphAlignment::R) => 1.0,
-        Some(ParagraphAlignment::L | ParagraphAlignment::Just) | None => 0.0,
     }
 }

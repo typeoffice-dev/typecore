@@ -81,6 +81,9 @@ struct Line {
     /// Where a caret stands on it when no character does: its alignment's
     /// start, for a line drawing nothing.
     blank: Option<f64>,
+    /// How much of the room of its characters is not theirs but what an
+    /// alignment spread over the line, px ([`crate::drawn::DrawnLine::spread`]).
+    spread: f64,
 }
 
 /// One paragraph's characters and where they stand.
@@ -103,8 +106,9 @@ struct Paragraph {
 
 impl Paragraph {
     /// How long each of its lines is, px, with none broken for want of room: those its line
-    /// breaks part it in, with the white space they end in and the room of their end.
-    fn unbroken(&self) -> impl Iterator<Item = f64> {
+    /// breaks part it in, with the white space they end in and the room of their end, and
+    /// without what an alignment spread over the lines of the body (`lines`) they are drawn on.
+    fn unbroken(&self, lines: &[Line]) -> impl Iterator<Item = f64> {
         let mut at = 0;
         self.text
             .split(|c| *c == '\n')
@@ -114,7 +118,13 @@ impl Paragraph {
                 at += line.len() + 1;
                 let beside = if n == 0 { self.beside.0 } else { self.beside.1 };
                 let end = self.ends.get(n).copied().unwrap_or(0.0);
-                beside + slots.iter().map(|s| (s.trail - s.lead).abs()).sum::<f64>() + end
+                let long: f64 = slots.iter().map(|s| (s.trail - s.lead).abs()).sum();
+                let spread: f64 = slots
+                    .chunk_by(|a, b| a.line == b.line)
+                    .filter_map(|on| lines.get(on[0].line))
+                    .map(|line| line.spread)
+                    .sum();
+                beside + long - spread + end
             })
     }
 }
@@ -211,6 +221,7 @@ impl EditBody {
                         let at_line = match column {
                             Some(l) => {
                                 l.along = (l.along.0.min(along.0), l.along.1.max(along.1));
+                                l.spread += b.spread;
                                 lines.len() - 1
                             }
                             None => {
@@ -220,6 +231,7 @@ impl EditBody {
                                     along,
                                     baseline: cross.0,
                                     blank: Some(along.0),
+                                    spread: b.spread,
                                 });
                                 ends.push(&[]);
                                 lines.len() - 1
@@ -236,6 +248,7 @@ impl EditBody {
                         along: (along.0, along.0),
                         baseline: cross_of(writing, at),
                         blank: Some(along.0),
+                        spread: b.spread,
                     });
                     ends.push(&[]);
                 }
@@ -260,6 +273,9 @@ impl EditBody {
                 });
             if same_column {
                 of_drawn[index] = Some(lines.len() - 1);
+                if let Some(column) = lines.last_mut() {
+                    column.spread += line.spread;
+                }
                 continue;
             }
             of_drawn[index] = Some(lines.len());
@@ -274,6 +290,7 @@ impl EditBody {
                 along: split(writing, strip).0,
                 baseline: if stacked { at.x } else { cross_of(writing, at) },
                 blank: None,
+                spread: line.spread,
             });
         }
         push_blanks(usize::MAX, &mut lines, &mut ends, &mut cells);
@@ -400,7 +417,7 @@ impl EditBody {
     /// the insets of the frame.
     #[must_use]
     pub fn unbroken(&self) -> f64 {
-        let lines = self.paragraphs.iter().flat_map(Paragraph::unbroken);
+        let lines = self.paragraphs.iter().flat_map(|p| p.unbroken(&self.lines));
         lines.fold(0.0, f64::max) + self.insets
     }
 

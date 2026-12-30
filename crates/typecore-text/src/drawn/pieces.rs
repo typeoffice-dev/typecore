@@ -8,11 +8,14 @@ use typecore_font::fallback::CharacterGlyphs;
 use typecore_font::shaping::tracked_advance_px;
 use typecore_font::text_model::{ParagraphProperties, RunProperties};
 use typecore_font::{
-    FontStyle, TextMeasurer, is_cjk_codepoint, shapes_right_to_left, split_run_by_script,
-    visual_chars, visual_order,
+    FontStyle, TextMeasurer, is_cjk_codepoint, is_east_asian_language, shapes_right_to_left,
+    split_run_by_script, visual_chars, visual_order,
 };
 use typecore_units::Pt;
 
+use super::kashida::{KASHIDA, is_drawn_out, joints};
+use super::spread::{Cluster, Opening, is_letter};
+use super::upright::{Upright, digit_pairs};
 use super::{DrawnGlyph, DrawnPiece, MATH_REFUSED, PieceKind};
 use crate::math_measurer::math_markup;
 use crate::paragraph_room::{bullet_as_drawn, bullet_font_size_pt};
@@ -116,112 +119,367 @@ pub(super) struct Placed {
 /// `text` of the run `run` with `props`, placed from `x = 0` on the line's
 /// `baseline`; in a body standing its East Asian characters `upright`, each
 /// such character in its own cell ([`super::upright`]).
-///
-/// A raised or lowered run is set at [`SCRIPT_SHARE`] of its stated size
-/// ([`script_offset_pt`] places it). A run of several scripts is drawn part by part in
-/// visual order, each part from the glyphs the run was shaped into whole,
-/// so the theme face a Han part takes is the one the run's kana or Hangul
-/// chose ([`typecore_font::ScriptFontContext::fallback_for_run`]); a
-/// part the shaper laid right to left stands its characters right to left.
 pub(super) fn place_piece(
     measurer: &dyn TextMeasurer,
     sizing: Sizing,
-    (text, props, run): (&str, &RunProperties, usize),
-    (baseline, upright): (f64, bool),
+    piece: (&str, &RunProperties, usize),
+    line: (f64, bool),
     notes: &mut Vec<&'static str>,
 ) -> Placed {
-    let size = sizing.of(props);
-    if math_markup(props).is_some() {
-        if let Some(equation) = measurer.atomic_run_box(props, size) {
-            return Placed {
-                pieces: vec![DrawnPiece {
-                    run,
-                    kind: PieceKind::Equation,
-                    text: String::new(),
-                    props: props.clone(),
-                    x: 0.0,
-                    width: equation.advance,
-                    baseline,
-                    size_pt: size,
-                    glyphs: Vec::new(),
-                }],
-                width: equation.advance,
-            };
-        }
-        notes.push(MATH_REFUSED);
-    }
-    let processed = text.replace('\t', "    ");
-    let size_px = size * PX_PER_PT;
-    let y = baseline + script_offset_pt(props.baseline, size / SCRIPT_SHARE) * PX_PER_PT;
-    let shaped = measurer.measure_run_glyphs(&processed, size, style_of(props), props, None);
-    let tracking = char_tracking_px(props);
-    let advances: Vec<f64> = (0..processed.chars().count())
-        .map(|i| tracked_advance_px(shaped.advances.get(i).copied().unwrap_or(0.0), tracking))
-        .collect();
-    if upright {
-        let (pieces, width) = super::upright::place(&super::upright::Upright {
-            text: &processed,
+    ShapedRun::new(measurer, sizing, piece, line, notes).placed
+}
+
+/// A run of a line: its pieces as its glyphs advance, and what a line spread over its column
+/// ([`super::spread`]) places them from again.
+pub(super) struct ShapedRun<'a> {
+    pub placed: Placed,
+    pub props: &'a RunProperties,
+    run: usize,
+    size_pt: f64,
+    /// The baseline its glyphs stand on, a superscript's move included.
+    y: f64,
+    /// Its characters; `None` for an equation.
+    characters: Option<Characters>,
+}
+
+/// A run's characters as they are drawn.
+struct Characters {
+    /// Its text, a tab as four spaces.
+    text: String,
+    glyphs: Vec<Option<CharacterGlyphs>>,
+    /// How far each character advances, its run's spacing in it, px.
+    advances: Vec<f64>,
+    /// Whether its East Asian characters stand upright, each in a cell.
+    upright: bool,
+    /// What draws the run's words out, once it is asked for ([`ShapedRun::draw_out`]).
+    kashida: Option<Kashida>,
+}
+
+/// A kashida of a run: its glyphs, and how far it advances, px.
+struct Kashida {
+    glyphs: CharacterGlyphs,
+    advance: f64,
+}
+
+impl<'a> ShapedRun<'a> {
+    /// [`place_piece`]'s run, shaped by `measurer`.
+    pub(super) fn new(
+        measurer: &dyn TextMeasurer,
+        sizing: Sizing,
+        (text, props, run): (&str, &'a RunProperties, usize),
+        (baseline, upright): (f64, bool),
+        notes: &mut Vec<&'static str>,
+    ) -> Self {
+        let size_pt = sizing.of(props);
+        let mut shaped = Self {
+            placed: Placed {
+                pieces: Vec::new(),
+                width: 0.0,
+            },
             props,
             run,
-            y,
-            size_pt: size,
-            shaped: &shaped,
-            advances: &advances,
-        });
-        return Placed { pieces, width };
-    }
-    let boost = if is_letter_spacing_trick(&processed) {
-        size_px * LETTER_SPACING_TRICK_PAD_EM
-    } else {
-        0.0
-    };
-    let parts = split_run_by_script(&processed, props.lang.as_deref());
-    let mut ranges = Vec::with_capacity(parts.len());
-    let mut at = 0;
-    for part in &parts {
-        let count = part.text.chars().count();
-        ranges.push(at..at + count);
-        at += count;
-    }
-    let texts: Vec<&str> = parts.iter().map(|p| p.text.as_str()).collect();
-    let mut pen = 0.0;
-    let mut glyphs = Vec::new();
-    for index in visual_order(&texts, props.right_to_left.unwrap_or(false)) {
-        let (Some(part), Some(range)) = (parts.get(index), ranges.get(index)) else {
-            continue;
+            size_pt,
+            y: baseline,
+            characters: None,
         };
-        // A part of spaces in a spelt-out run takes its boost half before
-        // and half after, so a centred line stays optically centred.
-        let part_boost =
-            if boost > 0.0 && !part.script.is_ea() && part.text.chars().all(|c| c == ' ') {
-                boost * part.text.chars().count() as f64
-            } else {
-                0.0
-            };
-        pen += part_boost / 2.0;
-        let width: f64 = advances.get(range.clone()).unwrap_or_default().iter().sum();
-        place_chars(
-            &shaped.glyphs,
-            &advances,
-            range.clone(),
-            (pen, y, shapes_right_to_left(&part.text)),
-            &mut glyphs,
-        );
-        pen += width + part_boost / 2.0;
-    }
-    Placed {
-        pieces: vec![DrawnPiece {
-            run,
-            kind: PieceKind::Text,
+        if math_markup(props).is_some() {
+            if let Some(equation) = measurer.atomic_run_box(props, size_pt) {
+                let mut piece = shaped.piece(String::new(), equation.advance, Vec::new());
+                piece.kind = PieceKind::Equation;
+                shaped.placed = Placed {
+                    pieces: vec![piece],
+                    width: equation.advance,
+                };
+                return shaped;
+            }
+            notes.push(MATH_REFUSED);
+        }
+        let processed = text.replace('\t', "    ");
+        shaped.y += script_offset_pt(props.baseline, size_pt / SCRIPT_SHARE) * PX_PER_PT;
+        let glyphs = measurer.measure_run_glyphs(&processed, size_pt, style_of(props), props, None);
+        let tracking = char_tracking_px(props);
+        let characters = Characters {
+            advances: (0..processed.chars().count())
+                .map(|i| {
+                    tracked_advance_px(glyphs.advances.get(i).copied().unwrap_or(0.0), tracking)
+                })
+                .collect(),
             text: processed,
-            props: props.clone(),
+            glyphs: glyphs.glyphs,
+            upright,
+            kashida: None,
+        };
+        shaped.placed = shaped.place(&characters, None);
+        shaped.characters = Some(characters);
+        shaped
+    }
+
+    /// A piece of `text` starting at `x = 0`, `width` px wide.
+    fn piece(&self, text: String, width: f64, glyphs: Vec<DrawnGlyph>) -> DrawnPiece {
+        DrawnPiece {
+            run: self.run,
+            kind: PieceKind::Text,
+            text,
+            props: self.props.clone(),
             x: 0.0,
-            width: pen,
-            baseline: y,
-            size_pt: size,
+            width,
+            baseline: self.y,
+            size_pt: self.size_pt,
             glyphs,
-        }],
-        width: pen,
+        }
+    }
+
+    /// `characters` placed from `x = 0`, with what each takes of its line's room (`widened`) on
+    /// a line spread over its column.
+    ///
+    /// A raised or lowered run is set at [`SCRIPT_SHARE`] of its stated size
+    /// ([`script_offset_pt`] places it). A run of several scripts is drawn part by part in
+    /// visual order, each part from the glyphs the run was shaped into whole,
+    /// so the theme face a Han part takes is the one the run's kana or Hangul
+    /// chose ([`typecore_font::ScriptFontContext::fallback_for_run`]); a
+    /// part the shaper laid right to left stands its characters right to left.
+    fn place(&self, characters: &Characters, widened: Option<&Widened<'_>>) -> Placed {
+        let props = self.props;
+        let along = Along {
+            glyphs: &characters.glyphs,
+            advances: &characters.advances,
+            widened,
+        };
+        // A spread line widens the spaces of a spelt-out run as any other's.
+        let boost = if widened.is_none() && is_letter_spacing_trick(&characters.text) {
+            self.size_pt * PX_PER_PT * LETTER_SPACING_TRICK_PAD_EM
+        } else {
+            0.0
+        };
+        if characters.upright {
+            let (pieces, width) = super::upright::place(&Upright {
+                text: &characters.text,
+                props,
+                run: self.run,
+                y: self.y,
+                size_pt: self.size_pt,
+                along,
+                boost,
+            });
+            return Placed { pieces, width };
+        }
+        let parts = split_run_by_script(&characters.text, props.lang.as_deref());
+        let mut ranges = Vec::with_capacity(parts.len());
+        let mut at = 0;
+        for part in &parts {
+            let count = part.text.chars().count();
+            ranges.push(at..at + count);
+            at += count;
+        }
+        let texts: Vec<&str> = parts.iter().map(|p| p.text.as_str()).collect();
+        let mut pen = 0.0;
+        let mut glyphs = Vec::new();
+        for index in visual_order(&texts, props.right_to_left.unwrap_or(false)) {
+            let (Some(part), Some(range)) = (parts.get(index), ranges.get(index)) else {
+                continue;
+            };
+            // A part of spaces in a spelt-out run takes its boost half before
+            // and half after, so a centred line stays optically centred.
+            let part_boost =
+                if boost > 0.0 && !part.script.is_ea() && part.text.chars().all(|c| c == ' ') {
+                    boost * part.text.chars().count() as f64
+                } else {
+                    0.0
+                };
+            pen += part_boost / 2.0;
+            let width = along.width(range.clone());
+            place_chars(
+                &along,
+                range.clone(),
+                (pen, self.y, shapes_right_to_left(&part.text)),
+                &mut glyphs,
+            );
+            pen += width + part_boost / 2.0;
+        }
+        Placed {
+            pieces: vec![self.piece(characters.text.clone(), pen, glyphs)],
+            width: pen,
+        }
+    }
+
+    /// How far it advances, the room of a spelt-out run's spaces ([`LETTER_SPACING_TRICK_PAD_EM`])
+    /// left out, px: what a line spread over its column holds of it.
+    pub(super) fn advance(&self) -> f64 {
+        self.characters
+            .as_ref()
+            .map_or(self.placed.width, |c| c.advances.iter().sum())
+    }
+
+    /// Measures what draws its words out, where it holds words that are.
+    pub(super) fn draw_out(&mut self, measurer: &dyn TextMeasurer) {
+        let Some(characters) = &mut self.characters else {
+            return;
+        };
+        if !characters.text.chars().any(is_drawn_out) {
+            return;
+        }
+        let drawn = measurer.measure_run_glyphs(
+            KASHIDA.encode_utf8(&mut [0; 4]),
+            self.size_pt,
+            style_of(self.props),
+            self.props,
+            None,
+        );
+        characters.kashida = drawn
+            .glyphs
+            .into_iter()
+            .next()
+            .flatten()
+            .zip(drawn.advances.first().copied())
+            .map(|(glyphs, advance)| Kashida { glyphs, advance });
+    }
+
+    /// The clusters its characters are drawn in, in text order: what a spread line widens.
+    pub(super) fn clusters(&self) -> Vec<Cluster> {
+        let em = self.size_pt * PX_PER_PT;
+        let Some(characters) = &self.characters else {
+            // An equation counts among the letters of East Asian text.
+            return vec![Cluster {
+                ch: None,
+                width: self.placed.width,
+                em,
+                east_asian: true,
+                letters: 1,
+                joint: None,
+                kashida: None,
+            }];
+        };
+        let chars: Vec<char> = characters.text.chars().collect();
+        let kashida = characters.kashida.as_ref().map(|k| k.advance);
+        let joints = match kashida {
+            Some(_) => joints(&chars),
+            None => vec![None; chars.len()],
+        };
+        let east_asian = is_east_asian_language(self.props.lang.as_deref());
+        characters
+            .clusters(self.props)
+            .into_iter()
+            .map(|range| Cluster {
+                ch: chars.get(range.start).copied(),
+                joint: joints.get(range.start).copied().flatten(),
+                width: characters
+                    .advances
+                    .get(range.clone())
+                    .unwrap_or_default()
+                    .iter()
+                    .sum(),
+                em,
+                east_asian,
+                letters: chars
+                    .get(range.start)
+                    .map_or(1, |&ch| characters.letters(range.start, ch)),
+                kashida,
+            })
+            .collect()
+    }
+
+    /// Places it again, each of its [`Self::clusters`] with what `openings` gives it of the line's
+    /// room.
+    pub(super) fn widen(&mut self, openings: &[Opening]) {
+        let Some(characters) = self.characters.take() else {
+            self.placed.width += openings.iter().map(|o| o.after).sum::<f64>();
+            return;
+        };
+        let mut widened = Widened {
+            openings: vec![Opening::default(); characters.advances.len()],
+            text: characters.text.chars().collect(),
+            kashida: characters.kashida.as_ref(),
+        };
+        for (range, opening) in characters.clusters(self.props).iter().zip(openings) {
+            if let Some(last) = widened.openings.get_mut(range.end - 1) {
+                *last = *opening;
+            }
+        }
+        self.placed = self.place(&characters, Some(&widened));
+        self.characters = Some(characters);
+    }
+}
+
+impl Characters {
+    /// The clusters the characters are drawn in: a character and those after it that carry no
+    /// glyphs of their own (a ligature's later letters, a combining mark), or two digits standing
+    /// side by side in an upright column.
+    fn clusters(&self, props: &RunProperties) -> Vec<Range<usize>> {
+        let pairs = match self.upright && props.kumimoji == Some(true) {
+            true => digit_pairs(&self.text, props),
+            false => Vec::new(),
+        };
+        let mut out: Vec<Range<usize>> = Vec::with_capacity(self.advances.len());
+        let mut at = 0;
+        while at < self.advances.len() {
+            let end = pairs.iter().find(|pair| pair.start == at).map_or_else(
+                || cluster_end(&self.glyphs, at, self.advances.len()),
+                |p| p.end,
+            );
+            out.push(at..end);
+            at = end;
+        }
+        out
+    }
+}
+
+impl Characters {
+    /// How many letters the cluster starting at character `at`, a `ch`, counts as ([`is_letter`]).
+    fn letters(&self, at: usize, ch: char) -> usize {
+        let glyphs = match self.glyphs.get(at) {
+            Some(Some(drawn)) => drawn.glyphs.as_slice(),
+            _ => &[],
+        };
+        let letters = glyphs.iter().filter(|g| is_letter(ch, g.advance));
+        letters.count().max(1)
+    }
+}
+
+/// Where the cluster character `at` starts ends, before `end`.
+fn cluster_end(glyphs: &[Option<CharacterGlyphs>], at: usize, end: usize) -> usize {
+    (at + 1..end)
+        .find(|&k| !matches!(glyphs.get(k), Some(Some(drawn)) if drawn.glyphs.is_empty()))
+        .unwrap_or(end)
+}
+
+/// What the characters of a run take of the room of a line spread over its column.
+pub(super) struct Widened<'a> {
+    /// What each cluster takes, on the last of its characters.
+    openings: Vec<Opening>,
+    /// The characters.
+    text: Vec<char>,
+    kashida: Option<&'a Kashida>,
+}
+
+/// The characters of a run along its line: their glyphs, their advances and what they take of
+/// the line's room.
+#[derive(Clone, Copy)]
+pub(super) struct Along<'a> {
+    pub glyphs: &'a [Option<CharacterGlyphs>],
+    pub advances: &'a [f64],
+    pub widened: Option<&'a Widened<'a>>,
+}
+
+impl Along<'_> {
+    /// How far the characters `range` reach along the line, what they take of its room in it.
+    pub(super) fn width(&self, range: Range<usize>) -> f64 {
+        let openings = self.widened.and_then(|w| w.openings.get(range.clone()));
+        let opened: f64 = openings.unwrap_or_default().iter().map(|o| o.after).sum();
+        self.advance(range) + opened
+    }
+
+    /// How far the glyphs of the characters `range` advance.
+    pub(super) fn advance(&self, range: Range<usize>) -> f64 {
+        self.advances.get(range).unwrap_or_default().iter().sum()
+    }
+
+    /// What the cluster whose last character is `last` takes of the line's room.
+    fn opening(&self, last: usize) -> Opening {
+        let openings = self.widened.map(|w| w.openings.as_slice());
+        openings
+            .and_then(|o| o.get(last))
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -254,43 +512,79 @@ pub fn script_offset_pt(baseline: f64, stated_pt: f64) -> f64 {
 ///
 /// A cluster is a character carrying glyphs and the characters after it
 /// that carry none of their own (a ligature's later letters, a combining
-/// mark); its glyphs stand from its left edge.
+/// mark); its glyphs stand from its left edge. What it takes of its line's
+/// room stands after it in the order it is read, a space's own with it, or
+/// after each of its letters ([`Opening::between`]).
 pub(super) fn place_chars(
-    glyphs: &[Option<CharacterGlyphs>],
-    advances: &[f64],
+    along: &Along<'_>,
     range: Range<usize>,
     (left, y, rtl): (f64, f64, bool),
     out: &mut Vec<DrawnGlyph>,
 ) {
-    let width: f64 = advances.get(range.clone()).unwrap_or_default().iter().sum();
+    let width = along.width(range.clone());
     let mut logical = 0.0;
     let mut k = range.start;
     while k < range.end {
-        let mut end = k + 1;
-        while end < range.end
-            && matches!(glyphs.get(end), Some(Some(drawn)) if drawn.glyphs.is_empty())
-        {
-            end += 1;
-        }
-        let cluster: f64 = advances.get(k..end).unwrap_or_default().iter().sum();
-        let cluster_left = if rtl {
-            left + width - logical - cluster
+        let end = cluster_end(along.glyphs, k, range.end);
+        let opening = along.opening(end - 1);
+        let cell = along.width(k..end);
+        let first = along.widened.and_then(|w| w.text.get(k)).copied();
+        let space = first.is_some_and(char::is_whitespace);
+        let cell_left = if rtl {
+            left + width - logical - cell
         } else {
             left + logical
         };
-        if let Some(Some(drawn)) = glyphs.get(k) {
-            out.extend(drawn.glyphs.iter().map(|g| DrawnGlyph {
-                face: drawn.face.clone(),
-                id: g.id,
-                cluster: k,
-                x: cluster_left + g.x,
-                y: y + g.y,
-                advance: g.advance,
-                rotate: 0.0,
-            }));
+        let cluster_left = if rtl && !space {
+            cell_left + opening.after
+        } else {
+            cell_left
+        };
+        if let Some(Some(drawn)) = along.glyphs.get(k) {
+            let own = out.len();
+            stand(drawn, (cluster_left, y), k, out);
+            if let Some(first) = first {
+                stand_apart(&mut out[own..], first, opening.between);
+            }
         }
-        logical += cluster;
+        if rtl && let Some(kashida) = along.widened.and_then(|w| w.kashida) {
+            // The first touches the letter it draws out, the others the letter after it.
+            for i in 0..opening.kashidas {
+                let x = match i {
+                    0 => cluster_left - kashida.advance,
+                    _ => cell_left + (i - 1) as f64 * kashida.advance,
+                };
+                stand(&kashida.glyphs, (x, y), k, out);
+            }
+        }
+        logical += cell;
         k = end;
+    }
+}
+
+/// The glyphs of the character `cluster` of a run, from `(x, y)`.
+fn stand(drawn: &CharacterGlyphs, (x, y): (f64, f64), cluster: usize, out: &mut Vec<DrawnGlyph>) {
+    out.extend(drawn.glyphs.iter().map(|g| DrawnGlyph {
+        face: drawn.face.clone(),
+        id: g.id,
+        cluster,
+        x: x + g.x,
+        y: y + g.y,
+        advance: g.advance,
+        rotate: 0.0,
+    }));
+}
+
+/// Moves the letters of one cluster, starting with `first`, `between` px apart ([`is_letter`]). A
+/// mark that does not advance stands where the letter before it does.
+fn stand_apart(glyphs: &mut [DrawnGlyph], first: char, between: f64) {
+    let (mut letters, mut before) = (0, 0);
+    for glyph in glyphs {
+        if glyph.advance > 0.0 {
+            before = letters;
+        }
+        glyph.x += between * f64::from(before);
+        letters += i32::from(is_letter(first, glyph.advance));
     }
 }
 
@@ -361,22 +655,17 @@ pub(super) fn bullet_glyphs(
         let mut along = x;
         for k in visual_chars(text, para.rtl) {
             if let Some(Some(drawn)) = shaped.glyphs.get(k) {
-                glyphs.extend(drawn.glyphs.iter().map(|g| DrawnGlyph {
-                    face: drawn.face.clone(),
-                    id: g.id,
-                    cluster: k,
-                    x: along + g.x,
-                    y: baseline + g.y,
-                    advance: g.advance,
-                    rotate: 0.0,
-                }));
+                stand(drawn, (along, baseline), k, &mut glyphs);
             }
             along += shaped.advances.get(k).copied().unwrap_or(0.0);
         }
     } else {
         place_chars(
-            &shaped.glyphs,
-            &shaped.advances,
+            &Along {
+                glyphs: &shaped.glyphs,
+                advances: &shaped.advances,
+                widened: None,
+            },
             0..text.chars().count(),
             (x, baseline, false),
             &mut glyphs,

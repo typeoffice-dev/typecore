@@ -2,12 +2,14 @@
 //! as the words see them, the column they wrap in, the scale they are
 //! drawn at and the default line (SlideGlance 1's `text/body/mod.rs`).
 
-use typecore_font::text_model::{BodyProperties, TextBody, TextVerticalType, WrapMode};
+use typecore_font::text_model::{
+    BodyProperties, ParagraphAlignment, TextBody, TextVerticalType, WrapMode,
+};
 use typecore_font::{Kinsoku, TextMeasurer};
 use typecore_units::Emu;
 
 use crate::text_block::{
-    default_ascender_ratio_of, default_font_size_of, get_default_line_height_ratio,
+    BlockLine, default_ascender_ratio_of, default_font_size_of, get_default_line_height_ratio,
     layout_paragraphs_with,
 };
 use crate::text_wrap::{WrapColumn, column_holding};
@@ -142,6 +144,27 @@ pub fn centre_block(
     column_holding(width).min(text_width)
 }
 
+/// Whether some line of `body`, broken into `lines`, fills the column it wraps in, so the block
+/// it is in is as wide as the column: every line of a paragraph an alignment spreads
+/// ([`ParagraphAlignment::spreads`]), its last under `dist` alone.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/justified-text`,
+/// `centred block`): under `anchorCtr` a body of two paragraphs of several lines started 4.94 pt
+/// into its box under `l` and 0 pt under `just`.
+fn fills_column(body: &TextBody, lines: &[BlockLine]) -> bool {
+    lines.iter().enumerate().any(|(i, line)| {
+        let alignment = body
+            .paragraphs
+            .get(line.paragraph)
+            .and_then(|p| p.properties.alignment)
+            .filter(|a| a.spreads());
+        let last = lines
+            .get(i + 1)
+            .is_none_or(|next| next.paragraph != line.paragraph);
+        alignment.is_some_and(|a| !last || a == ParagraphAlignment::Dist)
+    })
+}
+
 /// Everything the lines of a body are laid out from, settled once so the
 /// drawing and every reader of where a character sits work from one set
 /// of figures.
@@ -216,11 +239,16 @@ pub fn body_layout(
             bp.face_lines,
             measurer,
         );
+        let block_width = if should_wrap && fills_column(body, &block.lines) {
+            text_width
+        } else {
+            block.width
+        };
         text_width = centre_block(
             &mut dims.margin_left,
             &mut dims.margin_right,
             text_width,
-            block.width,
+            block_width,
         );
     }
     let default_line_height_ratio = get_default_line_height_ratio(body, measurer);
