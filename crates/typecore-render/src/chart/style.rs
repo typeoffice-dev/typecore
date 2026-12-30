@@ -27,7 +27,9 @@ use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, PerMille, ResolvedColor, apply_color_transforms,
 };
 use typecore_model::chart::{ChartData, ChartSeries};
-use typecore_model::resolve::{ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref};
+use typecore_model::resolve::{
+    ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref, srgb_color,
+};
 use typecore_model::schema::a;
 
 use super::paint::Outline;
@@ -94,17 +96,6 @@ pub(crate) fn scheme(palette: &Palette, name: &str) -> Result<ResolvedColor, Col
     }))
 }
 
-/// `color` as an `a:srgbClr` a style reference names for `phClr`.
-fn srgb(color: ResolvedColor) -> a::SRgbColor {
-    a::SRgbColor {
-        val: Some(format!(
-            "{:02X}{:02X}{:02X}",
-            color.rgb.r, color.rgb.g, color.rgb.b
-        )),
-        ..a::SRgbColor::default()
-    }
-}
-
 /// The transforms a `phClr` carries.
 fn placeholder_transforms(c: &a::SchemeColor) -> Result<ColorTransform, ColorError> {
     let mut named = c.clone();
@@ -138,7 +129,7 @@ pub(crate) fn first_line_style(
     probe.choice = Some(a::LinePropertiesChoiceChoice::SolidFill(Box::new(
         a::SolidColorFillProperties {
             choice: Some(a::SolidColorFillPropertiesChoiceChoice::SrgbClr(Box::new(
-                srgb(color),
+                srgb_color(color.rgb),
             ))),
             ..a::SolidColorFillProperties::default()
         },
@@ -166,7 +157,7 @@ pub(crate) fn first_line_style(
             } else {
                 moved(color, tint, shade)
             };
-            let base_srgb = srgb(base);
+            let base_srgb = srgb_color(base.rgb);
             match &ln.choice {
                 Some(a::LinePropertiesChoiceChoice::SolidFill(f)) => LineFill::Solid(
                     paints
@@ -295,7 +286,7 @@ pub(crate) fn series_style(
     }
     let paints = &paints.found_in(theme.format_rels);
     let color = series.color;
-    let color_srgb = srgb(color);
+    let color_srgb = srgb_color(color.rgb);
     match row {
         3 | 4 | 6 => {
             let fill = fmt
@@ -312,7 +303,8 @@ pub(crate) fn series_style(
                 .effect_style_lst
                 .as_deref()
                 .and_then(|l| l.effect_style.get(index));
-            let placeholder = a::StyleMatrixReferenceChoiceChoice::SrgbClr(Box::new(srgb(color)));
+            let placeholder =
+                a::StyleMatrixReferenceChoiceChoice::SrgbClr(Box::new(srgb_color(color.rgb)));
             let effects = match style.and_then(|s| s.choice.as_ref()) {
                 Some(a::EffectStyleItemChoiceChoice::EffectLst(l)) => {
                     crate::effects::read(paints, Effects::List(l), Some(&placeholder))?
