@@ -75,6 +75,9 @@ pub struct ChartData<'a> {
     pub categories: Vec<String>,
     /// The cells the categories are read from, one for each, where they hold numbers, days among them.
     pub category_numbers: Option<CategoryNumbers>,
+    /// The categories the series on the second pair of axes state, where the pair has a category axis and they are
+    /// not the chart's own: that axis writes them where it is drawn.
+    pub second_categories: Option<SecondCategories>,
     /// The outer levels of a multi-level category axis, innermost first, each label at
     /// the first point of the group it names.
     pub category_levels: Vec<Vec<ChartCategoryLabel>>,
@@ -403,6 +406,14 @@ pub struct ChartDataTable<'a> {
     pub show_legend_keys: Option<bool>,
     pub line: Option<&'a a::LineProperties>,
     pub text_properties: Option<&'a a::TextBody>,
+}
+
+/// The categories of a second pair of axes, as many as the chart has.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SecondCategories {
+    pub labels: Vec<String>,
+    /// The cells they are read from, one for each, where they hold numbers.
+    pub numbers: Option<CategoryNumbers>,
 }
 
 /// `c:manualLayout`: where an element stands, as fractions of the chart space.

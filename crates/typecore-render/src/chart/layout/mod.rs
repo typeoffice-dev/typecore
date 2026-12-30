@@ -10,6 +10,7 @@
 //! take follows their size and their face's vertical metrics, measured on the charts of
 //! `testing/powerpoint-probes/chart-plot-area` in Latin and East Asian faces.
 
+mod around;
 pub(crate) mod axes;
 mod bands;
 mod cartesian;
@@ -31,7 +32,7 @@ use self::radar::radar_layout;
 pub(crate) use self::second::SecondAxisPlace;
 use self::sides::is_round;
 use crate::chart::common::axis::Names;
-use crate::chart::context::Chart;
+use crate::chart::context::{Chart, Outside};
 use crate::chart::layout_metrics::{EDGE, INSET, TOP_RIGHT_GAP, TOP_RIGHT_LIFT};
 use crate::chart::scale::{Rect, ScaleRoom, resolve_layout};
 use crate::chart::text::UnitLabel;
@@ -57,16 +58,23 @@ pub(crate) struct ChartLayout {
     pub left_title: Option<Rect>,
     /// The box of the title of the axis along the bottom.
     pub bottom_title: Option<Rect>,
-    /// The box of the title of the second pair's value axis, on the side it stands on.
+    /// The box of the title of the second pair's axis up the plot, on the side it stands on: its value axis, or
+    /// the category axis of bars that lie.
     pub second_title: Option<Rect>,
+    /// The box of the title of the second pair's axis across the plot, over it or under it.
+    pub second_title_across: Option<Rect>,
     /// The box of the title of a 3D chart's axis into the depth.
     pub receding_title: Option<Rect>,
     /// Which side the second pair's value axis stands on and how far from the plot.
     pub second_axis: SecondAxisPlace,
+    /// How far out of the plot the other axes of the first pair and of the second stand.
+    pub outsides: [Outside; 2],
     /// The value axes' display-unit labels and their line boxes, turned with the text.
     pub unit_labels: Vec<(UnitLabel, Rect)>,
     /// The names of the category axis; `None` where the chart draws none along its plot.
     pub names: Option<Names>,
+    /// Those of the second pair's category axis, where it is drawn.
+    pub second_names: Option<Names>,
     /// Half the shorter side of the box the web of a radar chart stands in with its names, px, which its
     /// value axis takes its automatic scale by.
     pub web_half: Option<f64>,
@@ -88,10 +96,13 @@ impl ChartLayout {
             left_title: None,
             bottom_title: None,
             second_title: None,
+            second_title_across: None,
             receding_title: None,
             second_axis: SecondAxisPlace::default(),
+            outsides: [Outside::default(); 2],
             unit_labels: Vec::new(),
             names: None,
+            second_names: None,
             web_half: None,
             scales: ScaleRoom::UNBOUNDED,
             table_drop: 0.0,

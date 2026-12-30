@@ -72,10 +72,14 @@ pub(crate) fn area_parts(
     // the axis lines (`label-order`: an area, a stacked area and a `midCat` area chart).
     let mut over = Vec::new();
     if parts.grid {
-        out.extend(upright_grid(chart, &plot, plot_rect, cat_count)?);
+        out.extend(upright_grid(
+            chart, &plot, plot_rect, cat_count, parts.axes,
+        )?);
     }
     if parts.marks {
-        over.extend(sided_axis_lines(chart, &plot, plot_rect, cat_count)?);
+        over.extend(sided_axis_lines(
+            chart, &plot, plot_rect, cat_count, parts.axes,
+        )?);
     }
     // A category axis running `maxMin` runs the same positions from the right, as the line
     // chart does.
@@ -92,7 +96,8 @@ pub(crate) fn area_parts(
     let cats = CategorySlots::of(chart, w, cat_count);
     let axis_labels = || {
         let middle = |c: usize| x + cats.middle(c);
-        upright_axis_labels(chart, &plot, plot_rect, (cat_count, cats.size), middle)
+        let slots = (cat_count, cats.size);
+        upright_axis_labels(chart, &plot, plot_rect, slots, middle, parts.axes)
     };
     if !parts.series && !parts.labels {
         out.extend(over);

@@ -12,9 +12,11 @@ mod dates;
 mod errors;
 mod forecasts;
 mod layers;
+mod pairs;
 mod parts;
 mod scales;
 mod scatters;
+mod tiers;
 mod ties;
 
 const ADVANCES: &str =
@@ -86,4 +88,27 @@ fn error_bars_reach_as_far_as_powerpoint_drew_them() {
     let readings =
         include_str!("../../../../../testing/powerpoint-probes/chart-drawing/errors.json");
     every_slide(readings, ADVANCES, errors::chart_part);
+}
+
+#[test]
+fn the_axes_of_a_second_pair_stand_where_powerpoint_drew_them() {
+    let readings =
+        include_str!("../../../../../testing/powerpoint-probes/chart-drawing/pairs.json");
+    every_slide(readings, ADVANCES, pairs::chart_part);
+}
+
+#[test]
+fn the_levels_of_categories_stand_as_powerpoint_drew_them() {
+    let readings =
+        include_str!("../../../../../testing/powerpoint-probes/chart-drawing/tiers.json");
+    // Of names on one line for all levels, one of a group that starts in the first of two outer levels only stood
+    // 8.4 pt further out than its widest line reaches; how far is not known from that one slide.
+    let compared = |slide: &Value| {
+        let states = states(slide);
+        match states.contains(&"flat") && states.contains(&"three") {
+            true => Compared::Numbers,
+            false => Compared::Whole,
+        }
+    };
+    every_slide_by(readings, ADVANCES, tiers::chart_part, compared);
 }

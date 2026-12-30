@@ -32,6 +32,26 @@ use super::scale::{AutoRange, LABEL_DIGITS, Padding, ScaleLabel};
 use super::trendline::{Fitted, trendline_extent};
 use crate::error::RenderError;
 
+/// Which of the two axes of a chart a part of it is drawn of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OfAxes {
+    Both,
+    Value,
+    Category,
+}
+
+impl OfAxes {
+    /// The value axis is one of them.
+    pub(crate) const fn value(self) -> bool {
+        !matches!(self, Self::Category)
+    }
+
+    /// The category axis is one of them, or of two value axes the one across.
+    pub(crate) const fn category(self) -> bool {
+        !matches!(self, Self::Value)
+    }
+}
+
 /// Which parts of a cartesian plot a renderer draws: the gridlines, the axis lines and tick
 /// marks, the series, the series' data labels and trendlines, and the labels of the axes.
 ///
@@ -55,6 +75,8 @@ pub(crate) struct Parts {
     pub labels: bool,
     /// Draw the labels of the axes.
     pub axis_labels: bool,
+    /// Whose gridlines, lines, tick marks and labels these are.
+    pub axes: OfAxes,
 }
 
 impl Parts {
@@ -64,6 +86,7 @@ impl Parts {
         series: false,
         labels: false,
         axis_labels: false,
+        axes: OfAxes::Both,
     };
     /// Every part.
     pub(crate) const ALL: Self = Self {
@@ -72,6 +95,7 @@ impl Parts {
         series: true,
         labels: true,
         axis_labels: true,
+        axes: OfAxes::Both,
     };
     /// The gridlines alone.
     pub(crate) const GRID: Self = Self {
@@ -98,6 +122,11 @@ impl Parts {
         axis_labels: true,
         ..Self::NONE
     };
+
+    /// The same parts of `axes` alone.
+    pub(crate) const fn of(self, axes: OfAxes) -> Self {
+        Self { axes, ..self }
+    }
 }
 
 /// How `axis`, a value axis across the plot where it is `horizontal` and up it otherwise, chooses its

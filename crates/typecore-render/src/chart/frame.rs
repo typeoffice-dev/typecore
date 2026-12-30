@@ -13,7 +13,7 @@ use crate::chart::cartesian::bar::bar_chart;
 use crate::chart::cartesian::bubble::bubble_chart;
 use crate::chart::cartesian::line::line_chart;
 use crate::chart::cartesian::scatter::scatter_chart;
-use crate::chart::combo::combo_chart;
+use crate::chart::combo::{combo_chart, second_bars_lie};
 use crate::chart::common::legend::legend;
 use crate::chart::context::Chart;
 use crate::chart::layout::titles::title_text_anchor;
@@ -260,7 +260,8 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
         .as_ref()
         .unwrap_or(chart)
         .with_names(layout.names.as_ref())
-        .with_plot_border(plot_border.as_ref());
+        .with_plot_border(plot_border.as_ref())
+        .with_pairs(layout.second_names.as_ref(), layout.outsides);
     if plot.w > 0.0 && plot.h > 0.0 {
         out.extend(plot_items(&plot_chart, plot_rect, frame, &layout)?);
     }
@@ -307,10 +308,20 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
         for (label, line) in &layout.unit_labels {
             out.extend(chart.unit_label_items(label, *line)?);
         }
-        if let (Some(axis), Some(title_box)) =
-            (chart.secondary_value_axis.as_ref(), layout.second_title)
-        {
+        let (value, category) = (
+            chart.secondary_value_axis.as_ref(),
+            chart.secondary_category_axis.as_ref(),
+        );
+        let (up, across) = if second_bars_lie(chart) {
+            (category, value)
+        } else {
+            (value, category)
+        };
+        if let (Some(axis), Some(title_box)) = (up, layout.second_title) {
             out.extend(axis_title(chart, axis, frame, title_box, -90.0)?);
+        }
+        if let (Some(axis), Some(title_box)) = (across, layout.second_title_across) {
+            out.extend(axis_title(chart, axis, frame, title_box, 0.0)?);
         }
     }
     Ok(out)

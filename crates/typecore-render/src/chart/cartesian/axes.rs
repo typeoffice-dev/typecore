@@ -3,7 +3,8 @@
 use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition};
 
-use super::axis_lines::{AxisMarks, axis_lines};
+use super::OfAxes;
+use super::axis_lines::{in_drawing_order, marked_line};
 use super::names::across_stand;
 use super::points::points_between_categories;
 use super::scatter::scatter_scales;
@@ -31,7 +32,8 @@ pub(crate) fn category_labels_drawn(axis: Option<&ChartAxis<'_>>) -> bool {
 }
 
 /// How the value axis of a column, line or area chart is drawn over the plot at `(x, y, w, h)`: on its right
-/// when [`axis_sides`] stands the axis there, or of a horizontal bar chart along the bottom or the top.
+/// when [`axis_sides`] stands the axis there, or of a horizontal bar chart along the bottom or the top, as far
+/// out of it as the chart says ([`Chart::outside`]).
 pub(crate) fn sided_value_axis<'o, 'd, 'e>(
     chart: &'o Chart<'d, 'e>,
     (x, y, w, h): (f64, f64, f64, f64),
@@ -39,12 +41,17 @@ pub(crate) fn sided_value_axis<'o, 'd, 'e>(
     let mut options = value_axis_options(chart, w);
     let (axis, sides) = (chart.value_axis.as_ref(), axis_sides(chart));
     if horizontal_bars(chart) {
-        let line_y = if sides.horizontal_top { y } else { y + h };
+        let out = chart.outside.value;
+        let line_y = if sides.horizontal_top {
+            y - out.line
+        } else {
+            y + h + out.line
+        };
         options.gridlines = axis.is_some_and(|a| a.major_gridlines);
         options.across = Some(Across {
             line_y,
             over: sides.horizontal_top,
-            labels: across_stand(axis, sides, (y, h), line_y),
+            labels: across_stand(axis, sides, (y, h), line_y, out),
         });
     } else {
         options.right = sides.vertical_right;
@@ -159,8 +166,15 @@ impl<'o, 'd, 'e> ValueAxes<'o, 'd, 'e> {
         plot: (f64, f64, f64, f64),
     ) -> Self {
         let (_, y, w, h) = plot;
-        let cross = value_axes_cross(chart, x_scale, y_scale, plot);
-        let sides = axis_sides(chart);
+        let mut cross = value_axes_cross(chart, x_scale, y_scale, plot);
+        let (sides, out) = (axis_sides(chart), chart.outside.category);
+        if inside_ratio(y_scale, chart.category_axis.as_ref()).is_none() {
+            cross.1 += if sides.horizontal_top {
+                -out.line
+            } else {
+                out.line
+            };
+        }
         let mut up = value_axis_options(chart, w);
         up.line_x = Some(cross.0);
         up.right = sides.vertical_right;
@@ -171,7 +185,7 @@ impl<'o, 'd, 'e> ValueAxes<'o, 'd, 'e> {
         across.across = Some(Across {
             line_y: cross.1,
             over: sides.horizontal_top,
-            labels: across_stand(axis, sides, (y, h), cross.1),
+            labels: across_stand(axis, sides, (y, h), cross.1, out),
         });
         Self {
             chart,
@@ -182,31 +196,53 @@ impl<'o, 'd, 'e> ValueAxes<'o, 'd, 'e> {
         }
     }
 
-    /// The gridlines of the axis up the plot, then of the one across, with the border of the plot area over
-    /// them.
-    pub(crate) fn grid(&self) -> Result<Vec<Item>, RenderError> {
+    /// The gridlines of `axes`, those of the axis up the plot, then of the one across, with the border of the plot
+    /// area over them.
+    pub(crate) fn grid(&self, axes: OfAxes) -> Result<Vec<Item>, RenderError> {
         let (x, y, _, h) = self.plot;
-        let mut out = value_axis_grid(self.up.0, (x, y, h), self.up.1)?;
-        out.extend(value_axis_grid(self.across.0, (x, y, h), self.across.1)?);
+        let mut out = Vec::new();
+        if axes.value() {
+            out.extend(value_axis_grid(self.up.0, (x, y, h), self.up.1)?);
+        }
+        if axes.category() {
+            out.extend(value_axis_grid(self.across.0, (x, y, h), self.across.1)?);
+        }
         Ok(self.chart.bordered(out))
     }
 
-    /// The axis lines with their tick marks.
-    pub(crate) fn lines(&self) -> Result<Vec<Item>, RenderError> {
-        let (x, y, _, h) = self.plot;
-        let marks = AxisMarks {
-            value: value_axis_marks(self.up.0, (x, y, h), self.up.1)?,
-            category: value_axis_marks(self.across.0, (x, y, h), self.across.1)?,
-        };
-        axis_lines(self.chart, self.plot, self.cross, marks)
+    /// The lines of `axes` with their tick marks.
+    pub(crate) fn lines(&self, axes: OfAxes) -> Result<Vec<Item>, RenderError> {
+        let ((x, y, w, h), (line_x, line_y)) = (self.plot, self.cross);
+        let (chart, mut up, mut across) = (self.chart, Vec::new(), Vec::new());
+        if axes.value() {
+            let marks = value_axis_marks(self.up.0, (x, y, h), self.up.1)?;
+            let ends = [(line_x, y), (line_x, y + h)];
+            up.extend(marked_line(chart, chart.value_axis.as_ref(), ends, marks)?);
+        }
+        if axes.category() {
+            let marks = value_axis_marks(self.across.0, (x, y, h), self.across.1)?;
+            let ends = [(x, line_y), (x + w, line_y)];
+            across.extend(marked_line(
+                chart,
+                chart.category_axis.as_ref(),
+                ends,
+                marks,
+            )?);
+        }
+        Ok(in_drawing_order(chart, up, across).concat())
     }
 
-    /// The labels of the axis up the plot, then of the one across.
-    pub(crate) fn labels(&self) -> Result<Vec<Item>, RenderError> {
+    /// The labels of `axes`.
+    pub(crate) fn labels(&self, axes: OfAxes) -> Result<Vec<Item>, RenderError> {
         let (x, y, _, h) = self.plot;
-        let mut out = value_axis_labels(self.up.0, (x, y, h), self.up.1)?;
-        out.extend(value_axis_labels(self.across.0, (x, y, h), self.across.1)?);
-        Ok(out)
+        let (mut up, mut across) = (Vec::new(), Vec::new());
+        if axes.value() {
+            up.extend(value_axis_labels(self.up.0, (x, y, h), self.up.1)?);
+        }
+        if axes.category() {
+            across.extend(value_axis_labels(self.across.0, (x, y, h), self.across.1)?);
+        }
+        Ok(in_drawing_order(self.chart, up, across).concat())
     }
 }
 

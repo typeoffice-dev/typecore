@@ -7,23 +7,26 @@
 //! over cells that hold text, and any over a radar chart's, is an axis of categories.
 
 use typecore_model::chart::{
-    AxisKind, CategoryNumbers, ChartAxis, ChartData, ChartType, PointName,
+    AxisGroup, AxisKind, CategoryNumbers, ChartAxis, ChartData, ChartType, PointName,
 };
 
 use crate::chart::common::numbers::Numbers;
 use crate::chart::common::values::point_name;
 
-/// Settles which of the category axes of `data` count days, and gives its categories the names its first category
-/// axis writes along them ([`name_categories`]).
+/// Settles which of the category axes of `data` count days, each by the cells of the categories along it, and gives
+/// its categories the names its first category axis writes along them ([`name_categories`]).
 pub(crate) fn settle_categories(data: &mut ChartData<'_>, numbers: &Numbers) {
-    let cells = data.category_numbers.take();
     let radar = data.chart_type == ChartType::Radar;
-    let mut axes = [&mut data.category_axis, &mut data.secondary_category_axis];
-    for axis in axes.iter_mut().filter_map(|axis| axis.as_mut()) {
+    let mut settled = [
+        data.category_axis.take(),
+        data.secondary_category_axis.take(),
+    ];
+    let pairs = [AxisGroup::Primary, AxisGroup::Secondary];
+    for (axis, pair) in settled.iter_mut().zip(pairs) {
+        let Some(axis) = axis else { continue };
         if matches!(axis.kind, AxisKind::Category | AxisKind::Date) {
-            let days = cells
-                .as_ref()
-                .is_some_and(|cells| counts_days(axis, cells, numbers));
+            let days =
+                cells_along(data, pair).is_some_and(|cells| counts_days(axis, cells, numbers));
             axis.kind = if days && !radar {
                 AxisKind::Date
             } else {
@@ -31,8 +34,23 @@ pub(crate) fn settle_categories(data: &mut ChartData<'_>, numbers: &Numbers) {
             };
         }
     }
-    data.category_numbers = cells;
+    [data.category_axis, data.secondary_category_axis] = settled;
     name_categories(data, numbers);
+}
+
+/// The cells of the categories along the category axis of `pair`, where they hold numbers: those of the second pair
+/// where its series state categories of their own.
+///
+/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `pairs` slides 74 and 75: a line on a second
+/// pair stood along the five days its own categories span, over columns of four quarters.
+pub(super) fn cells_along<'c>(
+    chart: &'c ChartData<'_>,
+    pair: AxisGroup,
+) -> Option<&'c CategoryNumbers> {
+    match &chart.second_categories {
+        Some(own) if pair == AxisGroup::Secondary => own.numbers.as_ref(),
+        _ => chart.category_numbers.as_ref(),
+    }
 }
 
 /// Gives the categories of `data` the names its category axis writes along them where their cells hold numbers.

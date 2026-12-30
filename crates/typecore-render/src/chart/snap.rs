@@ -76,11 +76,13 @@ pub(crate) fn along_x(x: f64, lo: f64, hi: f64) -> f64 {
 /// `x`, an end of a bar that runs across the chart, on the grid as [`along_x`] puts a position, but for one
 /// half way between two lines, which goes to the lesser: PowerPoint 16.114 drew the bar that ended 2282.5
 /// cells along the page to the 2282nd, where a gridline stood on the 2283rd
-/// (`testing/powerpoint-probes/chart-drawing`, `ties`).
-pub(crate) fn bar_end(x: f64, lo: f64, hi: f64) -> f64 {
+/// (`testing/powerpoint-probes/chart-drawing`, `ties`). Of the plot's sides only the left one, `lo`, is an end that
+/// stays off the grid: bars that hang from a right side at 529.77 pt ended on the line at 529.68 (`tiers` slides 25
+/// and 28).
+pub(crate) fn bar_end(x: f64, lo: f64, _: f64) -> f64 {
     // The width is run from the other side, where the lesser line is the upper one.
     let origin = ORIGIN.with(Cell::get).0;
-    if stays(x, lo, hi) {
+    if stays(x, lo, lo) {
         return x;
     }
     -nearest(-(origin + x)) - origin
@@ -123,7 +125,8 @@ mod tests {
             assert!((bar_end(x, 0.0, 100.0) / CELL - (cells - 0.5)).abs() < 1e-9);
         }
         assert!((bar_end(10.6 * CELL, 0.0, 100.0) / CELL - 11.0).abs() < 1e-9);
-        assert_eq!(bar_end(100.0, 0.0, 100.0), 100.0);
+        assert!((bar_end(100.0, 0.0, 100.0) / CELL - 312.0).abs() < 1e-9);
+        assert_eq!(bar_end(0.1, 0.1, 100.0), 0.1);
     }
 
     #[test]

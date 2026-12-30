@@ -59,8 +59,8 @@ fn pt(px: f64) -> f64 {
     px / pt_px(1.0)
 }
 
-/// How far a plot area whose words are as wide as their letters stands from PowerPoint's, pt: a side of what is
-/// drawn in it that lies as near to the middle between two lines of the grid may stand on either.
+/// How far a plot area whose words are as wide and as high as their letters stands from PowerPoint's, pt: a side of
+/// what is drawn in it that lies as near to the middle between two lines of the grid may stand on either.
 const EITHER_WITHIN: f64 = 0.017;
 
 /// What of a slide is compared with what PowerPoint drew.
@@ -97,17 +97,20 @@ pub(crate) fn every_slide_by(
         let mut data = rig.read(&space);
         settled(&mut data);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
-        let missed_from = |past: f64| {
-            let _origin = snap::enter(x + pt_px(past), y);
+        let missed_from = |(across, down): (f64, f64)| {
+            let _origin = snap::enter(x + pt_px(across), y + pt_px(down));
             rig.with_letters(&data, &letters, |chart| match compared(slide) {
                 Compared::Whole => whole(chart, (w, h), slide, &letters),
                 Compared::Numbers => numbers_up(chart, (w, h), slide),
                 Compared::Texts => texts(chart, (w, h), slide),
             })
         };
-        let missed = missed_from(0.0);
-        let either = [-EITHER_WITHIN, EITHER_WITHIN];
-        if !missed.is_empty() && !either.iter().any(|past| missed_from(*past).is_empty()) {
+        let missed = missed_from((0.0, 0.0));
+        // By as much as that and by half of it, since a second side may lie near the middle too.
+        let either = [-1.0, -0.5, 0.5, 1.0].map(|share| share * EITHER_WITHIN);
+        let either = either.map(|past| [(past, 0.0), (0.0, past)]);
+        let mut either = either.into_iter().flatten();
+        if !missed.is_empty() && !either.any(|past| missed_from(past).is_empty()) {
             let name = format!("slide {} {} {:?}", i + 1, slide["names"], states(slide));
             misses.push(format!("{name}\n  {}", missed.join("\n  ")));
         }

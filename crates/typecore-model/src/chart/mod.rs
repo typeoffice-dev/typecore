@@ -23,7 +23,8 @@ pub use data::{
     AxisGroup, BarDirection, BarShape, BubbleSizeRepresents, ChartBandFormat, ChartData,
     ChartDataTable, ChartGrouping, ChartLines, ChartPictureOptions, ChartSubChart, ChartSurface,
     ChartType, ChartUpDownBars, ChartView3d, DisplayBlanksAs, LayoutMode, LayoutTarget,
-    ManualLayout, OfPieSplitType, OfPieType, PictureFormat, RadarStyle, ScatterStyle, ShapeLook,
+    ManualLayout, OfPieSplitType, OfPieType, PictureFormat, RadarStyle, ScatterStyle,
+    SecondCategories, ShapeLook,
 };
 pub use labels::{
     ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,

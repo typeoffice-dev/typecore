@@ -6,7 +6,7 @@ use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
 use super::axes::{category_axis_inside, category_labels_drawn, horizontal_bars, sided_value_axis};
-use super::axis_lines::sided_axis_lines;
+use super::axis_lines::{in_drawing_order, sided_axis_lines};
 use super::bar_places::BarPlaces;
 use super::bar_tips::BarTips;
 use super::grid::{CategoryGrid, PlotScale, inverts, plot_scale};
@@ -78,8 +78,10 @@ pub(crate) fn bar_parts(
     let mut out = Vec::new();
     let (x, y, w, h) = plot_rect;
     let axis = sided_value_axis(chart, plot_rect);
-    if parts.grid {
+    if parts.grid && parts.axes.value() {
         out.extend(value_axis_grid(&plot.scale, (x, y, h), axis)?);
+    }
+    if parts.grid && parts.axes.category() {
         let grid = CategoryGrid::of(chart, if horizontal { h } else { w }, cat_count);
         out.extend(grid.items(chart, plot_rect, horizontal)?);
         out = chart.bordered(out);
@@ -93,18 +95,27 @@ pub(crate) fn bar_parts(
         out.extend(series);
     }
     if parts.marks {
-        out.extend(sided_axis_lines(chart, &plot, plot_rect, cat_count)?);
+        out.extend(sided_axis_lines(
+            chart, &plot, plot_rect, cat_count, parts.axes,
+        )?);
     }
     if parts.labels {
         out.extend(words);
     }
     if parts.axis_labels && horizontal {
-        out.extend(value_axis_labels(&plot.scale, (x, y, h), axis)?);
-        out.extend(bars.names_up_the_side()?);
+        let (mut values, mut names) = (Vec::new(), Vec::new());
+        if parts.axes.value() {
+            values.extend(value_axis_labels(&plot.scale, (x, y, h), axis)?);
+        }
+        if parts.axes.category() {
+            names.extend(bars.names_up_the_side()?);
+        }
+        out.extend(in_drawing_order(chart, values, names).concat());
     } else if parts.axis_labels {
         let slots = (cat_count, bars.places.cats.size);
         let middle = |c: usize| bars.places.middle(c);
-        out.extend(upright_axis_labels(chart, &plot, plot_rect, slots, middle)?);
+        let labels = upright_axis_labels(chart, &plot, plot_rect, slots, middle, parts.axes)?;
+        out.extend(labels);
     }
     Ok(out)
 }
@@ -224,18 +235,24 @@ impl Bars<'_, '_, '_> {
         dresses: &Dresses<'_, '_, '_>,
     ) -> Option<Rect> {
         let bars = values.iter().enumerate().filter_map(|(c, value)| {
-            let value = (*value).filter(|value| self.shares(s_idx, c as u32, *value, dresses))?;
-            let ends = self.plot.segment(s_idx, c, value);
-            let bar = self.places.bar(s_idx, self.chart.slot_of(c), ends);
-            (!bar.empty).then_some(bar.rect)
+            let ends = self.plot.segment(s_idx, c, (*value)?);
+            let bar = self.places.bar(s_idx, self.chart.slot_of(c), ends, false);
+            let shares = !bar.empty && self.shares(s_idx, c as u32, ends, dresses);
+            shares.then_some(bar.rect)
         });
         bars.reduce(Rect::round_both)
     }
 
-    /// Whether the bar of point `index` of the series at `s_idx`, whose value is `value`, is drawn as one
-    /// with the others of its series.
-    fn shares(&self, s_idx: usize, index: u32, value: f64, dresses: &Dresses<'_, '_, '_>) -> bool {
-        dresses.shares(index) && !inverts(&self.chart.series[s_idx], index, value)
+    /// Whether the bar of point `index` of the series at `s_idx`, which runs between the values `ends`, is drawn
+    /// as one with the others of its series.
+    fn shares(
+        &self,
+        s_idx: usize,
+        index: u32,
+        ends: (f64, f64),
+        dresses: &Dresses<'_, '_, '_>,
+    ) -> bool {
+        dresses.shares(index) && !inverts(&self.chart.series[s_idx], index, ends)
     }
 
     /// The names of the categories of a horizontal bar chart up its side, and the rows of a multi-level
@@ -250,12 +267,15 @@ impl Bars<'_, '_, '_> {
         }
         if let Some(names) = chart.names {
             let text = axis_text(chart, chart.category_axis.as_ref())?;
-            let edge = |right: bool| if right { x + w } else { x };
+            let edge = |right: bool, past: f64| if right { x + w + past } else { x - past };
+            let outset = chart.outside.category;
             let line = if labels_along_side(chart.category_axis.as_ref()) {
-                edge(sides.labels_right)
+                edge(sides.labels_right, outset.labels)
             } else {
                 category_axis_inside(chart, &self.plot.scale)
-                    .map_or(edge(sides.vertical_right), |ratio| x + ratio * w)
+                    .map_or(edge(sides.vertical_right, outset.line), |ratio| {
+                        x + ratio * w
+                    })
             };
             let near_x = if sides.labels_right {
                 line + text.side_offset()
@@ -275,7 +295,7 @@ impl Bars<'_, '_, '_> {
                 )?);
             }
         }
-        if let Some(rows) = LevelRows::of(chart, self.rect, self.cat_count) {
+        if let Some(rows) = LevelRows::of(chart, self.rect, self.cat_count)? {
             out.extend(rows.names()?);
         }
         Ok(out)
@@ -315,15 +335,16 @@ impl Bars<'_, '_, '_> {
                     continue;
                 };
                 let (base, top) = self.plot.segment(s_idx, c, val);
-                let place = places.bar(s_idx, chart.slot_of(c), (base, top));
-                tips.record(s_idx, c, place.sides.0, place.sides.1, place.tip);
                 let index = c as u32;
+                let turned = inverts(s, index, (base, top));
+                let place = places.bar(s_idx, chart.slot_of(c), (base, top), turned);
+                tips.record(s_idx, c, place.sides.0, place.sides.1, place.tip);
                 if !lacking && !place.empty {
-                    let shares = self.shares(s_idx, index, val, &dresses);
+                    let shares = self.shares(s_idx, index, (base, top), &dresses);
                     let bar = Bar {
                         series: s,
                         index,
-                        turned: inverts(s, index, val),
+                        turned,
                         place: PictureBar {
                             rect: place.rect,
                             horizontal,

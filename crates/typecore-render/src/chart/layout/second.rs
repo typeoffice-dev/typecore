@@ -1,24 +1,33 @@
-//! The second pair's value axis: the side it stands on, the room it takes there beside the first
-//! pair's axis, and where the titles on that side stand.
+//! The axes of the second pair: the sides of the plot they stand on, the room they take there beside the
+//! first pair's axes, and where the titles on those sides stand.
 
-use typecore_model::chart::{AxisGroup, BarDirection, ChartSeries};
+use typecore_model::chart::{AxisGroup, ChartAxis, ChartSeries, ChartType};
 
+pub(super) use self::beside::FirstSide;
+use self::beside::{Beside, Outward, SecondAxis};
 use super::axes::labels_drawn;
-use super::bands::{Bands, SecondBand, side_band};
-use super::sides::{SecondAxisSides, second_axis_sides};
-use crate::chart::common::axis::axis_text;
-use crate::chart::context::Chart;
-use crate::chart::layout_metrics::{AXIS_TITLE_SHARE, LABEL_TITLE_GAP, SECOND_AXIS_GAP};
-use crate::chart::scale::Rect;
+use super::bands::{Bands, SecondBand, SideRoom, foot_band, side_band};
+use super::names::set_names;
+use super::sides::{SecondAxisSides, axis_sides, labels_along_side, second_axis_sides};
+use crate::chart::cartesian::axes::{
+    category_axis_inside_in, horizontal_bars, scatter_axes_inside,
+};
+use crate::chart::combo::second_is_layered_first;
+use crate::chart::common::axis::{Names, axis_text};
+use crate::chart::context::{Chart, Outside};
+use crate::chart::layout_metrics::AXIS_TITLE_SHARE;
+use crate::chart::scale::{Rect, axis_is_deleted};
 use crate::error::RenderError;
 
-/// Where the second pair's value axis stands, px.
+mod beside;
+
+/// Where the second pair's value axis stands up the plot, px.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SecondAxisPlace {
     /// The line stands on the plot's right edge.
     pub right: bool,
-    /// How far the line stands out from the plot's edge: the first pair's labels band and
-    /// [`SECOND_AXIS_GAP`] where that axis stands on the same side with labels, else nothing.
+    /// How far the line stands out from the plot's edge: as far as the first pair's axis reaches
+    /// where its labels stand on the same side, else nothing.
     pub step: f64,
     /// The labels stand on the plot's right.
     pub labels_right: bool,
@@ -41,251 +50,308 @@ impl Default for SecondAxisPlace {
     }
 }
 
-/// What the first pair's value axis takes of the side it stands on.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct FirstSide {
-    /// Its labels band, without the gap a title adds.
-    pub band: f64,
-    /// It has a title.
-    pub titled: bool,
+/// What the axes of the second pair are laid out in.
+pub(super) struct Ground<'x, 'd, 'e> {
+    pub chart: &'x Chart<'d, 'e>,
+    /// The pair as a chart of its own ([`second_pair`](crate::chart::combo::second_pair)), where its category axis
+    /// is drawn or its bars lie.
+    pub own: Option<&'x Chart<'x, 'e>>,
+    pub frame: (f64, f64),
+    /// What the title and the legend leave of the frame.
+    pub outer: Rect,
 }
 
-/// What stands on one side of the plot beyond the first axis's own band.
-struct SideStack {
-    /// The first axis's labels band there, without its title's gap.
-    first_labels: f64,
-    /// The second axis's labels band there.
-    labels: f64,
-    /// Labels stand there, so a gap stands between each title and them.
-    labelled: bool,
-    /// All the room the second axis takes there.
-    room: f64,
+impl<'x, 'e> Ground<'x, '_, 'e> {
+    /// The pair's bars lie: its values run across the plot and its names up the side.
+    pub(super) fn lies(&self) -> bool {
+        self.own.is_some_and(|own| horizontal_bars(own))
+    }
+
+    /// The pair writes numbers across the plot: the values of bars that lie, or those of a scatter chart.
+    pub(super) fn numbers_across(&self) -> bool {
+        self.lies()
+            || self
+                .own
+                .is_some_and(|own| own.chart_type == ChartType::Scatter)
+    }
+
+    /// The axis of the pair as a chart of its own that runs `up` the plot or across it, where it is drawn.
+    fn axis(&self, up: bool) -> Option<(&'x Chart<'x, 'e>, &'x ChartAxis<'e>)> {
+        let own = self.own?;
+        let axis = if horizontal_bars(own) == up {
+            own.data.category_axis.as_ref()
+        } else {
+            own.data.value_axis.as_ref()
+        };
+        let drawn = axis.filter(|axis| !axis_is_deleted(Some(*axis)))?;
+        Some((own, drawn))
+    }
+
+    /// Gives the first and the last number the pair writes across the plot their room in `bands`.
+    pub(super) fn end_numbers(&self, bands: &mut Bands) -> Result<(), RenderError> {
+        let axis = self.axis(false).filter(|_| self.numbers_across());
+        if let Some((own, axis)) = axis.filter(|(_, axis)| labels_drawn(Some(*axis))) {
+            let (left, right) = own.end_value_reach(axis)?;
+            bands.ends.left = bands.ends.left.max(left);
+            bands.ends.right = bands.ends.right.max(right);
+        }
+        Ok(())
+    }
 }
 
-/// The second pair's value axis in the layout of a chart.
-///
-/// It lays its labels and its title out as the axis up the left does, on the side it stands on
-/// ([`second_axis_sides`]): the title's box stands against the frame's inset, capped at a fifth
-/// of the width, and the labels' band between it and the plot is the left one's. PowerPoint
-/// 16.114 for Mac (`testing/powerpoint-probes/chart-plot-area`, `right-title` and
-/// `right-title-narrow`) ended the plot 27.89 px before a 10 pt Calibri label band under titles
-/// of 10 to 32 pt, as it started it after the same band up the left, against the title's box
-/// where the axis drew no labels, and kept three 32 pt lines of a title of four, one of two in a
-/// 480 px frame; a 72 pt line's box (121.2 px) stood its band at 96 px and ran past the frame.
-///
-/// Beside the first pair's value axis, on the same side, the second pair's stands between that
-/// axis's labels and its own, and the two titles stand outside both, the second outermost
-/// (`axis-readings`, `side-room` and `side-step`): the plot gave up the first axis's band, the
-/// second one's and [`SECOND_AXIS_GAP`], and a title and its gap for each axis titled.
+/// The axes of the second pair in the layout of a chart.
+#[derive(Default)]
 pub(super) struct Second {
-    sides: SecondAxisSides,
-    left: SideStack,
-    right: SideStack,
-    /// The labels bands of both axes and the gap between them, where they stand on one side.
-    first_band: f64,
-    /// The title, `(along the axis, across it)`, and what it takes across its side.
-    title: Option<(f64, f64)>,
-    title_band: f64,
-    title_right: bool,
+    /// Beside the first pair's axis up the plot, and beside the one across it.
+    up: Beside,
+    across: Beside,
+    /// Its bars lie, and those of the first pair do.
+    lies: bool,
+    first_lies: bool,
+    /// The names of its category axis.
+    pub names: Option<Names>,
+}
+
+/// The boxes of the titles of the second pair's axes, and where those of the first pair's stand beside them: the left
+/// edge of the one up the plot and the upper one of the one across it.
+pub(super) struct SecondTitles {
+    pub up: Option<Rect>,
+    pub across: Option<Rect>,
+    pub first_up: Option<f64>,
+    pub first_across: Option<f64>,
 }
 
 impl Second {
-    /// The axis in a chart `w` by `h` px whose title and legend leave `outer`, beside a first
-    /// value axis taking `first` of its own side.
-    pub(super) fn of(
-        chart: &Chart<'_, '_>,
-        (w, h): (f64, f64),
-        outer: Rect,
-        bands: &Bands,
+    /// Stands the pair's axis up the plot beside `first`, with its room in `bands`: the values, or the names of
+    /// bars that lie.
+    pub(super) fn stand_up(
+        &mut self,
+        ground: &Ground<'_, '_, '_>,
         first: FirstSide,
-    ) -> Result<Self, RenderError> {
-        let axis = chart.secondary_value_axis.as_ref();
-        let title = match axis.and_then(|a| a.title.as_ref().map(|t| (a, t))) {
-            Some((a, t)) => Some(chart.side_title_extent(a, t, (w, h), true)?),
+        bands: &mut Bands,
+    ) -> Result<(), RenderError> {
+        self.lies = ground.lies();
+        if self.lies {
+            self.up = self.own_axis(ground, true, first, bands)?;
+        } else if let Some(axis) = ground.chart.secondary_value_axis.as_ref() {
+            let whole = bands.inner(ground.outer, true).w;
+            self.up = Beside::of(&values_up(ground, axis)?, first, Some(whole));
+        }
+        self.take(bands);
+        Ok(())
+    }
+
+    /// Stands the pair's axis across the plot beside `first`, with its room in `bands`: the names, the numbers
+    /// of a scatter chart, or the values of bars that lie.
+    pub(super) fn stand_across(
+        &mut self,
+        ground: &Ground<'_, '_, '_>,
+        first: FirstSide,
+        bands: &mut Bands,
+    ) -> Result<(), RenderError> {
+        self.lies = ground.lies();
+        self.first_lies = horizontal_bars(ground.chart);
+        self.across = self.own_axis(ground, false, first, bands)?;
+        self.take(bands);
+        Ok(())
+    }
+
+    /// An axis of the pair as a chart of its own, `up` the plot or across it, beside `first`.
+    ///
+    /// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `pairs`: the axis stands on the side of
+    /// the plot it would stand on in a chart of its own, and beside the first pair's axis its line stands where that
+    /// one's labels end, 34.89 pt out of the plot under names of 18 pt and 20.05 under those of 10, or a tick mark's
+    /// length out where the first axis writes none.
+    fn own_axis(
+        &mut self,
+        ground: &Ground<'_, '_, '_>,
+        up: bool,
+        first: FirstSide,
+        bands: &mut Bands,
+    ) -> Result<Beside, RenderError> {
+        let Some((own, axis)) = ground.axis(up) else {
+            return Ok(Beside::default());
+        };
+        let text = axis_text(own, Some(axis))?;
+        let numbers = !up && ground.numbers_across();
+        let inside = if !numbers {
+            category_axis_inside_in(own)?
+        } else if self.lies {
+            false
+        } else {
+            scatter_axes_inside(own)?.1
+        };
+        let inside = inside && !labels_along_side(Some(axis));
+        let band = if up { side_band } else { foot_band };
+        let labelled = labels_drawn(Some(axis));
+        let labels = if !labelled {
+            0.0
+        } else if numbers {
+            let (widest, _) = own.side_label_extent(axis, true, true)?;
+            band(&text, text.value_band_along(widest))
+        } else {
+            // The slots are those of a plot no name reaches past.
+            let unreached = Bands {
+                name_ends: (0.0, 0.0),
+                name_ends_up: (0.0, 0.0),
+                ..*bands
+            };
+            let set = set_names(own, axis, ground.frame, ground.outer, &unreached)?;
+            let ends = if up {
+                &mut bands.name_ends_up
+            } else {
+                &mut bands.name_ends
+            };
+            *ends = (ends.0.max(set.ends.0), ends.1.max(set.ends.1));
+            let labels = band(&text, set.extent);
+            self.names = Some(set);
+            labels
+        };
+        let sides = axis_sides(own);
+        let (line_far, labels_far) = if up {
+            (sides.vertical_right, sides.labels_right)
+        } else {
+            (sides.horizontal_top, sides.labels_top)
+        };
+        let (w, h) = ground.frame;
+        let title = match &axis.title {
+            Some(title) => Some(own.side_title_extent(axis, title, ground.frame, up)?),
             None => None,
         };
-        let mut second_labels = 0.0;
-        if let Some(axis) = axis.filter(|a| labels_drawn(Some(a))) {
-            let bars = chart.bar_direction == Some(BarDirection::Bar);
-            let texts = chart.value_scale_texts(axis, bars)?.unwrap_or_else(|| {
-                let on_it = |s: &ChartSeries<'_>| s.axis_group == Some(AxisGroup::Secondary);
-                chart.label_texts_of(axis, true, &on_it)
-            });
-            let (lw, _) = chart.label_extent_of(axis, &texts)?;
-            let text = axis_text(chart, Some(axis))?;
-            second_labels = side_band(&text, text.value_room_beside(lw).0);
-        }
-        let sides = second_axis_sides(chart);
-        let title_right = if sides.inside.is_some() {
-            sides.labels_right
-        } else {
-            sides.line_right
-        };
-        let title_band = title.map_or(0.0, |(_, th)| th.min(AXIS_TITLE_SHARE * w));
-        // What stands on one side of the plot, outward from it: the first axis's labels, the
-        // second axis's labels (8 px further out where the first axis's stand there too), a gap
-        // between each title and the labels inside it, and the titles, the first axis's nearer.
-        // An axis crossing a category near the plot's low edge has its labels run past the edge:
-        // the plot gives up what they overhang, a labels band and 1.5 pt less the line's distance
-        // from the edge (`side-at`, `side-at2`: a crossing at 1.01 of five categories stood the
-        // plot 19.7 pt in, 1.5 and further none).
-        let first_beside_labels =
-            axis.is_some() && bands.sides.labels_right == sides.labels_right && first.band > 0.0;
-        let overhang = match sides.inside {
-            Some(across) if second_labels > 0.0 => {
-                let reach = second_labels
-                    + if first_beside_labels {
-                        SECOND_AXIS_GAP
-                    } else {
-                        0.0
-                    };
-                let along = if sides.labels_right {
-                    1.0 - across
-                } else {
-                    across
-                };
-                let base_w = bands.inner(outer, true).w;
-                ((reach - along * base_w) / (1.0 - along).max(f64::EPSILON)).max(0.0)
-            }
-            _ => 0.0,
-        };
-        let stack = |right: bool| {
-            let first_labels = if axis.is_some() && bands.sides.labels_right == right {
-                first.band
-            } else {
+        let most = AXIS_TITLE_SHARE * if up { w } else { h };
+        let axis = SecondAxis {
+            sides: SecondAxisSides {
+                line_far,
+                labels_far,
+                inside: None,
+                flush: inside,
+            },
+            labels: if inside { 0.0 } else { labels },
+            mark: if labelled || numbers || inside {
                 0.0
-            };
-            let labels_here = second_labels > 0.0
-                && sides.labels_right == right
-                && (sides.inside.is_none() || overhang > 0.0);
-            let title_here = title.is_some() && title_right == right;
-            let stacked = first_labels > 0.0 && labels_here;
-            let labels = if !labels_here {
-                0.0
-            } else if sides.inside.is_some() {
-                overhang
             } else {
-                second_labels + if stacked { SECOND_AXIS_GAP } else { 0.0 }
-            };
-            let first_titled =
-                axis.is_some() && bands.sides.vertical_right == right && first.titled;
-            let titles = usize::from(title_here) + usize::from(first_titled);
-            // The first axis's band holds its own title's gap.
-            let held = usize::from(first_labels > 0.0 && first_titled);
-            let labelled = labels_here || first_labels > 0.0;
-            let gaps = if labelled {
-                titles.saturating_sub(held)
-            } else {
-                0
-            };
-            SideStack {
-                first_labels,
-                labels,
-                labelled,
-                room: labels
-                    + if title_here { title_band } else { 0.0 }
-                    + gaps as f64 * LABEL_TITLE_GAP,
-            }
-        };
-        let (left, right) = (stack(false), stack(true));
-        Ok(Self {
-            sides,
-            left,
-            right,
-            first_band: first.band,
+                text.mark_length()
+            },
             title,
-            title_band,
-            title_right,
-        })
+            title_band: title.map_or(0.0, |(_, across)| across.min(most)),
+            nearer: !up && second_is_layered_first(ground.chart),
+        };
+        Ok(Beside::of(&axis, first, None))
     }
 
-    /// The room the axis takes on each side of the plot.
-    pub(super) fn band(&self) -> SecondBand {
-        SecondBand {
-            left: self.left.room,
-            right: self.right.room,
-            left_labels: self.left.labels,
-            right_labels: self.right.labels,
-        }
+    /// Gives the axes their rooms in `bands`.
+    fn take(&self, bands: &mut Bands) {
+        bands.second = SecondBand {
+            left: self.up.near.room,
+            right: self.up.far.room,
+            foot: self.across.near.room,
+            top: self.across.far.room,
+            labels: SideRoom {
+                left: self.up.near.labels,
+                right: self.up.far.labels,
+                foot: self.across.near.labels,
+                top: self.across.far.labels,
+            },
+        };
     }
 
-    fn stack(&self, right: bool) -> &SideStack {
-        if right { &self.right } else { &self.left }
-    }
-
-    /// Where the axis's line and its labels stand: the line the first axis's band out from the
-    /// plot where its own labels stand there beside it; labels across the plot where a line that
-    /// far out would have them.
+    /// Where the value axis up the plot stands; the default for bars that lie, whose values run across.
     pub(super) fn place(&self) -> SecondAxisPlace {
-        let sides = &self.sides;
-        let first_step = |stack: &SideStack| {
-            if stack.first_labels > 0.0 {
-                self.first_band + SECOND_AXIS_GAP
-            } else {
-                0.0
-            }
-        };
-        let on_edge = sides.inside.is_none() && !sides.flush;
-        let step = if on_edge && sides.labels_right == sides.line_right {
-            first_step(self.stack(sides.line_right))
-        } else {
-            0.0
-        };
-        let label_step = if on_edge {
-            first_step(self.stack(sides.labels_right))
-        } else {
-            0.0
-        };
+        if self.lies || !self.up.stands {
+            return SecondAxisPlace::default();
+        }
+        let (sides, out) = (self.up.sides, self.up.outset());
         SecondAxisPlace {
-            right: sides.line_right,
-            step,
-            labels_right: sides.labels_right,
-            label_step,
+            right: sides.line_far,
+            step: out.line,
+            labels_right: sides.labels_far,
+            label_step: out.labels,
             inside: sides.inside,
         }
     }
 
-    /// Where the titles stand beside a plot at `plot`: the left edge of the first axis's box,
-    /// `first_band` across on the side `first_right`, and the second axis's box.
-    ///
-    /// A title stands beyond its axis's labels, on whichever side the axis stands; a title up the
-    /// left taller than its band stands at the band's outer edge and runs into the plot
-    /// (`left-cap-narrow`: a 114.7 px box from 14.67 px, the plot from 110.67 px). Where the
-    /// second pair's value axis stands on the same side, both titles stand outside both labels
-    /// bands, the first axis's nearer the plot. A box taller than the band runs past the frame
-    /// (`right-title-narrow`: a 121.2 px box from 369.33 px in a 480 px frame).
-    pub(super) fn titles(
-        &self,
-        plot: Rect,
-        first: Option<(bool, f64)>,
-    ) -> (Option<f64>, Option<Rect>) {
-        let mut cursors = [
-            plot.x - self.left.first_labels - self.left.labels,
-            plot.x + plot.w + self.right.first_labels + self.right.labels,
-        ];
-        // The box of a title `band` across on a side, past the titles already placed there.
-        let mut stand = |right: bool, band: f64| {
-            let gap = if self.stack(right).labelled {
-                LABEL_TITLE_GAP
-            } else {
-                0.0
-            };
-            let cursor = &mut cursors[usize::from(right)];
-            if right {
-                *cursor += gap;
-                let at = *cursor;
-                *cursor += band;
-                at
-            } else {
-                *cursor -= gap + band;
-                *cursor
+    /// How far out of the plot the axes of the first pair and of the second stand.
+    pub(super) fn outsides(&self) -> [Outside; 2] {
+        let moved = self.across.first_outset();
+        let first = if self.first_lies {
+            Outside {
+                value: moved,
+                ..Outside::default()
+            }
+        } else {
+            Outside {
+                category: moved,
+                ..Outside::default()
             }
         };
-        let first_x = first.map(|(right, band)| stand(right, band));
-        let title = self.title.map(|(tw, th)| {
-            let x = stand(self.title_right, self.title_band);
-            Rect::new(x, plot.y + ((plot.h - tw) / 2.0).max(0.0), th, tw)
-        });
-        (first_x, title)
+        let second = if self.lies {
+            Outside {
+                category: self.up.outset(),
+                value: self.across.outset(),
+            }
+        } else {
+            Outside {
+                category: self.across.outset(),
+                ..Outside::default()
+            }
+        };
+        [first, second]
     }
+
+    /// Where the titles stand around a plot at `plot`: those of the first pair, `first` across, the one up the
+    /// plot first, where the second pair has an axis that runs the same way.
+    pub(super) fn titles(&self, plot: Rect, first: (Option<f64>, Option<f64>)) -> SecondTitles {
+        let titled = |beside: &Beside, first: Option<f64>| {
+            first
+                .filter(|_| beside.stands)
+                .map(|band| (beside.first.far, band))
+        };
+        let (first_up, up) = self.up.stand_titles(
+            [plot.x, plot.x + plot.w],
+            Outward::Far,
+            titled(&self.up, first.0),
+        );
+        let (first_across, across) = self.across.stand_titles(
+            [plot.y + plot.h, plot.y],
+            Outward::Near,
+            titled(&self.across, first.1),
+        );
+        SecondTitles {
+            up: up
+                .zip(self.up.title)
+                .map(|(x, (tw, th))| Rect::new(x, plot.y + ((plot.h - tw) / 2.0).max(0.0), th, tw)),
+            across: across
+                .zip(self.across.title)
+                .map(|(y, (tw, th))| Rect::new(plot.x + (plot.w - tw) / 2.0, y, tw, th)),
+            first_up,
+            first_across,
+        }
+    }
+}
+
+/// The second pair's value axis up the plot, `axis`.
+fn values_up(ground: &Ground<'_, '_, '_>, axis: &ChartAxis<'_>) -> Result<SecondAxis, RenderError> {
+    let (chart, (w, h)) = (ground.chart, ground.frame);
+    let title = match &axis.title {
+        Some(title) => Some(chart.side_title_extent(axis, title, (w, h), true)?),
+        None => None,
+    };
+    let mut labels = 0.0;
+    if labels_drawn(Some(axis)) {
+        let texts = chart.value_scale_texts(axis, false)?.unwrap_or_else(|| {
+            let on_it = |s: &ChartSeries<'_>| s.axis_group == Some(AxisGroup::Secondary);
+            chart.label_texts_of(axis, true, &on_it)
+        });
+        let (widest, _) = chart.label_extent_of(axis, &texts)?;
+        let text = axis_text(chart, Some(axis))?;
+        labels = side_band(&text, text.value_room_beside(widest).0);
+    }
+    Ok(SecondAxis {
+        sides: second_axis_sides(chart, ground.own)?,
+        labels,
+        mark: 0.0,
+        title,
+        title_band: title.map_or(0.0, |(_, th)| th.min(AXIS_TITLE_SHARE * w)),
+        nearer: false,
+    })
 }

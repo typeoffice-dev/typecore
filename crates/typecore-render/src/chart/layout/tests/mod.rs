@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{
-    BarDirection, ChartAxis, ChartCategoryLabel, ChartData, ChartDataTable, ChartLegend,
+    AxisGroup, BarDirection, ChartAxis, ChartCategoryLabel, ChartData, ChartDataTable, ChartLegend,
     ChartSeries, ChartType, LegendPosition,
 };
 use typecore_model::schema::c;
@@ -103,6 +103,9 @@ fn rows_under_the_plot_take_their_room_from_its_height() {
     let base = at(&plain).plot;
     let mut second = plain.clone();
     second.is_combo = true;
+    second.series[2].sub_chart_type = Some(ChartType::Line);
+    second.series[2].axis_group = Some(AxisGroup::Secondary);
+    second.secondary_value_axis = Some(axis(None, true));
     second.secondary_category_axis = Some(axis(None, true));
     let shrink = base.h - at(&second).plot.h;
     assert!(

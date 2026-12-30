@@ -4,12 +4,11 @@ use std::borrow::Cow;
 
 use typecore_model::chart::{BarDirection, ChartAxis, LayoutTarget};
 
-use super::axes::{FLATTENED_LINE_TRIM, LEVEL_ROOM_TRIM, LEVEL_SIDE_GAP};
 use super::bands::{Bands, SideRoom, manual_box, outer_rooms, places_plot};
 use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::common::axis::{END_MARGIN, NameRoom, Names, axis_text};
 use crate::chart::context::Chart;
-use crate::chart::levels::{MAX_LEVELS, draws_level_rows, flattened, level_rows};
+use crate::chart::levels::{LEVEL_GAP, draws_level_rows, flattened, level_groups_of};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -59,11 +58,12 @@ pub(super) fn set_names(
     };
     let Some(dates) = chart.dates else {
         let names = named(chart);
-        return Ok(if bars {
+        let set = if bars {
             Names::beside(chart, &text, &names, &room, axis.tick_label_skip)
         } else {
             Names::along(chart, &text, &names, &room, axis.tick_label_skip)
-        });
+        };
+        return Ok(set.with_levels(chart, &text, &level_groups_of(chart), (&room, bars)));
     };
     let taken = Names::date_step(chart, &text, dates, &room, bars);
     // The labels are already the ones the axis's steps reach.
@@ -146,30 +146,31 @@ impl SetRoom {
     }
 }
 
-/// Gives the outer levels of `axis`, the category axis of `chart`, their room in `bands`.
+/// Gives the levels of `axis`, the category axis of `chart` whose names are set as `names`, their room in `bands`: how
+/// much more the labels of the axis take than those of one level.
 ///
-/// Those of a horizontal `bar` chart stand in rows left of the leaf labels (`chart-combo.pptx`
-/// slide 14: the axis stood 29.5 px further in for one outer level of 26 px), the others in rows
-/// under them.
+/// Every level takes [`LEVEL_GAP`], what its names reach away from the axis and what they keep clear of it, and the
+/// last ends 5 pt in from the frame, 1.5 pt nearer to it than the names of an axis of one level
+/// (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `tiers`: a flattened axis as well).
 pub(super) fn level_band(
     chart: &Chart<'_, '_>,
     axis: Option<&ChartAxis<'_>>,
-    bar: bool,
+    names: Option<&Names>,
     bands: &mut Bands,
-) {
-    let Some(axis) = axis.filter(|_| !chart.category_levels.is_empty()) else {
-        return;
+) -> Result<f64, RenderError> {
+    let axis = axis.filter(|_| !chart.category_levels.is_empty());
+    let (Some(axis), Some(names)) = (axis, names) else {
+        return Ok(0.0);
     };
-    let rows = level_rows(chart);
-    let taken = rows as f64 * chart.level_step(axis);
-    if bar {
-        if rows > 0 {
-            bands.left_labels += taken + LEVEL_SIDE_GAP;
-        }
-    } else if rows > 0 {
-        bands.bottom_labels += taken - LEVEL_ROOM_TRIM;
+    let bars = chart.bar_direction == Some(BarDirection::Bar);
+    let clear = axis_text(chart, Some(axis))?.clear_of_axis(bars);
+    let outer = names.levels.iter();
+    let outer: f64 = outer.map(|level| LEVEL_GAP + level.extent + clear).sum();
+    let more = outer - LEVEL_GAP;
+    *(if bars {
+        &mut bands.left_labels
     } else {
-        let outer = chart.category_levels.len().min(MAX_LEVELS);
-        bands.bottom_labels -= outer as f64 * FLATTENED_LINE_TRIM;
-    }
+        &mut bands.bottom_labels
+    }) += more;
+    Ok(more)
 }

@@ -30,12 +30,13 @@
 
 use typecore_data::number_format::DateSystem;
 use typecore_model::chart::{
-    AxisGroup, AxisKind, ChartAxis, ChartData, PointName, PointOrder, TimeUnit,
+    AxisGroup, AxisKind, CategoryNumbers, ChartAxis, ChartData, PointName, PointOrder, TimeUnit,
 };
 
 pub(crate) use self::along::{category_of, held_slots};
 pub(crate) use self::calendar::date_system;
 use self::calendar::{advance, day_number, serial_of, unit_index, unit_start};
+use self::cells::cells_along;
 use super::cartesian::EmptySlots;
 use super::common::numbers::Numbers;
 use super::common::values::stated_code;
@@ -111,13 +112,15 @@ impl<'a> DatedChart<'a> {
     /// `chart` along its category axes, the series of the second pair along that of the first where their own is not
     /// drawn; `None` where neither is a date axis ([`DateAxis::of`]).
     pub(crate) fn of(chart: &ChartData<'a>) -> Option<Self> {
-        let along = |axis: Option<&ChartAxis<'_>>| DateAxis::of(chart, axis?);
-        let first = along(chart.category_axis.as_ref());
+        let along = |axis: Option<&ChartAxis<'_>>, pair| {
+            DateAxis::of(chart, axis?, cells_along(chart, pair)?)
+        };
+        let first = along(chart.category_axis.as_ref(), AxisGroup::Primary);
         let second = chart.secondary_category_axis.as_ref();
         let second = if axis_is_deleted(second) || second.is_none() {
             first.clone()
         } else {
-            along(second)
+            along(second, AxisGroup::Secondary)
         };
         if first.is_none() && second.is_none() {
             return None;
@@ -141,10 +144,9 @@ impl<'a> DatedChart<'a> {
 }
 
 impl DateAxis {
-    /// The slots of `axis`, a category axis of `chart`; `None` where it is no date axis, no category has a day,
-    /// or the days lie too far apart ([`MAX_SLOTS`]).
-    pub(crate) fn of(chart: &ChartData<'_>, axis: &ChartAxis<'_>) -> Option<Self> {
-        let cells = chart.category_numbers.as_ref()?;
+    /// The slots of `axis`, a category axis of `chart` along the categories `cells`; `None` where it is no date
+    /// axis, no category has a day, or the days lie too far apart ([`MAX_SLOTS`]).
+    fn of(chart: &ChartData<'_>, axis: &ChartAxis<'_>, cells: &CategoryNumbers) -> Option<Self> {
         if axis.kind != AxisKind::Date {
             return None;
         }

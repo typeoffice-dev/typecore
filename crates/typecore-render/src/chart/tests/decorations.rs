@@ -159,7 +159,7 @@ fn error_bars_are_drawn_for_each_value_type() {
 }
 
 #[test]
-fn a_negative_bar_takes_the_inverted_fill_when_asked() {
+fn a_negative_bar_takes_the_inverted_fill_unless_told_not_to() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0, -10.0], "FF0000")]);
     c.value_axis = Some(ChartAxis {
         delete: Some(false),
@@ -173,8 +173,11 @@ fn a_negative_bar_takes_the_inverted_fill_when_asked() {
             .filter(|d| hex(d) == "FF0000")
             .count()
     };
+    c.series[0].invert_if_negative = Some(false);
     assert_eq!(reds(&c), 2);
     c.series[0].invert_if_negative = Some(true);
+    assert_eq!(reds(&c), 1);
+    c.series[0].invert_if_negative = None;
     assert_eq!(reds(&c), 1);
     let drawn = paths(&Rig::default().draw(&c, W, H));
     let inverted = drawn

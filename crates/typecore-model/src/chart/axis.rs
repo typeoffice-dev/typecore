@@ -11,6 +11,8 @@ pub struct ChartAxis<'a> {
     /// `c:crossAx`: the id of the axis this one crosses, which its `crosses` and
     /// `crossesAt` name a place on.
     pub crossed: Option<i64>,
+    /// The place of the axis among those its plot area states, the first at 0.
+    pub order: usize,
     /// The title's text, as [`super::ChartData::title`] reads a chart's.
     pub title: Option<String>,
     pub title_rich: Option<&'a a::TextBody>,

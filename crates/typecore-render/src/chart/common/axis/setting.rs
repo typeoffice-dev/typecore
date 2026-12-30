@@ -9,6 +9,7 @@
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use self::breaking::words;
+pub(crate) use self::levels::{Group, LevelNames};
 pub(crate) use self::room::{END_MARGIN, NameRoom};
 pub(crate) use self::round::RoundNames;
 use super::names::AxisText;
@@ -18,6 +19,7 @@ use crate::chart::dates::DateStep;
 
 mod breaking;
 mod dates;
+mod levels;
 mod room;
 mod round;
 
@@ -57,6 +59,8 @@ pub(crate) struct Names {
     pub ends: (f64, f64),
     /// The major step of a date axis stating none.
     pub date_step: Option<DateStep>,
+    /// The names of the outer levels of an axis that draws several, the innermost first.
+    pub levels: Vec<LevelNames>,
 }
 
 /// What sets the names of one axis: their text, measured by the chart they belong to.
@@ -97,7 +101,8 @@ impl Names {
     /// Names stating no turn stay level, in as many lines as the slots of those drawn hold, and
     /// break within a word wider than the line (`turns` slides 47 to 59, `low` slides 48 to 57). A
     /// stated turn leans them in one line, or stands them on end in lines as long as the slots
-    /// (`stated-turns` slides 21 to 27).
+    /// (`stated-turns` slides 21 to 27), the fewest left out that let every word stand in those of the names drawn
+    /// (`testing/powerpoint-probes/chart-drawing`, `tiers` slides 37 and 38).
     pub(crate) fn beside(
         chart: &Chart<'_, '_>,
         text: &AxisText,
@@ -117,6 +122,8 @@ impl Names {
         let level = turn.abs() < f64::EPSILON;
         let apart = if level {
             line
+        } else if is_upright(turn) {
+            line.max(setter.widest_word())
         } else {
             line / sine(turn).max(cosine(turn))
         };
@@ -124,7 +131,13 @@ impl Names {
         let width = step as f64 * slot;
         let lines = setter.every(step, |name| {
             if level {
-                setter.block(name, room.across, lines_in(width, line))
+                let mut lines = setter.block(name, room.across, lines_in(width, line));
+                // The space after a name keeps its line as much further from the axis.
+                if name.ends_with(' ') {
+                    let last = lines.pop();
+                    lines.extend(last.map(NameLine::spaced));
+                }
+                lines
             } else if is_upright(turn) {
                 setter.broken(name, width)
             } else {
@@ -157,6 +170,7 @@ impl Names {
             extent,
             ends,
             date_step: None,
+            levels: Vec::new(),
         }
     }
 }
@@ -295,6 +309,7 @@ impl Setter<'_, '_, '_> {
             extent: self.highest(&lines),
             lines,
             date_step: None,
+            levels: Vec::new(),
         }
     }
 
@@ -315,6 +330,7 @@ impl Setter<'_, '_, '_> {
             extent: self.highest(&lines),
             lines,
             date_step: None,
+            levels: Vec::new(),
         }
     }
 
@@ -370,6 +386,7 @@ impl Setter<'_, '_, '_> {
             extent,
             ends,
             date_step: None,
+            levels: Vec::new(),
         }
     }
 

@@ -2,11 +2,10 @@
 //! element states.
 
 use typecore_model::chart::{
-    AxisGroup, ChartAxis, ChartData, ChartSeries, ChartSubChart, ChartType, CrossBetween,
-    NumberFormat,
+    AxisGroup, BarDirection, ChartAxis, ChartData, ChartSeries, ChartSubChart, ChartType,
+    CrossBetween, NumberFormat,
 };
 
-use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::common::values::axis_code;
 use crate::chart::scale::axis_is_deleted;
 
@@ -17,6 +16,13 @@ pub(super) struct Group<'e> {
     pub chart_type: ChartType,
     pub axis: AxisGroup,
     pub series: Vec<usize>,
+}
+
+impl Group<'_> {
+    /// Its bars lie: its values run across the plot and its names up the side.
+    pub(super) fn lies(&self) -> bool {
+        self.chart_type == ChartType::Bar && self.style.bar_direction == Some(BarDirection::Bar)
+    }
 }
 
 /// Where a type's sub-chart lies among the others: lower first.
@@ -55,6 +61,32 @@ pub(crate) fn values_over(chart: &ChartData<'_>, pair: AxisGroup) -> AxisGroup {
     } else {
         pair
     }
+}
+
+/// The category axis of the second pair of `chart`, where it is drawn: the series of the pair stand along it then, and
+/// along the first pair's otherwise.
+pub(super) fn second_categories<'c, 'e>(chart: &'c ChartData<'e>) -> Option<&'c ChartAxis<'e>> {
+    let axis = chart.secondary_category_axis.as_ref();
+    axis.filter(|axis| !axis_is_deleted(Some(*axis)))
+}
+
+/// Whether the bars of the second pair of `chart` lie, its values running across the plot and its names up the side.
+pub(crate) fn second_bars_lie(chart: &ChartData<'_>) -> bool {
+    chart.is_combo
+        && groups_of(chart)
+            .iter()
+            .find(|group| group.axis == AxisGroup::Secondary)
+            .is_some_and(Group::lies)
+}
+
+/// Whether the lowest of the charts `chart` is made of stands on its second pair of axes.
+pub(crate) fn second_is_layered_first(chart: &ChartData<'_>) -> bool {
+    let place = |series| {
+        let (kind, pair) = kind_of(chart, series);
+        (layer(kind), pair == AxisGroup::Secondary)
+    };
+    let lowest = chart.series.iter().map(place).min();
+    lowest.is_some_and(|(_, second)| second)
 }
 
 /// The value axis of `pair`.
@@ -183,12 +215,20 @@ fn sub_chart<'e>(
         },
         |axis| coded(chart, axis),
     );
-    // Every sub-chart lays its categories out as the chart's value axis says: the points
-    // between the ticks or on them.
     value_axis.cross_between = Some(between);
     sub.value_axis = Some(value_axis);
-    if secondary && let Some(axis) = chart.secondary_category_axis.as_ref() {
+    // A scatter chart whose own axis across is not drawn stands along that of another before it.
+    let across = chart.secondary_category_axis.as_ref();
+    let across = across
+        .filter(|_| chart.chart_type != ChartType::Scatter || second_categories(chart).is_some());
+    if secondary && let Some(axis) = across {
         sub.category_axis = Some(axis.clone());
+    }
+    let own = chart.second_categories.as_ref();
+    if secondary && let Some(own) = own.filter(|_| second_categories(chart).is_some()) {
+        sub.categories.clone_from(&own.labels);
+        sub.category_numbers.clone_from(&own.numbers);
+        sub.category_levels = Vec::new();
     }
     sub.secondary_value_axis = None;
     sub.secondary_category_axis = None;
@@ -202,11 +242,31 @@ pub(super) fn sub_charts<'e>(
     groups: &[Group<'e>],
     shared_span: Option<usize>,
 ) -> Vec<ChartData<'e>> {
-    let between = if points_between_categories(chart) {
-        CrossBetween::Between
-    } else {
-        CrossBetween::MidCat
+    // The charts of a pair lay their categories out as its value axis says, between the ticks or on them, and
+    // those that stand along the first pair's category axis as the first one's (PowerPoint 16.114 for Mac,
+    // `testing/powerpoint-probes/chart-drawing`, `pairs`: areas of a second pair on the ticks over columns
+    // between them).
+    let between = |stated: Option<CrossBetween>, unstated: ChartType| match stated {
+        Some(CrossBetween::MidCat) => CrossBetween::MidCat,
+        None if unstated == ChartType::Area => CrossBetween::MidCat,
+        _ => CrossBetween::Between,
     };
+    let first = between(
+        chart
+            .value_axis
+            .as_ref()
+            .and_then(|axis| axis.cross_between),
+        chart.chart_type,
+    );
+    let own = second_categories(chart).and_then(|_| {
+        let group = groups.iter().find(|g| g.axis == AxisGroup::Secondary)?;
+        let axis = chart.secondary_value_axis.as_ref();
+        Some(between(
+            axis.and_then(|a| a.cross_between),
+            group.chart_type,
+        ))
+    });
+    let second = own.unwrap_or(first);
     // The chart without its series, which each sub-chart then holds its own of.
     let mut shell = chart.clone();
     shell.series = Vec::new();
@@ -216,6 +276,9 @@ pub(super) fn sub_charts<'e>(
     shell.sub_charts = Vec::new();
     groups
         .iter()
-        .map(|g| sub_chart(&shell, chart, g, between))
+        .map(|g| {
+            let of_first = g.axis == AxisGroup::Primary;
+            sub_chart(&shell, chart, g, if of_first { first } else { second })
+        })
         .collect()
 }

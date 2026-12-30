@@ -3,11 +3,11 @@
 use std::ptr;
 
 use typecore_draw::{Item, Path};
-use typecore_model::chart::{ChartAxis, ChartType, TickLabelPosition, TickMark};
+use typecore_model::chart::{AxisGroup, ChartAxis, ChartType, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 
 pub(crate) use self::names::{AxisText, Stand, axis_text};
-pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
+pub(crate) use self::setting::{END_MARGIN, Group, NameRoom, Names, RoundNames};
 pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
 use super::UNSTATED_TICK_MARK;
 use super::numbers::Written;
@@ -266,19 +266,27 @@ pub(crate) fn value_axis_grid(
     let standing = Standing::of((x, y, opts.plot_w, h), &opts);
     // Where the primary category axis crosses this axis: its line covers the gridline
     // there. An axis other than the chart's primary value axis is crossed at zero, and a gridline of
-    // two value axes is drawn wherever the other one stands (`chart-drawing`, `scatters`).
+    // two value axes is drawn wherever the other one stands (`chart-drawing`, `scatters`), but for one of the axis
+    // across of a second pair where the pair's value axis stands (`pairs` slide 19).
     let primary = opts
         .axis
         .zip(chart.data.value_axis.as_ref())
         .is_some_and(|(a, v)| ptr::eq(a, v));
-    let crossing = chart.data.category_axis.as_ref();
-    let axis_value = if primary {
+    let numbers = over_two_value_axes(chart);
+    let second_across = numbers && chart.pair == AxisGroup::Secondary && opts.across.is_some();
+    let crossing = if second_across {
+        chart.data.value_axis.as_ref()
+    } else {
+        chart.data.category_axis.as_ref()
+    };
+    let own = primary || second_across;
+    let axis_value = if own {
         baseline_value(scale, crossing)
     } else {
         0.0
     };
-    let covered = !over_two_value_axes(chart)
-        && !(primary && axis_is_deleted(crossing))
+    let covered = (second_across || !numbers)
+        && !(own && axis_is_deleted(crossing))
         && axis_line_painted(chart, crossing)?;
     let under_axis_line =
         |tick: f64| covered && (tick - axis_value).abs() <= 1e-9 * axis_value.abs().max(1.0);

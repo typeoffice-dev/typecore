@@ -5,17 +5,43 @@ use typecore_model::chart::{BarDirection, ChartAxis, ChartCategoryLabel, ChartDa
 
 use super::{
     LevelRows, MAX_LABEL_CHARS, MAX_LEVEL_GROUPS, MAX_LEVEL_POINTS, MAX_LEVELS, clipped_label,
-    level_extent, level_groups, outer_levels,
+    level_extent, level_groups, level_groups_of, outer_levels,
 };
+use crate::chart::cartesian::axes::horizontal_bars;
+use crate::chart::common::axis::{NameRoom, Names, axis_text};
 use crate::chart::context::Chart;
 use crate::chart::rig::{Rig, segments};
 
 /// The plot the rows stand under or beside.
 const PLOT: (f64, f64, f64, f64) = (100.0, 0.0, 800.0, 400.0);
 
+/// Its names set in the slots of [`PLOT`].
+fn set(chart: &Chart<'_, '_>, count: usize) -> Names {
+    let bars = horizontal_bars(chart);
+    let (_, _, w, h) = PLOT;
+    let (along, across) = if bars { (h, w) } else { (w, h) };
+    let room = NameRoom {
+        along,
+        taken: (0.0, 0.0),
+        across,
+        slots: count,
+        named: 1.0,
+        on_ticks: false,
+        reversed: false,
+        fixed: true,
+        leans: false,
+    };
+    let text = axis_text(chart, chart.category_axis.as_ref()).expect("a text");
+    let names = Names::along(chart, &text, &chart.slot_labels(), &room, None);
+    names.with_levels(chart, &text, &level_groups_of(chart), (&room, bars))
+}
+
 /// The dividers and the names of the rows of `chart`.
 fn drawn(chart: &Chart<'_, '_>, count: usize) -> Vec<Item> {
-    let rows = LevelRows::of(chart, PLOT, count).expect("rows");
+    let names = set(chart, count);
+    let chart = &chart.with_names(Some(&names));
+    let rows = LevelRows::of(chart, PLOT, count);
+    let rows = rows.expect("a text").expect("rows");
     let mut items = rows.dividers().expect("dividers");
     items.extend(rows.names().expect("names"));
     items
@@ -70,9 +96,9 @@ fn the_levels_a_chart_draws_are_bounded() {
 
 /// A document states the levels, the groups of each, the labels' length and the categories they
 /// stand over, so the work an axis does is bounded by constants and not by the file: 20
-/// levels of 50 000 groups over 50 000 categories draw a divider at 4 096 boundaries and the far edge
-/// through the first row, one for each of 1 024 groups and the ends through every other, and
-/// a label is cut to 128 characters rather than dropped.
+/// levels of 50 000 groups over 50 000 categories draw a tick mark and a divider through the first row
+/// at 4 096 boundaries and the far edge, one for each of 1 024 groups and the ends through every other
+/// row, and a label is cut to 128 characters rather than dropped.
 #[test]
 fn a_hostile_axis_draws_a_bounded_number_of_elements() {
     let count = 50_000_usize;
@@ -87,12 +113,13 @@ fn a_hostile_axis_draws_a_bounded_number_of_elements() {
             .collect()
     };
     let chart = ChartData {
+        categories: vec![String::new(); count],
         category_levels: (0..20).map(|_| level("g")).collect(),
         category_axis: Some(shown()),
         ..ChartData::default()
     };
     let items = Rig::default().with(&chart, |c| drawn(c, count));
-    let most = MAX_LEVEL_POINTS + 2 + MAX_LEVELS * (MAX_LEVEL_GROUPS + 2);
+    let most = 2 * (MAX_LEVEL_POINTS + 2) + MAX_LEVELS * (MAX_LEVEL_GROUPS + 2);
     assert!(segments(&items).len() <= most, "dividers");
     let long = "y".repeat(100_000);
     let cut = clipped_label(&long);
@@ -213,14 +240,22 @@ fn a_tick_mark_skip_moves_the_dividers_of_the_outer_rows() {
             ..ChartData::default()
         };
         Rig::default().with(&chart, |c| {
-            let step = c.level_step(&axis);
+            let names = set(c, count);
+            let named = c.with_names(Some(&names));
+            let rows = LevelRows::of(&named, PLOT, count);
+            let edges = rows.expect("a text").expect("rows").edges;
+            let row = |y: f64| {
+                edges
+                    .iter()
+                    .position(|edge| (y - 400.0 - edge).abs() < 1e-6)
+            };
             let mut rows: Vec<(usize, usize, usize)> = segments(&drawn(c, count))
                 .into_iter()
                 .filter(|s| s.0 == s.2)
-                .map(|s| {
+                .filter_map(|s| {
                     let boundary = ((s.0 - 100.0) / 800.0 * count as f64).round() as usize;
-                    let row = |y: f64| ((y - 400.0) / step).round() as usize;
-                    (boundary, row(s.1), row(s.3))
+                    // A tick mark ends between two rows.
+                    Some((boundary, row(s.1)?, row(s.3)?))
                 })
                 .collect();
             rows.sort_unstable();

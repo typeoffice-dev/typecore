@@ -111,13 +111,23 @@ impl AxisText {
         side_label_offset(self.size, self.metrics) + self.offset
     }
 
+    /// How far from their axis the boxes of its names start, px: of those up the side of a plot (`beside`), or of
+    /// those under or over it.
+    pub(crate) fn clear_of_axis(&self, beside: bool) -> f64 {
+        if beside {
+            self.side_offset()
+        } else {
+            self.box_gap() + self.offset
+        }
+    }
+
     /// The baseline of a label under an axis whose line runs at `axis_y`.
     pub(crate) fn below(&self, axis_y: f64) -> f64 {
         axis_y + self.box_gap() + self.ascent() + self.offset
     }
 
-    /// How far below the line of an axis along the bottom the box of its names starts, px.
-    pub(super) fn box_gap(&self) -> f64 {
+    /// How far below the line of an axis along the bottom the box of its names starts, px, at `c:lblOffset` 100.
+    pub(crate) fn box_gap(&self) -> f64 {
         self.size * self.metrics.ascent * BELOW_AXIS_ASCENT_SHARE
     }
 

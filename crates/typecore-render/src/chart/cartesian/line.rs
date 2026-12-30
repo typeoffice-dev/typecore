@@ -2,13 +2,13 @@
 
 use typecore_draw::Item;
 
-use super::Parts;
 use super::axes::{category_axis_inside, category_reversed, sided_value_axis};
-use super::axis_lines::sided_axis_lines;
+use super::axis_lines::{in_drawing_order, sided_axis_lines};
 use super::grid::{CategoryGrid, PlotScale, plot_scale};
 use super::layers::LinePlot;
 use super::names::category_names;
 use super::points::{plotted_points, points_between_categories};
+use super::{OfAxes, Parts};
 use crate::chart::common::axis::{value_axis_grid, value_axis_labels};
 use crate::chart::context::Chart;
 use crate::chart::levels::LevelRows;
@@ -58,23 +58,29 @@ pub(crate) fn point_span(
     (x, w, divisor)
 }
 
-/// A line or area chart's gridlines, those of the value axis, then of the category axis, with the border of
-/// its plot area over them.
+/// The gridlines of `axes` of a line or area chart, those of the value axis, then of the category axis, with the
+/// border of its plot area over them.
 pub(crate) fn upright_grid(
     chart: &Chart<'_, '_>,
     plot: &PlotScale,
     plot_rect: (f64, f64, f64, f64),
     cat_count: usize,
+    axes: OfAxes,
 ) -> Result<Vec<Item>, RenderError> {
     let (x, y, w, h) = plot_rect;
-    let axis = sided_value_axis(chart, plot_rect);
-    let mut out = value_axis_grid(&plot.scale, (x, y, h), axis)?;
-    let grid = CategoryGrid::of(chart, w, cat_count);
-    out.extend(grid.items(chart, plot_rect, false)?);
+    let mut out = Vec::new();
+    if axes.value() {
+        let axis = sided_value_axis(chart, plot_rect);
+        out.extend(value_axis_grid(&plot.scale, (x, y, h), axis)?);
+    }
+    if axes.category() {
+        let grid = CategoryGrid::of(chart, w, cat_count);
+        out.extend(grid.items(chart, plot_rect, false)?);
+    }
     Ok(chart.bordered(out))
 }
 
-/// The labels of the axes of a column, line or area chart: the values, and the names of the categories and
+/// The labels of `axes` of a column, line or area chart: the values, and the names of the categories and
 /// their levels, each category in a slot `slot` px wide with its `middle` there.
 pub(crate) fn upright_axis_labels(
     chart: &Chart<'_, '_>,
@@ -82,17 +88,24 @@ pub(crate) fn upright_axis_labels(
     plot_rect: (f64, f64, f64, f64),
     (cat_count, slot): (usize, f64),
     middle: impl Fn(usize) -> f64,
+    axes: OfAxes,
 ) -> Result<Vec<Item>, RenderError> {
     let (x, y, _, h) = plot_rect;
-    let axis = sided_value_axis(chart, plot_rect);
-    let mut out = value_axis_labels(&plot.scale, (x, y, h), axis)?;
-    let inside = category_axis_inside(chart, &plot.scale);
-    let line_y = inside.map(|ratio| y + h - ratio * h);
-    out.extend(category_names(chart, (y, h), line_y, slot, middle)?);
-    if let Some(rows) = LevelRows::of(chart, plot_rect, cat_count) {
-        out.extend(rows.names()?);
+    let mut values = Vec::new();
+    if axes.value() {
+        let axis = sided_value_axis(chart, plot_rect);
+        values.extend(value_axis_labels(&plot.scale, (x, y, h), axis)?);
     }
-    Ok(out)
+    let mut names = Vec::new();
+    if axes.category() {
+        let inside = category_axis_inside(chart, &plot.scale);
+        let line_y = inside.map(|ratio| y + h - ratio * h);
+        names.extend(category_names(chart, (y, h), line_y, slot, middle)?);
+        if let Some(rows) = LevelRows::of(chart, plot_rect, cat_count)? {
+            names.extend(rows.names()?);
+        }
+    }
+    Ok(in_drawing_order(chart, values, names).concat())
 }
 
 /// [`line_chart`] drawing the part of the plot `parts` names.
@@ -117,20 +130,25 @@ pub(crate) fn line_parts(
     let scale = &plot.scale;
     let mut out = Vec::new();
     if parts.grid {
-        out.extend(upright_grid(chart, &plot, plot_rect, cat_count)?);
+        out.extend(upright_grid(
+            chart, &plot, plot_rect, cat_count, parts.axes,
+        )?);
     }
     // The axis lines and tick marks lie under the line: the PDF PowerPoint 16.113.4 for Mac
     // saved of a 6 pt line lying on both 4 pt axes drew the gridlines, then the axis lines
     // and tick marks, then the line (`testing/powerpoint-probes/chart-plot-area`,
     // `axis-order`), and its data labels after both (`label-order`).
     if parts.marks {
-        out.extend(sided_axis_lines(chart, &plot, plot_rect, cat_count)?);
+        out.extend(sided_axis_lines(
+            chart, &plot, plot_rect, cat_count, parts.axes,
+        )?);
     }
     let (x, w, divisor) = point_span(chart, plot_rect.0, plot_rect.2, cat_count);
     let slot = w.abs() / divisor;
     let axis_labels = || {
         let middle = |c: usize| x + (c as f64 / divisor) * w;
-        upright_axis_labels(chart, &plot, plot_rect, (cat_count, slot), middle)
+        let slots = (cat_count, slot);
+        upright_axis_labels(chart, &plot, plot_rect, slots, middle, parts.axes)
     };
     if !parts.series && !parts.labels {
         if parts.axis_labels {

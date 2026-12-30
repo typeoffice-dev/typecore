@@ -18,6 +18,8 @@ pub(super) struct AxisView<'a> {
     pub id: Option<i64>,
     /// `c:crossAx`: the id of the axis this one crosses.
     pub cross_ax: Option<i64>,
+    /// Its place among the axes of the plot area.
+    pub order: usize,
     pub scaling: Option<&'a c::Scaling>,
     pub delete: Option<&'a c::Boolean>,
     pub major_gridlines: Option<&'a c::ChartLines>,
@@ -48,7 +50,7 @@ pub(super) struct AxisView<'a> {
 }
 
 macro_rules! common {
-    ($ax:expr, $choice:ty) => {{
+    ($ax:expr, $order:expr, $choice:ty) => {{
         let ax = $ax;
         type C = $choice;
         let (crosses, crosses_at) = match ax.choice.as_ref() {
@@ -59,6 +61,7 @@ macro_rules! common {
         AxisView {
             id: ax.ax_id.as_deref().and_then(|i| i.val),
             cross_ax: ax.cross_ax.as_deref().and_then(|i| i.val),
+            order: $order,
             scaling: ax.scaling.as_deref(),
             delete: ax.delete.as_deref(),
             major_gridlines: ax.major_gridlines.as_deref(),
@@ -88,13 +91,14 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
     use c::PlotAreaChoice2Choice as P;
     plot.choice_2
         .iter()
-        .filter_map(|choice| match (choice, kind) {
+        .enumerate()
+        .filter_map(|(order, choice)| match (choice, kind) {
             (P::ValAx(ax), AxisKind::Value) => Some(AxisView {
                 cross_between: ax.cross_between.as_deref(),
                 major_unit: ax.major_unit.as_deref(),
                 minor_unit: ax.minor_unit.as_deref(),
                 disp_units: ax.disp_units.as_deref(),
-                ..common!(ax, c::ValAxChoiceChoice)
+                ..common!(ax, order, c::ValAxChoiceChoice)
             }),
             (P::CatAx(ax), AxisKind::Category) => Some(AxisView {
                 lbl_algn: ax.lbl_algn.as_deref(),
@@ -103,7 +107,7 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
                 tick_mark_skip: ax.tick_mark_skip.as_deref(),
                 no_multi_lvl_lbl: ax.no_multi_lvl_lbl.as_deref(),
                 auto: ax.auto.as_deref(),
-                ..common!(ax, c::CatAxChoiceChoice)
+                ..common!(ax, order, c::CatAxChoiceChoice)
             }),
             (P::DateAx(ax), AxisKind::Date) => Some(AxisView {
                 lbl_offset: ax.lbl_offset.as_deref(),
@@ -113,12 +117,12 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
                 major_time_unit: ax.major_time_unit.as_deref(),
                 minor_time_unit: ax.minor_time_unit.as_deref(),
                 auto: ax.auto.as_deref(),
-                ..common!(ax, c::DateAxChoiceChoice)
+                ..common!(ax, order, c::DateAxChoiceChoice)
             }),
             (P::SerAx(ax), AxisKind::Series) => Some(AxisView {
                 tick_lbl_skip: ax.tick_lbl_skip.as_deref(),
                 tick_mark_skip: ax.tick_mark_skip.as_deref(),
-                ..common!(ax, c::SerAxChoiceChoice)
+                ..common!(ax, order, c::SerAxChoiceChoice)
             }),
             _ => None,
         })
@@ -146,6 +150,7 @@ pub(super) fn axis<'a>(view: &AxisView<'a>, kind: AxisKind) -> ChartAxis<'a> {
     ChartAxis {
         id: view.id,
         crossed: view.cross_ax,
+        order: view.order,
         title: view
             .title
             .and_then(|t| t.tx.as_deref())

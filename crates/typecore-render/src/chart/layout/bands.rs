@@ -54,15 +54,16 @@ pub(super) fn side_band(text: &AxisText, extent: f64) -> f64 {
     extent + SIDE_LABEL_LEFT - INSET + text.side_offset()
 }
 
-/// The room the second pair's value axis takes on each side of the plot: its labels, its
-/// title and the gaps its title adds.
+/// The room the second pair's axes take on each side of the plot: their labels, their
+/// titles and the gaps these add.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct SecondBand {
     pub left: f64,
     pub right: f64,
-    /// What its labels take of each, without its title and the gaps beside titles.
-    pub left_labels: f64,
-    pub right_labels: f64,
+    pub foot: f64,
+    pub top: f64,
+    /// What their labels take of each, without their titles and the gaps beside titles.
+    pub labels: SideRoom,
 }
 
 /// What the parts of a chart take of each side of a rectangle that holds them.
@@ -133,12 +134,10 @@ impl Bands {
         let right = (room.right + self.second.right)
             .max(self.ends.right)
             .max(self.name_ends.1 - END_MARGIN);
-        let foot = room
-            .foot
+        let foot = (room.foot + self.second.foot)
             .max(clear(self.ends.foot))
             .max(self.name_ends_up.0 - END_MARGIN);
-        let top = room
-            .top
+        let top = (room.top + self.second.top)
             .max(clear(self.ends.top))
             .max(self.name_ends_up.1 - END_MARGIN);
         Rect::new(
@@ -249,17 +248,18 @@ pub(super) fn outer_rooms(bands: &Bands) -> SideRoom {
     };
     let past = |reach: f64| if reach > 0.0 { reach + END_MARGIN } else { 0.0 };
     let solid = (bands.right_labels, bands.top_labels);
+    let second = bands.second.labels;
     SideRoom {
-        left: beside(labels.left, up_held, bands.second.left_labels)
+        left: beside(labels.left, up_held, second.left)
             .max(past(bands.ends.left))
             .max(bands.name_ends.0),
-        right: (solid.0 + beside(labels.right - solid.0, up_held, bands.second.right_labels))
+        right: (solid.0 + beside(labels.right - solid.0, up_held, second.right))
             .max(past(bands.ends.right))
             .max(bands.name_ends.1),
-        top: (solid.1 + beside(labels.top - solid.1, across_held, 0.0))
+        top: (solid.1 + beside(labels.top - solid.1, across_held, second.top))
             .max(bands.ends.top)
             .max(bands.name_ends_up.1),
-        foot: beside(labels.foot, across_held, 0.0)
+        foot: beside(labels.foot, across_held, second.foot)
             .max(bands.ends.foot)
             .max(bands.name_ends_up.0),
     }

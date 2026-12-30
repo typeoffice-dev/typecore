@@ -158,6 +158,23 @@ impl<'e> Env<'e> {
     }
 }
 
+/// How far out of its plot an axis stands, px.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Outset {
+    /// Its line, from the edge of the plot it stands on.
+    pub line: f64,
+    /// The line its labels stand beside where they stand along a side of the plot, from that side.
+    pub labels: f64,
+}
+
+/// How far out of their plot the axes of one pair stand: past the labels of the other pair's where both stand on
+/// one side of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Outside {
+    pub category: Outset,
+    pub value: Outset,
+}
+
 /// A chart's data with what it is drawn against, read as the data wherever only the data
 /// is asked for.
 #[derive(Clone, Copy)]
@@ -166,6 +183,8 @@ pub(crate) struct Chart<'d, 'e> {
     /// The chart as the document states it, its points in their order there.
     pub stated: &'d ChartData<'e>,
     pub env: &'d Env<'e>,
+    /// The pair of axes it is drawn as a chart of ([`Chart::of_pair`]).
+    pub pair: AxisGroup,
     /// The date axis its series stand along, those of the first pair of axes until it is drawn as one of the second
     /// ([`Chart::of_pair`]).
     pub dates: Option<&'d DateAxis>,
@@ -173,6 +192,8 @@ pub(crate) struct Chart<'d, 'e> {
     second_dates: Option<&'d DateAxis>,
     /// The names of the category axis as the layout set them; `None` for a chart that draws none.
     pub names: Option<&'d Names>,
+    /// Those of the category axis of the second pair, where it is drawn.
+    second_names: Option<&'d Names>,
     /// The empty slots of its category axis, for a chart of a combination those of the axis all its charts
     /// share.
     pub empty: EmptySlots,
@@ -181,6 +202,9 @@ pub(crate) struct Chart<'d, 'e> {
     /// The border of its plot area where that stands over the gridlines of the chart, which draws it with
     /// them ([`Self::bordered`]).
     pub plot_border: Option<&'d Item>,
+    /// How far out of the plot its axes stand, those of the first pair until it is drawn as a chart of the second.
+    pub outside: Outside,
+    second_outside: Outside,
 }
 
 impl<'d, 'e> Chart<'d, 'e> {
@@ -190,12 +214,16 @@ impl<'d, 'e> Chart<'d, 'e> {
             data,
             stated: data,
             env,
+            pair: AxisGroup::Primary,
             dates: None,
             second_dates: None,
             names: None,
+            second_names: None,
             empty: EmptySlots::of(data, [None; 2]),
             scales: ScaleRoom::UNBOUNDED,
             plot_border: None,
+            outside: Outside::default(),
+            second_outside: Outside::default(),
         }
     }
 
@@ -223,19 +251,23 @@ impl<'d, 'e> Chart<'d, 'e> {
         }
     }
 
-    /// The chart with the series of `pair` to draw, along the category axis they stand along.
+    /// The chart with the series of `pair` to draw, along the category axis they stand along, and the axes of the
+    /// pair where they stand.
     pub(crate) fn of_pair(&self, pair: AxisGroup) -> Self {
         if pair == AxisGroup::Primary {
             return *self;
         }
-        // The names are those of the first pair's axis, and stand for the second's where its slots are the same.
+        // The names of the first pair's axis stand for those of a second one that is not drawn where its slots are
+        // the same.
         let same = match (self.dates, self.second_dates) {
             (Some(first), Some(second)) => first.has_slots_of(second),
             (first, second) => first.is_none() && second.is_none(),
         };
         Self {
+            pair,
             dates: self.second_dates,
-            names: self.names.filter(|_| same),
+            names: self.second_names.or(self.names.filter(|_| same)),
+            outside: self.second_outside,
             ..*self
         }
     }
@@ -256,6 +288,24 @@ impl<'d, 'e> Chart<'d, 'e> {
     /// The same chart with automatic scales chosen by `scales`.
     pub(crate) fn with_scales(&self, scales: ScaleRoom) -> Self {
         Self { scales, ..*self }
+    }
+
+    /// The same chart with the names of the category axis of its second pair set as `names`, and the axes of its two
+    /// pairs as far out of the plot as `outsides` says.
+    pub(crate) fn with_pairs<'x>(
+        &self,
+        names: Option<&'x Names>,
+        [outside, second_outside]: [Outside; 2],
+    ) -> Chart<'x, 'e>
+    where
+        'd: 'x,
+    {
+        Chart {
+            second_names: names,
+            outside,
+            second_outside,
+            ..*self
+        }
     }
 
     /// `items`, the part `suffix` of the point `point` of the series numbered `series` ([`Env::mark`]), keyed by the

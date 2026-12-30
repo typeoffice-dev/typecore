@@ -10,6 +10,7 @@ use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{BubbleSizeRepresents, ChartData, ChartSeries};
 use typecore_model::schema::{a::BevelPresetType, a::PresetMaterialType};
 
+use super::OfAxes;
 use super::axes::ValueAxes;
 use super::scatter::{numbers_across, scatter_scales};
 use crate::chart::common::axis::END_MARGIN;
@@ -180,8 +181,8 @@ pub(crate) fn bubble_chart(
     let to_x = |value: f64| x + x_scale.ratio(value) * w;
     let to_y = |value: f64| y + h - scale.ratio(value) * h;
     let axes = ValueAxes::of(chart, &x_scale, &scale, plot_rect);
-    let mut out = axes.grid()?;
-    out.extend(axes.lines()?);
+    let mut out = axes.grid(OfAxes::Both)?;
+    out.extend(axes.lines(OfAxes::Both)?);
     // The shadows of all bubbles lie under every bubble (`testing/powerpoint-probes/chart-styles`,
     // `shadows-2`).
     let cut_at = series_box(plot_rect);
@@ -236,7 +237,7 @@ pub(crate) fn bubble_chart(
     out.extend(chart.within(shadows, cut_at)?);
     out.extend(drawn);
     out.extend(words);
-    out.extend(axes.labels()?);
+    out.extend(axes.labels(OfAxes::Both)?);
     Ok(out)
 }
 

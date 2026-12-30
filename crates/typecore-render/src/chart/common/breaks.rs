@@ -33,6 +33,14 @@ impl NameLine {
         }
     }
 
+    /// The line with the space that follows its name, which a line that is cut does not reach.
+    pub(crate) fn spaced(self) -> Self {
+        if self.own < self.text.len() {
+            return self;
+        }
+        Self::from(self.text + " ")
+    }
+
     /// The line without the ellipsis.
     pub(crate) fn own(&self) -> &str {
         &self.text[..self.own]

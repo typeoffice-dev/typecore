@@ -16,6 +16,8 @@ and writes their chart parts:
 | `scales` | 1700 | into how many intervals an axis that finds its own unit is divided, and what the axes of bubbles leave free |
 | `dates` | 77 | which categories are dates, where their points stand and how dates and numbers are written |
 | `forecasts` | 19 | how far trendlines and error bars reach past dates |
+| `pairs` | 87 | where the axes of a second pair stand, the one across the plot too, and what room both pairs take |
+| `tiers` | 67 | where the names of categories of several levels stand beside bars and along columns |
 
 ```bash
 PYTHONPATH=<folder of probe_deck.py> python3 make_deck.py <work-dir> [<module>[:<first case>] ...]
@@ -36,9 +38,10 @@ point of a line to 0.12 and the origin of a run of text on a grid of 0.24 pt. Th
 face a little over the middle of their room, by a share of the size in one run and by the same few hundredths of
 a point at every size in another; the rules follow the first, and the comparison allows for the second. It
 measures text in parts of 1/200 pt: a letter advances the nearest of them, and the ascent and the descent of a
-line are the ones under them. The comparison measures the letters so: of 2941 plot areas 2865 then stand where
-PowerPoint put them to the hundredth of a point that the PDF states, 71 up to 0.017 from there, and five webs of
-radar charts up to 0.12.
+line are the ones under them, but for a title in a bold face, which takes up to 0.016 pt more. The comparison measures
+the letters so: of 3095 plot areas 2999 then stand where PowerPoint put them to the hundredth of a point that the PDF
+states, 90 up to 0.017 from there, one beside two levels of names in Arial 0.04, and five webs of radar charts up to
+0.12.
 
 ## Radar charts
 
@@ -393,6 +396,60 @@ just so many intervals, 2 into half and 0.5 into twice as many. All lengths are 
 - **What a trendline is fitted to**: the days, over months too: forward and backward run by the calendar, a part of a
   month being as much of that month's days. The line itself is straight between its two ends.
 
+## A second pair of axes across the plot
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 40 | a scatter chart over columns: where its axis across crosses, runs, is labelled, titled and marked, an axis of either pair hidden, 10 pt, a small frame |
+| 41 to 44 | the scatter chart over lines, areas and another scatter chart |
+| 45 to 73 | a line over columns, each with categories of its own |
+| 74 to 79 | a line over dates, columns and areas on the second pair |
+| 80 to 87 | horizontal bars on both pairs |
+
+- **Which side**: the one the axis would stand on in a chart of its own: at the top where it crosses the second values at
+  `max`, at the foot for `autoZero` and `min`, the other way round where those run `maxMin`. Crossing at a value it
+  stands there in the plot, its labels under it, and takes no room. `low` and `high` move the labels and their room,
+  not the line, and the title stays with the line.
+- **Beside the first pair's axis** it stands outside: its line where that one's labels end, 34.89 pt out of the plot
+  under names of 18 pt and 20.05 under those of 10, with no gap more. A first axis that is hidden leaves no step, one
+  without labels the length of a tick mark, 5.71. Without labels of its own an axis of names keeps 5.71 beyond its
+  line, one of numbers nothing.
+- **What it writes**: under a scatter chart numbers by a scale of its own, else the categories of its own series, on
+  slots of its own `c:crossBetween`: areas of the second pair run from edge to edge over columns that stand between
+  their ticks. Areas of the second pair are drawn first, and their axis stands nearer the plot.
+- **Titles** stand outside every row of labels, 26.09 pt for one of 14 pt.
+- **What is drawn when**: the axes in the reverse of the order the file states them, each with its marks, then their
+  labels in the same order. A gridline of the second pair is left out where that pair's value axis stands.
+- **Horizontal bars** of a second pair have their values at the top and their names up the right, or outside the first
+  pair's where they cross at `autoZero`.
+- **A value under the crossing** takes the inverted fill (`c:invertIfNegative`) where the series does not say whether it
+  does, and such a bar stands off the grid: 64.99 to 159.18 pt where others stand at 65.04 to 159.12.
+
+## Categories of several levels
+
+| Slides | What varies |
+| --- | --- |
+| 1 to 12 | the size of the names (8 to 32 pt) and their face, beside horizontal bars |
+| 13 to 24 | three levels, long names and long words of either level, groups of one to three categories |
+| 25 to 35 | the side the names stand on, both orientations, a title, `c:lblOffset` |
+| 36 to 44 | stated turns, tick marks and `c:tickMarkSkip` |
+| 45 to 51 | Korean names, `c:noMultiLvlLbl`, a small frame, a legend beside them |
+| 52 to 67 | the same over and under columns |
+
+- **The room of a level**, the innermost or an outer one, on either side of the plot: 0.75 pt, the names and their
+  offset, `c:lblOffset` for every level. An outer level's names take their most lines, 21.965 pt each at 18 pt.
+- **Beside bars** the outer names stand upright whatever turn the axis states, each line in the middle of its group, the
+  first a whole ascent and 0.75 pt from the outer edge of its column; under and over columns they stay level.
+- **They break** in the whole length of their group, inside a word that is longer, and beside bars into as many lines
+  as half the width of the chart holds, the last of them ending in an ellipsis.
+- **Upright names of the innermost level** are written every so many that every word stands in its slots.
+- **Lines between the groups**: every column or row draws those of its own groups, the innermost those of the next
+  level, or one at every slot where the axis has tick marks; with a `c:tickMarkSkip` of 2 the outer ones stand at the
+  slots 0, 3 and 5.
+- **One line for all levels** (`c:noMultiLvlLbl`): a category's name on the first line and that of a group which starts
+  at it on the next, both in the middle. A name no group starts at ends in a space, which keeps it 4.1 pt further from
+  the axis at 18 pt.
+
 ## Positions half way between two lines of the grid
 
 A position goes to the nearest of the lines 0.24 pt apart that the page holds, one half way between two to the
@@ -411,4 +468,8 @@ turned labels, and titles longer than their plot along its foot and beside a sec
 of one point among days out of order, two points of one day in a stack, the second category axis over dates, a data
 table at other sizes than 18 pt or for days out of order, solid charts whose points share a day, leaning labels every
 second slot or more at the ends of the plot, trendlines that are not straight and the equations they show, and Korean
-names elsewhere than level under an axis.
+names elsewhere than level under an axis. Of a second pair: more than one point fewer or more than the first pair's,
+its categories in data labels, categories of several levels, a data table over its names, a stacked pair that hangs
+from the greatest value, and which of two pairs' gridlines across is drawn first. Of levels: names of several lines
+at the right of the plot, Korean names over it, minor marks, and how far out a name stands on one line for three
+levels when a group of the middle level starts at it (`tiers` slide 48 is compared by its numbers).

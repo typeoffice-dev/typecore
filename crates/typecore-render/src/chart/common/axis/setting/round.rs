@@ -202,6 +202,7 @@ impl<'c, 'd, 'e> RoundNames<'c, 'd, 'e> {
             extent: 0.0,
             ends: (0.0, 0.0),
             date_step: None,
+            levels: Vec::new(),
         }
     }
 

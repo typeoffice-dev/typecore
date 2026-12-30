@@ -13,7 +13,7 @@ use super::plot::Plot3d;
 use super::sides::Edge;
 use super::space::Space;
 use crate::chart::cartesian::axes::{category_labels_drawn, category_reversed};
-use crate::chart::cartesian::axis_lines::category_tick_marks_at;
+use crate::chart::cartesian::axis_lines::{CategoryLine, category_tick_marks};
 use crate::chart::cartesian::grid::{CategorySlots, date_marks};
 use crate::chart::cartesian::names::set_category_names;
 use crate::chart::common::UNSTATED_TICK_MARK;
@@ -112,12 +112,15 @@ fn front_names(
 ) -> Result<Vec<Item>, RenderError> {
     let (line, names) = (place.line.1, place.names.1);
     let (left, width) = (line.from.x, line.to.x - line.from.x);
-    let mut out = category_tick_marks_at(
+    let mut out = category_tick_marks(
         chart,
         (left, line.from.y, width, 0.0),
         box3d.cat_count,
         false,
-        Some((0.0, 1.0)),
+        CategoryLine {
+            at: line.from.y,
+            away: 1.0,
+        },
     )?;
     let slots = CategorySlots::of(chart, width, box3d.cat_count);
     let turned = category_reversed(chart);

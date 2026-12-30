@@ -195,16 +195,19 @@ pub(crate) fn plot_scale(
     }))
 }
 
-/// Whether one bar takes the inverted fill.
-pub(crate) fn inverts(series: &ChartSeries<'_>, index: u32, value: f64) -> bool {
-    if value >= 0.0 {
-        return false;
-    }
-    series
+/// Whether the bar of the point `index` of `series`, which runs from one value of its axis to another, takes the
+/// inverted fill.
+///
+/// It does where it runs towards the lesser values, and the series, or the point, does not state
+/// `<c:invertIfNegative val="0"/>`: PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `pairs`, drew
+/// the columns and the bars of series without the element white with a border where they hung from a category axis at
+/// the greatest value, though every value was above nought.
+pub(crate) fn inverts(series: &ChartSeries<'_>, index: u32, (from, to): (f64, f64)) -> bool {
+    let stated = series
         .data_point(index)
         .and_then(|dp| dp.invert_if_negative)
-        .or(series.invert_if_negative)
-        .unwrap_or(false)
+        .or(series.invert_if_negative);
+    to < from && stated.unwrap_or(true)
 }
 
 /// Where a bar chart's categories sit along a category axis `span` long.

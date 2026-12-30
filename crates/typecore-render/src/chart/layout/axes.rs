@@ -21,24 +21,10 @@ use crate::chart::common::line::face_lines;
 use crate::chart::common::unit_divisor;
 use crate::chart::common::values::TickNumbers;
 use crate::chart::context::Chart;
-use crate::chart::layout_metrics::{BOTTOM_LABEL_ASCENT_SHARE, TITLE_PAD_X, TITLE_PAD_Y};
+use crate::chart::layout_metrics::{TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::scale::{Rect, axis_is_deleted, tick_label_position};
 use crate::chart::text::{UnitLabel, whole_points};
 use crate::error::RenderError;
-
-/// What a horizontal bar chart's level rows take beyond their steps.
-pub(crate) const LEVEL_SIDE_GAP: f64 = 2.9;
-/// Between the label rows of a multi-level axis beyond a line of text and the share of its ascent that stands
-/// over it ([`BOTTOM_LABEL_ASCENT_SHARE`]).
-const LEVEL_STEP_PADDING: f64 = 1.0;
-/// What a flattened level's line is short of a line of text.
-pub(super) const FLATTENED_LINE_TRIM: f64 = 1.0;
-/// What a second category axis's distance holds beyond one level step.
-const SECOND_AXIS_ROOM: f64 = 1.0;
-/// What the outer levels' rows take from the plot, short of their steps: the plot's foot
-/// rose 24.736 px for a second level and 50.471 px for a third, where the rows stood
-/// 25.7355 px apart.
-pub(crate) const LEVEL_ROOM_TRIM: f64 = 1.0;
 
 /// The share of its square a pie or doughnut keeps for its labels' room.
 const ROUND_LABEL_SCALE: f64 = 13.0 / 15.0;
@@ -219,23 +205,6 @@ impl Chart<'_, '_> {
             widest = widest.max(self.body_width(props, t)?);
         }
         Ok((widest, self.body_line_height(props)))
-    }
-
-    /// The distance between the label rows of a multi-level category axis: a line of its
-    /// label text, two thirds of its ascent over it and a pixel (25.7355 px under 10 pt Calibri,
-    /// `chart-combo.pptx` slides 11 and 12: the rows' lines stood 25.736 and 25.735 px apart, the
-    /// lowest 6.667 px above the frame's foot; 45.53 px under 18 pt,
-    /// `testing/powerpoint-probes/chart-drawing`, `dates` slides 37 and 38).
-    pub(crate) fn level_step(&self, axis: &ChartAxis<'_>) -> f64 {
-        let body = axis.text_properties;
-        let ascent = self.body_metrics(body).ascent * self.body_size_px(body);
-        self.body_line_height(body) + BOTTOM_LABEL_ASCENT_SHARE * ascent + LEVEL_STEP_PADDING
-    }
-
-    /// The distance from a chart's category axis to the second pair's, when that is drawn
-    /// too: a level row's step and a pixel more (`chart-combo.pptx` slide 3: 26.736 px).
-    pub(crate) fn second_axis_step(&self, axis: &ChartAxis<'_>) -> f64 {
-        self.level_step(axis) + SECOND_AXIS_ROOM
     }
 
     /// How far the first and the last category labels reach past the plot's left and right

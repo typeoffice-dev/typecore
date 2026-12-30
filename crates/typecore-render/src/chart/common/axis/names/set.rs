@@ -12,6 +12,9 @@ use crate::chart::context::Chart;
 use crate::chart::text::holds_east_asian;
 use crate::error::RenderError;
 
+/// How far a name that reads upward is turned, degrees clockwise.
+const READING_UP: f64 = -90.0;
+
 /// The axis line the names of an axis along the plot stand under or over, px.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Stand {
@@ -127,15 +130,16 @@ impl AxisText {
         let level = turn.abs() < f64::EPSILON;
         if level && count == 1 {
             let anchor = if right { Anchor::Start } else { Anchor::End };
-            return self.lines(chart, lines, (near_x, self.beside(tick_y)), anchor, None);
+            let baselines = self.baselines_beside(chart, lines, tick_y).into_iter();
+            return self.lines_on(chart, lines, (near_x, baselines), anchor, None);
         }
         let width = self.widest_of(chart, lines);
         let (across, _) = self.block_extent(turn, width, count);
         let outward = if right { 1.0 } else { -1.0 };
         let x = near_x + outward * across / 2.0;
         if level {
-            let first = self.beside(tick_y) - (count - 1) as f64 * self.line() / 2.0;
-            return self.lines(chart, lines, (x, first), Anchor::Middle, None);
+            let baselines = self.baselines_beside(chart, lines, tick_y).into_iter();
+            return self.lines_on(chart, lines, (x, baselines), Anchor::Middle, None);
         }
         let y = if is_upright(turn) {
             tick_y
@@ -149,6 +153,60 @@ impl AxisText {
             Anchor::Middle,
             Some((turn, x, y)),
         )
+    }
+
+    /// The baselines of `lines`, the lines of one level name beside an axis up the plot, the middle of their box
+    /// on its tick at `tick_y`.
+    ///
+    /// The lines of a name with East Asian words are as high as those of the faces they are drawn in: PowerPoint
+    /// 16.114 for Mac stood Korean names of 18 pt 1.2 to 1.4 pt lower beside the bars of a chart in Calibri than
+    /// Latin ones (`testing/powerpoint-probes/chart-drawing`, `tiers` slide 46).
+    fn baselines_beside(&self, chart: &Chart<'_, '_>, lines: &[NameLine], tick_y: f64) -> Vec<f64> {
+        if let Some(faces) = face_lines(chart, (&self.look, self.metrics), lines) {
+            let deep: f64 = faces.iter().map(|face| face.line * self.size).sum();
+            let top = tick_y - (deep + self.over_line()) / 2.0;
+            let baselines = self.text_line().on_whole_points(&faces);
+            return baselines.iter().map(|baseline| top + baseline).collect();
+        }
+        let line = self.line();
+        let first = self.beside(tick_y) - lines.len().saturating_sub(1) as f64 * line / 2.0;
+        let baseline = |at: usize| first + at as f64 * line;
+        (0..lines.len()).map(baseline).collect()
+    }
+
+    /// How high the lines of the name of a group are together, and how far under the top of the first each stands
+    /// its baseline, px.
+    ///
+    /// They keep the gap between them that their face states: PowerPoint 16.114 for Mac stood two lines of 18 pt
+    /// Arial 20.7 pt apart, 0.6 pt more than the face's extent, in a row as much higher
+    /// (`testing/powerpoint-probes/chart-drawing`, `tiers` slide 9). The line of a face with East Asian words holds
+    /// its own.
+    pub(crate) fn group_lines(&self, chart: &Chart<'_, '_>, lines: &[NameLine]) -> (f64, Vec<f64>) {
+        let stood = self.stood(chart, lines);
+        let gap = if lines.iter().any(|line| holds_east_asian(&line.text)) {
+            0.0
+        } else {
+            (self.size * self.metrics.hhea_line - self.line()).max(0.0)
+        };
+        let high: f64 = stood.iter().map(|(high, _)| high).sum();
+        let baselines = stood.iter().enumerate();
+        let baselines = baselines.map(|(at, (_, baseline))| baseline + at as f64 * gap);
+        let between = lines.len().saturating_sub(1) as f64 * gap;
+        (high + between, baselines.collect())
+    }
+
+    /// `lines`, the lines of the name of a group that reads upward, side by side from `left`, their middles at
+    /// `middle`.
+    pub(crate) fn set_upward(
+        &self,
+        chart: &Chart<'_, '_>,
+        lines: &[NameLine],
+        (left, middle): (f64, f64),
+    ) -> Result<Vec<Item>, RenderError> {
+        let (_, baselines) = self.group_lines(chart, lines);
+        let baselines = baselines.iter().map(|baseline| middle + baseline);
+        let turn = Some((READING_UP, left, middle));
+        self.lines_on(chart, lines, (left, baselines), Anchor::Middle, turn)
     }
 
     /// The widest of `lines`, px.

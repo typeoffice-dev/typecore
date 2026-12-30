@@ -129,14 +129,14 @@ pub(crate) fn scatter_parts(
     let axes = ValueAxes::of(chart, &x_scale, &scale, plot_rect);
     let mut out = Vec::new();
     if parts.grid {
-        out.extend(axes.grid()?);
+        out.extend(axes.grid(parts.axes)?);
     }
     if parts.marks {
-        out.extend(axes.lines()?);
+        out.extend(axes.lines(parts.axes)?);
     }
     if !parts.series && !parts.labels {
         if parts.axis_labels {
-            out.extend(axes.labels()?);
+            out.extend(axes.labels(parts.axes)?);
         }
         return Ok(out);
     }
@@ -204,7 +204,7 @@ pub(crate) fn scatter_parts(
         out.extend(words);
     }
     if parts.axis_labels {
-        out.extend(axes.labels()?);
+        out.extend(axes.labels(parts.axes)?);
     }
     Ok(out)
 }

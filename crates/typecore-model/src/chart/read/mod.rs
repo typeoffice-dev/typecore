@@ -17,7 +17,8 @@ use typecore_color::{
 
 use crate::chart::axis::{AxisKind, ChartAxis};
 use crate::chart::data::{
-    AxisGroup, BarDirection, ChartData, ChartSubChart, ChartType, OfPieType, RadarStyle, ShapeLook,
+    AxisGroup, BarDirection, ChartData, ChartSubChart, ChartType, OfPieType, RadarStyle,
+    SecondCategories, ShapeLook,
 };
 use crate::resolve::fonts::{face_name, script_faces};
 use crate::resolve::{ColorError, Palette, Theme};
@@ -155,6 +156,18 @@ pub fn read<'a>(
             s.axis_group = Some(group);
         }
     }
+    let on_second = groups.iter().zip(&axes.groups);
+    let on_second = on_second.filter(|(_, pair)| **pair == AxisGroup::Secondary);
+    let mut second = categories(on_second.flat_map(|(g, _)| g.series.iter().map(|s| s.cat)));
+    if counted > 0 {
+        second.hold(counted);
+    }
+    let stated = !second.labels.is_empty() && axes.secondary_category.is_some();
+    let apart = second.labels != across.labels || second.numbers != across.numbers;
+    let second_categories = (stated && apart).then_some(SecondCategories {
+        labels: second.labels,
+        numbers: second.numbers,
+    });
     let sub_charts = if is_combo {
         groups
             .iter()
@@ -191,6 +204,7 @@ pub fn read<'a>(
         series: all_series,
         categories: across.labels,
         category_numbers: across.numbers,
+        second_categories,
         category_levels: across.levels,
         category_level_count: across.count,
         bar_direction: matches!(kind, ChartType::Bar).then(|| {
@@ -392,24 +406,22 @@ impl<'a> Axes<'a> {
                     *pair = AxisGroup::Secondary;
                 }
             }
-            if !xy {
-                let primary_cat = category_node.and_then(|(v, _)| v.id);
-                secondary_category = groups
-                    .iter()
-                    .zip(&pairs)
-                    .filter(|(_, pair)| **pair == AxisGroup::Secondary)
-                    .flat_map(|(g, _)| g.ax_ids.iter().copied())
-                    .filter(|id| *id != sec && Some(*id) != primary_cat)
-                    .find_map(|id| {
-                        cat.iter()
-                            .map(|v| (v, AxisKind::Category))
-                            .chain(date.iter().map(|v| (v, AxisKind::Date)))
-                            // A scatter on the second pair has a value axis for its x.
-                            .chain(val.iter().map(|v| (v, AxisKind::Value)))
-                            .find(|(v, _)| v.id == Some(id))
-                            .map(|(v, kind)| axis::axis(v, kind))
-                    });
-            }
+            let first_across = category.as_ref().and_then(|axis| axis.id);
+            secondary_category = groups
+                .iter()
+                .zip(&pairs)
+                .filter(|(_, pair)| **pair == AxisGroup::Secondary)
+                .flat_map(|(g, _)| g.ax_ids.iter().copied())
+                .filter(|id| *id != sec && Some(*id) != first_across)
+                .find_map(|id| {
+                    cat.iter()
+                        .map(|v| (v, AxisKind::Category))
+                        .chain(date.iter().map(|v| (v, AxisKind::Date)))
+                        // A scatter on the second pair has a value axis for its x.
+                        .chain(val.iter().map(|v| (v, AxisKind::Value)))
+                        .find(|(v, _)| v.id == Some(id))
+                        .map(|(v, kind)| axis::axis(v, kind))
+                });
         }
         Axes {
             category,

@@ -145,8 +145,15 @@ impl<'p> BarPlaces<'p> {
     /// The bar of the series numbered `s` in the category slot `slot` that runs from `base` to `top`: its fill
     /// and its line are those of the whole bar where it passes an end of the value axis or a side of the plot
     /// (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`, columns and bars with a line
-    /// round them past the ends of the axis).
-    pub(super) fn bar(&self, s: usize, slot: usize, (base, top): (f64, f64)) -> BarPlace {
+    /// round them past the ends of the axis). One that is `turned` to its inverted fill stands where it is, any
+    /// other on the grid (`pairs`: white columns 64.99 to 159.18 pt, coloured ones 65.04 to 159.12).
+    pub(super) fn bar(
+        &self,
+        s: usize,
+        slot: usize,
+        (base, top): (f64, f64),
+        turned: bool,
+    ) -> BarPlace {
         let (x, y, w, h) = self.rect;
         let from_first = self.slots.offset + s as f64 * self.slots.step;
         let size = self.slots.size;
@@ -163,15 +170,22 @@ impl<'p> BarPlaces<'p> {
         let (from, to) = (self.scale.ratio(base), self.scale.ratio(top));
         let drawn = |ratio: f64| ratio.clamp(-FURTHEST, FURTHEST);
         let (low, high) = (drawn(from.min(to)), drawn(from.max(to)));
+        let span = |start: f64, len: f64, plot: (f64, f64), snapped: fn(f64, f64, f64) -> f64| {
+            if turned {
+                (start, len)
+            } else {
+                snapped_span(start, len, plot, snapped)
+            }
+        };
         let (across, along) = if self.horizontal {
             (
-                snapped_span(side, size, (y, y + h), along_y),
-                snapped_span(x + low * w, (high - low) * w, (x, x + w), bar_end),
+                span(side, size, (y, y + h), along_y),
+                span(x + low * w, (high - low) * w, (x, x + w), bar_end),
             )
         } else {
             (
-                snapped_span(side, size, (x, x + w), along_x),
-                snapped_span(y + h - high * h, (high - low) * h, (y, y + h), along_y),
+                span(side, size, (x, x + w), along_x),
+                span(y + h - high * h, (high - low) * h, (y, y + h), along_y),
             )
         };
         let rect = if self.horizontal {

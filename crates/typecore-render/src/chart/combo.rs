@@ -21,8 +21,8 @@
 //!   over a column on the second, a column on the first over an area on
 //!   the second); two of one type draw the first pair's first. Series
 //!   stand over every gridline. The axis lines and tick marks stand over
-//!   the areas and the columns and under the lines, the second pair's
-//!   value axis line, then its category axis line, under the first pair's,
+//!   the areas and the columns and under the lines, the second pair's under
+//!   the first's where the file states them after it,
 //!   the data labels over everything and the labels of the axes over them
 //!   ([`Parts`]): PowerPoint 16.114
 //!   for Mac drew a column or an area chart with a line, on one pair of
@@ -31,44 +31,51 @@
 //!   and `second-cat`). A scatter or stock chart that is the first pair's
 //!   only chart draws its axis lines there too, over the second pair's
 //!   columns or area and under its own series (`scatter-stock`).
-//! - **Axes.** The primary pair's axes come from the first sub-chart on
-//!   it. The secondary value axis stands on the right, and the secondary
-//!   category axis, when it is drawn, under the primary one's labels.
+//! - **Axes.** Each pair's axes come from the first sub-chart on it, and stand where they
+//!   would in that chart alone ([`second_pair`]), the second pair's past the labels of the first's on
+//!   the same side of the plot. The four are drawn in the reverse of the order the file states them in.
 //!
 //! Measured in PowerPoint 16.113 for Mac on
 //! `SlideGlance/slideglance:testing/corpus/decks/probes/chart-combo.pptx`.
 
-use typecore_draw::Item;
-use typecore_model::chart::{AxisGroup, BarDirection, ChartAxis, ChartData, ChartType};
+use std::cmp::Reverse;
 
-use self::groups::{Group, coded, groups_of, layer, sub_charts, value_axis_of};
-pub(crate) use self::groups::{kind_of, values_over};
-use self::second_axes::{SecondAxis, second_category_axis, second_value_axis};
+use typecore_draw::Item;
+use typecore_model::chart::{AxisGroup, ChartAxis, ChartData, ChartType};
+
+use self::groups::{Group, coded, groups_of, layer, second_categories, sub_charts, value_axis_of};
+pub(crate) use self::groups::{kind_of, second_bars_lie, second_is_layered_first, values_over};
+use self::second_axes::{DrawnAxis, second_value_axis};
 use crate::chart::cartesian::area::area_parts;
+use crate::chart::cartesian::axes::horizontal_bars;
+use crate::chart::cartesian::axis_lines::order_of;
 use crate::chart::cartesian::bar::bar_parts;
 use crate::chart::cartesian::grid::{plot_extent, plot_scale, value_scale};
 use crate::chart::cartesian::line::line_parts;
 use crate::chart::cartesian::scatter::scatter_parts;
-use crate::chart::cartesian::{Parts, value_extent};
+use crate::chart::cartesian::{OfAxes, Parts, value_extent};
 use crate::chart::context::Chart;
+use crate::chart::dates::cells::name_categories;
 use crate::chart::dates::pair_index;
 use crate::chart::layout::SecondAxisPlace;
 use crate::chart::scale::{AxisScale, axis_is_deleted, baseline_ratio};
 use crate::error::RenderError;
 
 /// The scale of the value axis of `pair` over every series drawn over it and `slots` categories; `None` where
-/// none is or they plot nothing but zero.
+/// none is or they plot nothing but zero. The axis runs across the plot where bars drawn over it lie.
 fn scale_over<'e>(
     chart: &Chart<'_, 'e>,
     groups: &[Group<'_>],
     subs: &[ChartData<'e>],
     pair: AxisGroup,
-    (slots, horizontal): (usize, bool),
+    slots: usize,
 ) -> Result<Option<AxisScale>, RenderError> {
     let mut span: Option<(f64, f64)> = None;
     let mut ends_at_whole = false;
+    let mut horizontal = false;
     let over = |(group, _): &(&Group<'_>, _)| values_over(chart, group.axis) == pair;
     for (group, sub) in groups.iter().zip(subs).filter(over) {
+        horizontal |= group.lies();
         let extent = match group.chart_type {
             ChartType::Bar | ChartType::Line | ChartType::Area => {
                 let sub = chart.with_data(sub).of_pair(group.axis);
@@ -100,13 +107,46 @@ pub(crate) fn pair_scale(
     if chart.is_combo {
         let groups = groups_of(chart);
         let subs = sub_charts(chart, &groups, None);
-        return scale_over(chart, &groups, &subs, pair, (chart.slots(), horizontal));
+        return scale_over(chart, &groups, &subs, pair, chart.slots());
     }
     if pair == AxisGroup::Secondary {
         return Ok(None);
     }
     let plot = plot_scale(chart, chart.slots(), horizontal)?;
     Ok(plot.map(|plot| plot.scale))
+}
+
+/// The second pair of axes of `chart` as the chart its axes stand in alone: the first of the charts on the pair,
+/// over the pair's own axes, its value axis on the scale of every series on the pair. `None` where the
+/// pair has no axis but the one its values run up the plot by, beside the category axis of the first pair.
+pub(crate) fn second_pair<'e>(chart: &Chart<'_, 'e>) -> Result<Option<ChartData<'e>>, RenderError> {
+    if !chart.is_combo {
+        return Ok(None);
+    }
+    let groups = groups_of(chart);
+    let on_second = |group: &Group<'_>| group.axis == AxisGroup::Secondary;
+    let Some(at) = groups.iter().position(on_second) else {
+        return Ok(None);
+    };
+    if second_categories(chart).is_none() && !groups[at].lies() {
+        return Ok(None);
+    }
+    let mut subs = sub_charts(chart, &groups, None);
+    let pair = values_over(chart, AxisGroup::Secondary);
+    let scale = scale_over(chart, &groups, &subs, pair, chart.slots())?;
+    let mut own = subs.swap_remove(at);
+    let between = own.value_axis.as_ref().and_then(|axis| axis.cross_between);
+    own.value_axis = chart.secondary_value_axis.as_ref().map(|axis| {
+        let mut axis = coded(chart, axis);
+        axis.cross_between = between;
+        if let Some(scale) = &scale {
+            pin(&mut axis, scale);
+        }
+        axis
+    });
+    own.category_levels = Vec::new();
+    name_categories(&mut own, &chart.env.numbers);
+    Ok(Some(own))
 }
 
 /// Draw a combination chart in the plot `rect` of a frame `frame` px.
@@ -137,15 +177,12 @@ pub(crate) fn combo_chart(
     let mut subs = sub_charts(chart, &groups, shared_span);
 
     // One scale for each pair's value axis, over every series on it.
-    let horizontal = groups.iter().any(|g| {
-        g.chart_type == ChartType::Bar && g.style.bar_direction == Some(BarDirection::Bar)
-    });
     let mut scales: [Option<AxisScale>; 2] = [None, None];
     for (slot, pair) in [AxisGroup::Primary, AxisGroup::Secondary]
         .into_iter()
         .enumerate()
     {
-        scales[slot] = scale_over(chart, &groups, &subs, pair, (cat_count, horizontal))?;
+        scales[slot] = scale_over(chart, &groups, &subs, pair, cat_count)?;
     }
     // The scatter that shares the category axis reads its X over the same slots: slot 1 is
     // centred on X = 1, so the edges are half a slot out.
@@ -196,27 +233,35 @@ pub(crate) fn combo_chart(
             moved
         });
     let axes_sub = moved.as_ref().or(subs.get(first));
-    // The view the axes of the first pair are drawn by, and the one of the charts of each pair.
+    // The view the axes of each pair are drawn by, and the charts on it.
     let views = [AxisGroup::Primary, AxisGroup::Secondary].map(|pair| chart.of_pair(pair));
-    if let Some(sub) = axes_sub {
-        let unbordered = &views[0].with_plot_border(None);
-        out.extend(draw(unbordered, sub, rect, frame, Parts::GRID)?);
+    let own = second_pair(chart)?;
+    let plot = (rect, frame);
+    // The axes in the order they are drawn in where the file does not say: the second pair's, each pair's value
+    // axis first.
+    let mut axes = Vec::new();
+    match (&own, &scales[1]) {
+        (Some(own), _) if horizontal_bars(own) => {
+            axes.push(drawn_axis(&views[1], own, plot, OfAxes::Value)?);
+        }
+        (_, Some(scale)) => axes.push(second_value_axis(chart, scale, rect, second_axis)?),
+        _ => {}
     }
-    let second_values = match &scales[1] {
-        Some(scale) => second_value_axis(chart, scale, rect, second_axis)?,
-        None => SecondAxis::default(),
-    };
-    out.extend(second_values.grid);
+    if let Some(own) = &own {
+        axes.push(drawn_axis(&views[1], own, plot, OfAxes::Category)?);
+    }
+    let mut first = Vec::new();
+    if let Some(sub) = axes_sub {
+        for of in [OfAxes::Value, OfAxes::Category] {
+            first.push(drawn_axis(&views[0], sub, plot, of)?);
+        }
+    }
+    for axis in first.iter_mut().chain(&mut axes) {
+        out.append(&mut axis.grid);
+    }
     out = chart.bordered(out);
-    let second_names = match chart
-        .secondary_category_axis
-        .as_ref()
-        .filter(|a| !axis_is_deleted(Some(a)))
-        .zip(groups.iter().position(|g| g.axis == AxisGroup::Secondary))
-    {
-        Some((axis, at)) => second_category_axis(chart, &subs[at], axis, rect)?,
-        None => SecondAxis::default(),
-    };
+    axes.append(&mut first);
+    axes.sort_by_key(|axis| Reverse(axis.order));
     // The sub-charts whose series lie under the axis lines: the areas and the columns.
     let under = groups
         .iter()
@@ -234,10 +279,8 @@ pub(crate) fn combo_chart(
     for at in 0..under {
         out.extend(drawn(at, Parts::SERIES)?);
     }
-    out.extend(second_values.marks);
-    out.extend(second_names.marks);
-    if let Some(sub) = axes_sub {
-        out.extend(draw(&views[0], sub, rect, frame, Parts::MARKS)?);
+    for axis in &mut axes {
+        out.append(&mut axis.marks);
     }
     for at in under..subs.len() {
         out.extend(drawn(at, Parts::SERIES)?);
@@ -245,11 +288,7 @@ pub(crate) fn combo_chart(
     for at in 0..subs.len() {
         out.extend(drawn(at, Parts::LABELS)?);
     }
-    if let Some(sub) = axes_sub {
-        out.extend(draw(&views[0], sub, rect, frame, Parts::AXIS_LABELS)?);
-    }
-    out.extend(second_values.labels);
-    out.extend(second_names.labels);
+    out.extend(axes.into_iter().flat_map(|axis| axis.labels));
     Ok(out)
 }
 
@@ -305,7 +344,7 @@ fn shared_category_span(
         .secondary_category_axis
         .as_ref()
         .is_none_or(|axis| !axis_is_deleted(Some(axis)));
-    if !scatter_second || own_axis_drawn {
+    if !scatter_second || own_axis_drawn || chart.chart_type == ChartType::Scatter {
         return None;
     }
     let widest = groups
@@ -334,6 +373,30 @@ fn pin(axis: &mut ChartAxis<'_>, scale: &AxisScale) {
     {
         axis.major_unit = Some(second - first);
     }
+}
+
+/// The axis of `sub` that `of` names, over the plot of the given rectangle and frame, drawn by the renderer of its
+/// type.
+fn drawn_axis<'e>(
+    chart: &Chart<'_, 'e>,
+    sub: &ChartData<'e>,
+    (rect, frame): ((f64, f64, f64, f64), (f64, f64)),
+    of: OfAxes,
+) -> Result<DrawnAxis, RenderError> {
+    // The border of the plot area lies over the gridlines of both pairs, which the combination draws first.
+    let unbordered = &chart.with_plot_border(None);
+    let part = |parts: Parts| draw(unbordered, sub, rect, frame, parts.of(of));
+    let stated = if of.value() {
+        sub.value_axis.as_ref()
+    } else {
+        sub.category_axis.as_ref()
+    };
+    Ok(DrawnAxis {
+        order: order_of(stated),
+        grid: part(Parts::GRID)?,
+        marks: part(Parts::MARKS)?,
+        labels: part(Parts::AXIS_LABELS)?,
+    })
 }
 
 /// Draw the part of one sub-chart `parts` names with the renderer of its type. A type with
