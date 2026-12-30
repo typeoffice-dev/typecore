@@ -14,6 +14,7 @@ use typecore_draw::{Clip, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, Pa
 use typecore_model::schema::a;
 
 use super::camera::Placing;
+use super::scene::Scene;
 use super::spec::{BevelSpec, Rotation, SceneSpec, ShapeSpec};
 use super::*;
 use crate::fill::Notes;

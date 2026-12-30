@@ -11,7 +11,7 @@ use typecore_draw::{
 
 use super::camera::Projection;
 use super::light::Lighting;
-use super::surface_shade;
+use super::surface::surface_shade;
 use crate::polygons::Polygon;
 
 /// What drawing the colour across a projected face needs.

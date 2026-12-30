@@ -3,6 +3,8 @@
 //! `tdiscs`).
 
 use super::*;
+use crate::effects::items_bbox;
+use crate::three_d::light::Lighting;
 
 /// 1 in in px.
 const INCH: f64 = 96.0;

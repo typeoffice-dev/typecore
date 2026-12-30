@@ -15,7 +15,9 @@ use typecore_draw::{DrawError, Item, Paint, PathBuilder, PathItem, Stroke};
 
 use super::budget::Solids;
 use super::camera::Projection;
-use super::{Outline, ThreeD, contour};
+use super::contour::contour;
+use super::outline::Outline;
+use super::spec::ThreeD;
 use crate::polygons;
 use crate::polygons::Polygon;
 

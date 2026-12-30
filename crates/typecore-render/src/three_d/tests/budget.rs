@@ -8,8 +8,10 @@ use crate::fill::Notes;
 use crate::page_work::PageWork;
 use crate::three_d::budget::{PAGE_PLANES, SOLID_TOO_LARGE};
 use crate::three_d::camera::Placing;
+use crate::three_d::outline::Outline;
+use crate::three_d::scene::{Scene, scene};
 use crate::three_d::spec::{BevelSpec, SceneSpec, ShapeSpec};
-use crate::three_d::{Outline, Scene, Solids, ThreeD, scene};
+use crate::three_d::{Solids, ThreeD};
 
 /// A box with both bevels and an extrusion.
 fn solid() -> ShapeSpec {

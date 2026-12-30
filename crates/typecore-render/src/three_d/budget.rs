@@ -7,8 +7,8 @@
 //! worth and takes its share of them, and once none is left no outline is cut.
 
 use super::bevel::RAISED_PIECES;
-use super::spec::BevelSpec;
-use super::{Cut, ThreeD};
+use super::outline::Cut;
+use super::spec::{BevelSpec, ThreeD};
 use crate::fill::Notes;
 use crate::page_work::PageWork;
 use crate::polygons::{Cutting, Polygon, looks};

@@ -5,8 +5,13 @@
 use typecore_draw::{Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
 
+use super::body::Line;
 use super::budget::Solids;
-use super::{Line, Outline, ThreeD, clipped, lit, scene, wire};
+use super::outline::Outline;
+use super::scene::scene;
+use super::spec::ThreeD;
+use super::surface::{clipped, lit};
+use super::wire;
 use crate::error::RenderError;
 use crate::geometry::Drawn;
 use crate::polygons::path_of;
