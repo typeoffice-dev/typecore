@@ -18,7 +18,7 @@ use crate::chart::common::legend::legend;
 use crate::chart::context::Chart;
 use crate::chart::layout::titles::title_text_anchor;
 use crate::chart::layout::{ChartLayout, chart_layout};
-use crate::chart::paint::Outline;
+use crate::chart::paint::{Outline, line_or};
 use crate::chart::radial::of_pie::of_pie_chart;
 use crate::chart::radial::pie::{doughnut_chart, pie_chart};
 use crate::chart::radial::radar::radar_chart;
@@ -26,7 +26,7 @@ use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::solid;
 use crate::chart::table::{data_table, table_room};
 use crate::error::RenderError;
-use crate::spec::FillSpec;
+use crate::spec::{FillSpec, OutlineSpec};
 
 /// The radius of a chart space's rounded corners: 10 pt, fixed.
 ///
@@ -128,6 +128,30 @@ fn axis_title(
     Ok(out)
 }
 
+/// Whether `chart` draws gridlines across its plot, which the border of the plot area stands over.
+fn has_gridlines(chart: &Chart<'_, '_>) -> bool {
+    let across = matches!(
+        chart.chart_type,
+        ChartType::Bar
+            | ChartType::Line
+            | ChartType::Stock
+            | ChartType::Area
+            | ChartType::Scatter
+            | ChartType::Bubble
+    );
+    let drawn = !chart.series.is_empty() && chart.slots() > 0;
+    drawn && (across || chart.is_combo) && !chart.three_d
+}
+
+/// Whether `chart` stands on axes: a pie, a ring and a pie of a pie have none.
+fn has_axes(chart: &Chart<'_, '_>) -> bool {
+    let round = matches!(
+        chart.chart_type,
+        ChartType::Pie | ChartType::Doughnut | ChartType::OfPie
+    );
+    !round || chart.is_combo
+}
+
 /// `rect` moved as far as a manual layout moved `from` to `to`.
 fn moved(rect: Rect, from: Rect, to: Rect) -> Rect {
     Rect::new(
@@ -169,13 +193,14 @@ pub(crate) fn text_box(
 pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<Item>, RenderError> {
     let look = chart.env.style.look.as_ref();
     let (stated_fill, stated_border) = chart.env.look(&chart.space)?;
-    let fill = stated_fill.or_else(|| look.and_then(|l| l.space_fill.clone()));
-    let border = stated_border.or_else(|| look.and_then(|l| l.space_outline.clone()));
-    let space = |fill: Option<&FillSpec>, border: Option<&Outline>| {
+    let fill = stated_fill.or_else(|| look.map(|look| look.space_fill.clone()));
+    let border = look.and_then(|look| look.space_outline.as_ref());
+    let border = line_or(stated_border.as_ref(), border);
+    let space = |fill: Option<&FillSpec>, border: Option<&OutlineSpec>| {
         let frame = Rect::new(0.0, 0.0, w, h);
         chart
             .env
-            .stated_rect(fill, border, frame, space_corner(chart))
+            .rect_item(fill, border, frame, space_corner(chart))
     };
     let mut out = Vec::new();
     if fill.is_some() {
@@ -208,17 +233,22 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
 
     // A plot area that states no fill or border draws neither (measured in PowerPoint for
     // Mac 16.113: a yellow `c:plotArea/c:spPr` filled exactly the gridded rectangle, and
-    // leaving it out drew nothing).
+    // leaving it out drew nothing) but where the chart style fills the plot of a chart with axes, in a
+    // solid chart its floor and its walls (`testing/powerpoint-probes/chart-styles`, `told-2` to `told-6`).
     let (plot_fill, plot_outline) = chart.env.look(&chart.plot_area)?;
-    let plot_fill = plot_fill.or_else(|| look.and_then(|l| l.plot_area_fill.clone()));
-    if plot_fill.is_some() || plot_outline.is_some() {
-        out.extend(chart.env.stated_rect(
-            plot_fill.as_ref(),
-            plot_outline.as_ref(),
-            layout.area,
-            0.0,
-        )?);
-    }
+    let styled = look.filter(|_| has_axes(chart) && !chart.three_d);
+    let plot_fill = plot_fill.or_else(|| styled.map(|look| look.plot_area_fill.clone()));
+    let area = |fill: Option<&FillSpec>, border: Option<&Outline>| {
+        chart.env.stated_rect(fill, border, layout.area, 0.0)
+    };
+    let gridded = plot.w > 0.0 && plot.h > 0.0 && has_gridlines(chart);
+    let plot_border = if gridded {
+        out.extend(area(plot_fill.as_ref(), None)?);
+        area(None, plot_outline.as_ref())?
+    } else {
+        out.extend(area(plot_fill.as_ref(), plot_outline.as_ref())?);
+        None
+    };
 
     // `c:dTable` holds the category labels and the levels of the axis, which the plot then
     // leaves undrawn; a date axis keeps its own over the table.
@@ -229,7 +259,8 @@ fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, Re
     let plot_chart = table_free_view
         .as_ref()
         .unwrap_or(chart)
-        .with_names(layout.names.as_ref());
+        .with_names(layout.names.as_ref())
+        .with_plot_border(plot_border.as_ref());
     if plot.w > 0.0 && plot.h > 0.0 {
         out.extend(plot_items(&plot_chart, plot_rect, frame, &layout)?);
     }

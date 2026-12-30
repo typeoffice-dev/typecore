@@ -1,6 +1,5 @@
 //! SlideGlance 1's tests of the lines and bars between a chart's points.
 
-use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{ChartData, ChartLines, ChartUpDownBars};
 
 use super::{BarsAcross, drop_lines, hi_low_lines, up_down_bars};
@@ -18,15 +17,11 @@ fn points() -> Vec<Vec<Option<(f64, f64)>>> {
     ]
 }
 
-fn black() -> ResolvedColor {
-    ResolvedColor::opaque(Rgb::new(0, 0, 0))
-}
-
 #[test]
 fn a_drop_line_runs_through_the_points_of_its_category_to_the_axis() {
     let ends = |axis_y: f64| {
         let items = Rig::default().with(&ChartData::default(), |c| {
-            drop_lines(c, &ChartLines::default(), &points(), axis_y, black(), 1.0).expect("lines")
+            drop_lines(c, &ChartLines::default(), &points(), axis_y).expect("lines")
         });
         let lines = segments(&items);
         lines.iter().map(|l| (l.1, l.3)).collect::<Vec<_>>()
@@ -40,7 +35,7 @@ fn a_drop_line_runs_through_the_points_of_its_category_to_the_axis() {
 fn hi_low_lines_join_the_extremes_of_each_category() {
     let items = Rig::default().with(&ChartData::default(), |c| {
         let plot = (0.0, 0.0, 40.0, 100.0);
-        hi_low_lines(c, &ChartLines::default(), &points(), plot, black(), 1.0).expect("lines")
+        hi_low_lines(c, &ChartLines::default(), &points(), plot).expect("lines")
     });
     let lines = segments(&items);
     assert_eq!(lines.len(), 2);
@@ -61,7 +56,7 @@ fn up_down_bars_pick_their_fill_by_direction_and_their_width_by_the_gap() {
                 sides: (0.0, 200.0),
                 middle: &|point| 10.0 + 20.0 * point as f64,
             };
-            up_down_bars(c, bars, &points(), &across, black(), 1.0).expect("bars")
+            up_down_bars(c, bars, &points(), &across).expect("bars")
         })
     };
     let drawn = fills(&draw(&ChartUpDownBars::default()));
@@ -105,7 +100,7 @@ fn sides_of_bars(missing: &[usize]) -> Vec<[f64; 4]> {
     let items = Rig::default().with(&ChartData::default(), |c| {
         let _origin = snap::enter(pt_px(FRAME), pt_px(FRAME));
         let bars = ChartUpDownBars::default();
-        up_down_bars(c, &bars, &points, &across, black(), 1.0).expect("bars")
+        up_down_bars(c, &bars, &points, &across).expect("bars")
     });
     fills(&items)
         .iter()

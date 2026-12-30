@@ -13,6 +13,9 @@ use crate::fill::tight_bounds;
 /// How far two copies of a stacked picture may be apart and one, pt.
 const STACKED_WITHIN: f64 = 0.01;
 
+/// How near the outline of a line is told, px.
+const OUTLINED_WITHIN: f64 = 0.01;
+
 /// What a shape is painted in, its lengths in pt.
 #[derive(Clone, Debug)]
 pub(super) enum What {
@@ -143,16 +146,14 @@ impl Painted {
     /// Puts what `path` paints into `out`: each piece in one colour by itself, and what holds more than one
     /// colour over all of them.
     fn path(path: &PathItem, at: Affine, cut: Option<Rect>, out: &mut Vec<Self>) {
-        let shown = |path: &Path, by: f64| {
+        let shown = |path: &Path| {
             let held = at.covering(tight_bounds(path));
-            let (w, h) = (held.width + 2.0 * by, held.height + 2.0 * by);
-            let grown = Rect::new(held.x - by, held.y - by, w, h);
-            let left = cut.map_or(Some(grown), |cut| shared(grown, cut));
+            let left = cut.map_or(Some(held), |cut| shared(held, cut));
             left.map(sides)
         };
         let boxes = || {
             let pieces = pieces(&path.path).into_iter();
-            pieces.filter_map(|piece| shown(&piece, 0.0))
+            pieces.filter_map(|piece| shown(&piece))
         };
         match path.fill.as_ref().map(|fill| &fill.paint) {
             Some(Paint::Solid(colour)) if colour.alpha > 0.0 => {
@@ -164,13 +165,14 @@ impl Painted {
             }
             None | Some(Paint::Solid(_)) => {}
             Some(paint) => {
-                if let Some(shape) = shown(&path.path, 0.0) {
+                if let Some(shape) = shown(&path.path) {
                     let what = What::of(paint, at);
                     Self { what, shape }.stacked(out);
                 }
             }
         }
-        let Some(stroke) = &path.stroke else {
+        // A page in PDF holds no line of width 0.
+        let Some(stroke) = path.stroke.as_ref().filter(|stroke| stroke.width() > 0.0) else {
             return;
         };
         let (across, _) = at.axis_scales();
@@ -184,9 +186,12 @@ impl Painted {
                 what: what.clone(),
                 shape,
             }));
-        } else if let Some(shape) = shown(&path.path, width / 2.0) {
-            let what = What::of(&stroke.paint, at);
-            out.push(Self { what, shape });
+        } else {
+            let ruled = path.path.stroke_outline(stroke, OUTLINED_WITHIN);
+            if let Some(shape) = shown(&ruled.expect("the outline of a line")) {
+                let what = What::of(&stroke.paint, at);
+                out.push(Self { what, shape });
+            }
         }
     }
 
@@ -219,6 +224,7 @@ impl Painted {
     /// The shadow of what shows what lies behind it is a picture on PowerPoint's page.
     fn shadow(group: &Group, at: Affine, cut: Option<Rect>, out: &mut Vec<Self>) {
         let primitives = group.filter.as_ref().map(|filter| filter.primitives());
+        // A preset shadow is a copy that has no blur to state.
         let Some(
             [
                 Primitive::GaussianBlur {
@@ -228,7 +234,8 @@ impl Painted {
                 },
                 Primitive::Flood { color },
                 Primitive::Composite { .. },
-            ],
+            ]
+            | [Primitive::Flood { color }, Primitive::Composite { .. }],
         ) = primitives
         else {
             return;

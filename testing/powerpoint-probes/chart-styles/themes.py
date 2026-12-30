@@ -63,6 +63,23 @@ SHADOWED = formats(solid(100) + solid(80) + solid(60), lines(), SHADOWS)
 PICTURED = formats(solid(100) + tiled() + TONED, lines(), PLAIN)
 
 
+def ruled_by(first):
+    """The formats of `TOLD` with the line `first` in the place of the first line style."""
+    return formats(solid(100) + solid(80) + solid(60), first + lines().split("</a:ln>", 1)[1], PLAIN)
+
+
+# First line styles that state more than a colour and a width, or less: a dash with its ends and its corners, two lines inside
+# the outline of a shape, a gradient, as wide as a line that states no width, a pattern, and no line.
+DASHED = ruled_by(f'<a:ln w="12700" cap="rnd" cmpd="sng" algn="ctr">{solid(100)}<a:prstDash val="dash"/><a:bevel/></a:ln>')
+DOUBLED = ruled_by(f'<a:ln w="38100" cap="flat" cmpd="dbl" algn="in">{solid(100)}<a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>')
+CENTRED = ruled_by(f'<a:ln w="38100" cap="flat" cmpd="dbl" algn="ctr">{solid(100)}<a:prstDash val="solid"/></a:ln>')
+GRADED = ruled_by(
+    f'<a:ln><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0">{held(100)}</a:gs><a:gs pos="100000"><a:srgbClr val="00C000"/></a:gs></a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill></a:ln>'
+)
+HATCHED = ruled_by('<a:ln w="38100"><a:pattFill prst="wdDnDiag"><a:fgClr><a:schemeClr val="phClr"/></a:fgClr><a:bgClr><a:srgbClr val="FFE0A0"/></a:bgClr></a:pattFill></a:ln>')
+BARE = ruled_by('<a:ln w="12700"><a:noFill/></a:ln>')
+
+
 def replaced(base, *parts, dark_map=False, own=None):
     """The parts of the base deck written anew: its theme with `parts` in the place of its own, or the theme part `own`,
     and with `dark_map` its master, whose background is dark and whose text is light."""

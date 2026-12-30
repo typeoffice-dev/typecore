@@ -43,6 +43,10 @@ fn part(stated: Option<&c::Boolean>, delete: Option<bool>) -> Option<bool> {
 }
 
 /// What a `c:dLbls` states.
+///
+/// `c:showLeaderLines` is the pies'. A chart of another kind states its leader lines in the extension of
+/// 2012, which is read first: PowerPoint 16.114 drew one to each moved label of columns whose
+/// `c15:showLeaderLines` is on (`testing/powerpoint-probes/chart-styles`, `bare-widths`).
 pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
     let delete = flag(d.delete.as_deref());
     let shown = |stated| part(stated, delete);
@@ -55,8 +59,12 @@ pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
         position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
         separator: held(d.separator.as_deref()),
         show_bubble_size: shown(d.show_bubble_size.as_deref()),
-        show_leader_lines: flag(d.show_leader_lines.as_deref()),
-        leader_lines: d.leader_lines.as_deref().map(chart_lines),
+        show_leader_lines: flag(
+            extended(d, |e| e.show_leader_lines.as_deref()).or(d.show_leader_lines.as_deref()),
+        ),
+        leader_lines: extended(d, |e| e.leader_lines.as_deref())
+            .or(d.leader_lines.as_deref())
+            .map(chart_lines),
         number_format: d.num_fmt.as_deref().map(number_format),
         text_properties: d.tx_pr.as_deref(),
         look: ShapeLook::of(d.sp_pr.as_deref()),
@@ -80,6 +88,14 @@ pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
             points.into()
         },
     }
+}
+
+/// What the first extension of a `c:dLbls` that states `part` states of it.
+fn extended<'d, T: ?Sized>(
+    d: &'d c::DLbls,
+    part: impl Fn(&'d c::DLblsExtension) -> Option<&'d T>,
+) -> Option<&'d T> {
+    d.ext_lst.iter().flat_map(|l| &l.ext).find_map(part)
 }
 
 /// The most entries of a `c15:dlblFieldTable` that are read, one for each cell the text of one
@@ -376,5 +392,40 @@ pub(super) fn view_3d(v: &c::View3D) -> ChartView3d {
             .and_then(|p| p.val)
             .and_then(|p| u32::try_from(p).ok()),
         height_percent: whole(v.h_percent.as_deref().and_then(|h| h.val)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_ooxml::read_fragment;
+
+    use super::data_labels;
+    use crate::schema::c;
+
+    const NS: &str = r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart""#;
+
+    /// Whether labels stating `own` and, in the extension of 2012, `extended` show leader lines, and
+    /// whether they state the look of those.
+    fn led(own: &str, extended: &str) -> (Option<bool>, bool) {
+        let labels = format!(
+            r#"<c:dLbls {NS}><c:showVal val="1"/>{own}<c:extLst><c:ext uri="{{CE6537A1-D6FC-4f65-9D91-7224C49458BB}}">{extended}</c:ext></c:extLst></c:dLbls>"#
+        );
+        let labels: c::DLbls = read_fragment(labels.as_bytes()).expect("the labels");
+        let read = data_labels(&labels);
+        (read.show_leader_lines, read.leader_lines.is_some())
+    }
+
+    #[test]
+    fn the_extension_of_2012_states_the_leader_lines_of_any_chart() {
+        let lines = r#"<c15:leaderLines><c:spPr><a:ln w="12700"/></c:spPr></c15:leaderLines>"#;
+        let on = r#"<c15:showLeaderLines val="1"/>"#;
+        assert_eq!(led("", ""), (None, false));
+        assert_eq!(led("", on), (Some(true), false));
+        assert_eq!(led("", &format!("{on}{lines}")), (Some(true), true));
+        let own = r#"<c:showLeaderLines val="0"/>"#;
+        assert_eq!(led(own, on), (Some(true), false));
+        assert_eq!(led(own, ""), (Some(false), false));
+        let own = r#"<c:showLeaderLines val="1"/><c:leaderLines/>"#;
+        assert_eq!(led(own, ""), (Some(true), true));
     }
 }

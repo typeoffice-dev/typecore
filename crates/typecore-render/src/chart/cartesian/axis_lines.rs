@@ -196,21 +196,18 @@ pub(crate) fn category_tick_marks_at(
             continue;
         }
         let (from, to) = (line - away * in_len, line + away * out_len);
+        let mut marks = Vec::new();
         for &at in positions {
             let at = CategoryGrid::on_page(chart, (x, y, w, h), vertical, at);
-            let (x1, y1, x2, y2) = if vertical {
+            marks.push(if vertical {
                 let at = snap::along_y(at, y, y + h);
-                (from, at, to, at)
+                segment(from.min(to), at, from.max(to), at)?
             } else {
                 let at = snap::along_x(at, x, x + w);
-                (at, from, at, to)
-            };
-            out.extend(
-                chart
-                    .env
-                    .path_item(segment(x1, y1, x2, y2)?, None, mark_line.as_ref())?,
-            );
+                segment(at, from.min(to), at, from.max(to))?
+            });
         }
+        out.extend(chart.env.stroked_at_once(marks, mark_line.as_ref())?);
     }
     Ok(out)
 }

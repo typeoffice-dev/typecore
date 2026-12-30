@@ -32,6 +32,7 @@ mod bevel;
 mod body;
 mod budget;
 pub(crate) mod camera;
+pub(crate) mod coats;
 mod compose;
 mod contour;
 mod laid;
@@ -47,9 +48,7 @@ mod sides;
 mod slope;
 pub mod spec;
 mod surface;
-/// The preset rows; a chart style bar's bevel reads its profile through
-/// [`table::bevel_slopes`] and [`table::BEVEL_SAMPLES`].
-pub(crate) mod table;
+mod table;
 mod wave;
 mod wire;
 pub(crate) mod words;
@@ -62,7 +61,6 @@ use typecore_draw::{Affine, DrawError, Group, Item, Path};
 use crate::spec::FillSpec;
 use camera::Projection;
 use laid::sheet;
-use outline::Outline;
 use scene::{Stage, scene};
 use surface::{clipped, lit, smooth_clip};
 
@@ -75,6 +73,7 @@ pub(crate) use compose::{Shown, composed, unraised};
 pub use compose::{Solid, compose};
 pub(crate) use look::PictureLook;
 pub(crate) use open::{Open, bounded, has_ends};
+pub(crate) use outline::Outline;
 pub use spec::{ThreeD, of_cell, read};
 
 impl ThreeD {
@@ -115,6 +114,15 @@ impl ThreeD {
             || s.contour_width > 0.0
             || s.bevel_top.is_some()
             || s.bevel_bottom.is_some()
+    }
+
+    /// Whether the camera leaves a face `w` by `h` where it is and shows nothing behind it, and the material
+    /// lets nothing through, so that a flat drawing is lit coat by coat ([`coats::coated`]).
+    pub(crate) fn looks_straight(&self, w: f64, h: f64) -> bool {
+        let stage = Stage::of(self, w, h);
+        let turned =
+            stage.in_depth || stage.projection.view_varies() || self.face_transform(w, h).is_some();
+        stage.front && !turned && !stage.lighting.translucent()
     }
 
     /// How far the extrusion and both bevels reach behind the face.
@@ -165,7 +173,17 @@ pub(crate) fn lit_face(
         width,
         height,
     };
-    let scene = scene(three_d, &outline, solids)?;
+    lit_in(three_d, &outline, face, solids)
+}
+
+/// `face`, the items painting `outline` flat, drawn inside `three_d`'s scene as [`lit_face`] draws it.
+pub(crate) fn lit_in(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    face: Vec<Item>,
+    solids: &mut Solids<'_>,
+) -> Result<Vec<Item>, DrawError> {
+    let scene = scene(three_d, outline, solids)?;
     let mut out = scene.behind;
     let mut inner = clipped(lit(face, scene.face_shade)?, scene.face_clip);
     inner.extend(scene.over);

@@ -18,12 +18,12 @@ use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
 use crate::chart::common::smooth::line_is_smooth;
-use crate::chart::common::stroke::{LineShape, SeriesLine};
-use crate::chart::common::within::{series_box, shows, within};
+use crate::chart::common::stroke::{LineShape, SeriesLine, lay_line};
+use crate::chart::common::within::shows;
 use crate::chart::context::Chart;
 use crate::chart::error_bars::{ErrorAxis, error_bars, reach};
 use crate::chart::label_place::Host;
-use crate::chart::marker::Markers;
+use crate::chart::marker::{Markers, StandingMarkers};
 use crate::chart::scale::{AxisScale, Padding, build_scale, on_axis};
 use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
@@ -141,6 +141,7 @@ pub(crate) fn scatter_parts(
         return Ok(out);
     }
     let (mut errors, mut lined, mut bare, mut words) = (vec![], vec![], vec![], vec![]);
+    let mut shadows = Vec::new();
     for (s_idx, s) in chart.series.iter().enumerate() {
         let across = numbers_across(s);
         let placed: Vec<Option<(f64, f64)>> = held(&s.values)
@@ -169,20 +170,20 @@ pub(crate) fn scatter_parts(
             apart: chart.env.marks.is_some(),
         };
         let runs = runs(&placed, |i| joined(chart, s, i));
-        let cut_at = series_box(plot_rect);
-        let mut line = Vec::new();
-        for (point, piece) in SeriesLine::of(chart, s)?.through(chart, s, &runs, shape)? {
-            line.extend(chart.mark_within((s_idx, Some(point), "s"), piece, cut_at)?);
-        }
-        let into = if line.is_empty() {
+        let pieces = SeriesLine::of(chart, s)?.through(chart, s, &runs, shape)?;
+        let line = lay_line(chart, (s_idx, s), pieces, &placed, plot_rect)?;
+        let into = if line.drawn.is_empty() {
             &mut bare
         } else {
             &mut lined
         };
-        into.extend(within(line, cut_at)?);
         let boxes = (frame, plot_rect);
         let (markers, labels) = scatter_markers(chart, (s_idx, s), &placed, boxes)?;
-        into.extend(markers);
+        shadows.extend(line.shadow);
+        shadows.extend(markers.shadows);
+        into.extend(markers.glows);
+        into.extend(line.drawn);
+        into.extend(markers.bodies);
         words.extend(labels);
         // A scatter series' trendline is fitted to the points' own X values (slide 17 of
         // `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx`).
@@ -197,7 +198,7 @@ pub(crate) fn scatter_parts(
         words.extend(chart.mark(s_idx, None, "t", trends)?);
     }
     if parts.series {
-        out.extend([errors, lined, bare].concat());
+        out.extend([errors, shadows, lined, bare].into_iter().flatten());
     }
     if parts.labels {
         out.extend(words);
@@ -214,10 +215,10 @@ fn scatter_markers<'e>(
     (s_idx, s): (usize, &ChartSeries<'e>),
     placed: &[Option<(f64, f64)>],
     (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
-) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
+) -> Result<(StandingMarkers, Vec<Item>), RenderError> {
     let labels = resolve_series_data_labels(chart, s);
     let markers = Markers::of(chart, s_idx, s)?;
-    let mut out = Vec::new();
+    let mut out = StandingMarkers::default();
     let mut labels_out = Vec::new();
     for (i, slot) in placed.iter().enumerate() {
         let Some((px, py)) = *slot else {
@@ -225,8 +226,7 @@ fn scatter_markers<'e>(
         };
         let marker = markers.point(i)?;
         if shows(plot, (px, py)) {
-            let drawn = marker.drawn(chart, (px, py))?;
-            out.extend(chart.mark(s_idx, Some(i), "", drawn)?);
+            out.push(chart, (s_idx, i), marker.cast(chart, (px, py))?)?;
         }
         let value = s.values.get(i).copied().unwrap_or(0.0);
         let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {

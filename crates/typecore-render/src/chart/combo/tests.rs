@@ -9,7 +9,9 @@ use typecore_model::chart::{
 use super::{combo_chart, groups_of, layer};
 use crate::chart::common::within::{cut_box, series_box};
 use crate::chart::layout::{SecondAxisPlace, chart_layout};
-use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, runs_of, segments, series};
+use crate::chart::rig::{
+    Rig, colour, fills, hex, line, near, paths, runs_of, segments, series, stated_in,
+};
 
 fn of_kind<'a>(chart_type: ChartType, axis: AxisGroup) -> ChartSeries<'a> {
     ChartSeries {
@@ -54,7 +56,7 @@ fn sub_charts_are_layered_by_type_then_by_pair() {
 /// an 800 x 400 px plot.
 fn crossing(cross: CrossBetween) -> Vec<Item> {
     let kind = |values: &[f64], chart_type: ChartType, hex: &str| {
-        let mut s = series(values, hex);
+        let mut s = stated_in(series(values, hex), chart_type);
         s.sub_chart_type = Some(chart_type);
         s.axis_group = Some(AxisGroup::Primary);
         s
@@ -169,7 +171,7 @@ fn combo_of<'a>(kinds: &[(ChartType, AxisGroup, Vec<f64>)]) -> ChartData<'a> {
         series: kinds
             .iter()
             .map(|(kind, axis, values)| {
-                let mut s = series(values, "110000");
+                let mut s = stated_in(series(values, "110000"), *kind);
                 s.sub_chart_type = Some(*kind);
                 s.axis_group = Some(*axis);
                 s

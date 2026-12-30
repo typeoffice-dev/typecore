@@ -70,11 +70,7 @@ fn a_trendline_leaves_what_it_does_not_state_to_the_charts_unstated_lines() {
             line: stated.as_ref(),
             ..linear()
         }];
-        let chart = ChartData {
-            theme_line_width: Some(6_350),
-            ..ChartData::default()
-        };
-        let items = Rig::default().with(&chart, |chart| {
+        let items = Rig::with_lines(6_350).with(&ChartData::default(), |chart| {
             let points = categories(&[1.0, 2.0, 3.0]);
             let fitted = Fitted::along(&points);
             trendlines(chart, &tls, fitted, BOXES, &mut |x, y| (x * 10.0, y)).expect("trendlines")

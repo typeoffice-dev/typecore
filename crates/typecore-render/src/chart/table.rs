@@ -30,25 +30,20 @@
 //! inset on the left and at the foot, its header row a line of text high
 //! (`testing/powerpoint-probes/chart-drawing`, `dates`).
 
-use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::Item;
+use typecore_draw::{Item, PathBuilder};
 use typecore_model::chart::{BarDirection, ChartData, ChartDataTable, ChartSeries, ChartType};
 use typecore_text::drawn::label::Anchor;
 
 use crate::chart::cartesian::grid::CategorySlots;
-use crate::chart::common::axis::unstated_line_px;
 use crate::chart::common::colors::series_label;
+use crate::chart::common::stroke::SeriesLine;
 use crate::chart::context::Chart;
 use crate::chart::dress::{Dresses, Figure};
 use crate::chart::layout_metrics::INSET;
 use crate::chart::levels::{MAX_LEVELS, clipped_label, draws_level_rows, outer_levels};
-use crate::chart::paint::{line_or, plain_line, segment};
+use crate::chart::paint::{line_or, segment};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
-
-/// The colour of a data table's border that states none: `tx1` at a 75%
-/// tint, which PowerPoint 16.113 drew at the theme's first line width.
-const UNSTATED_BORDER: Rgb = Rgb::new(0x86, 0x86, 0x86);
 
 /// The room a table keeps between its edges and the frame's: half the
 /// plot's inset.
@@ -217,6 +212,57 @@ pub(crate) fn table_room(chart: &Chart<'_, '_>) -> Result<Option<TableMetrics>, 
     table_metrics(chart, table).map(Some)
 }
 
+/// A rule of a table from one point to another, px.
+type Rule = ((f64, f64), (f64, f64));
+
+/// The rules of `table`, whose key column begins at `left`, its cells at `x` and its rows at `top` and end at
+/// `right`, `dividers` between the cells of each row, in the strokes they are drawn in: the top of the table by
+/// itself, then for each row the rule over it, its sides and the dividers of its cells, and with those of the
+/// last row the foot of the table. The rules under the header rows begin at the plot: the key column has no
+/// cell beside them.
+///
+/// PowerPoint 16.114 for Mac: a gradient in the lines of a table ran from side to side of each stroke
+/// (`testing/powerpoint-probes/chart-styles`, `ruled`).
+fn rules(
+    table: &ChartDataTable<'_>,
+    m: &TableMetrics,
+    (left, x, right, top): (f64, f64, f64, f64),
+    dividers: impl Fn(usize) -> Vec<f64>,
+) -> Vec<Vec<Rule>> {
+    let shown = |stated: Option<bool>| stated.unwrap_or(true);
+    let outline = shown(table.show_outline);
+    let rows = m.header_rows + m.series_rows;
+    let mut strokes = Vec::with_capacity(rows + 1);
+    if outline {
+        strokes.push(vec![((x, top), (right, top))]);
+    }
+    for row in 0..rows {
+        let (from, to) = (top + m.at(row), top + m.at(row + 1));
+        let start = if row < m.header_rows { x } else { left };
+        let mut stroke = Vec::new();
+        if row > 0 && shown(table.show_horizontal_border) {
+            stroke.push(((start, from), (right, from)));
+        }
+        let mut upright = if shown(table.show_vertical_border) {
+            dividers(row)
+        } else {
+            Vec::new()
+        };
+        if outline {
+            upright.extend([start, right]);
+        }
+        upright.sort_by(f64::total_cmp);
+        upright.dedup();
+        stroke.extend(upright.into_iter().map(|at| ((at, from), (at, to))));
+        if outline && row + 1 == rows {
+            stroke.push(((left, to), (right, to)));
+        }
+        strokes.push(stroke);
+    }
+    strokes.retain(|stroke| !stroke.is_empty());
+    strokes
+}
+
 /// Draw `chart`'s `c:dTable` from `top` down under a plot that starts at `x` and is `w` wide. Its columns are the
 /// category slots of the plot, the empty ones a trendline or error bars take past the categories among them
 /// (PowerPoint 16.114, `testing/powerpoint-probes/chart-drawing`, `layers`), and over a date axis its points.
@@ -246,74 +292,39 @@ pub(crate) fn data_table(
     let columns = count.min(MAX_TABLE_COLUMNS);
     let left = x - m.key;
     let right = x + w;
-    let bottom = top + m.height();
     // Each cell is written in the face the table's `c:txPr`, else the chart space's, else
     // the theme's minor face states.
     let props = table.text_properties;
     let mut look = chart.body_look(props)?;
     look.face = Some(chart.body_face(props));
     let stated = chart.env.outline(table.line)?;
-    let border = line_or(
-        stated.as_ref(),
-        ResolvedColor::opaque(UNSTATED_BORDER),
-        unstated_line_px(chart),
-    );
+    let border = line_or(stated.as_ref(), chart.env.style.lines.table.as_ref());
     let boundary = |i: usize| (x + slots.start(i.min(count))).clamp(x, right);
     let levels = if draws_level_rows(chart) {
         outer_levels(chart, count - first_slot)
     } else {
         Vec::new()
     };
-    let mut out = Vec::new();
-    let mut line = |x1: f64, y1: f64, x2: f64, y2: f64| -> Result<(), RenderError> {
-        out.extend(
-            chart
-                .env
-                .path_item(segment(x1, y1, x2, y2)?, None, border.as_ref())?,
-        );
-        Ok(())
+    // A header row of an outer level divides at its groups, the leaf row and each series' row at every
+    // category.
+    let dividers = |row: usize| -> Vec<f64> {
+        let level = row.checked_sub(1).and_then(|level| levels.get(level));
+        match level {
+            Some(groups) => {
+                let first = groups.iter().map(|(first, _)| first_slot + first);
+                first.chain([count]).map(boundary).collect()
+            }
+            None => (0..=columns).map(boundary).collect(),
+        }
     };
-
-    // The rules between rows run the width of the table, the key column included.
-    if table.show_horizontal_border.unwrap_or(true) {
-        for row in 1..(m.header_rows + m.series_rows) {
-            let at = top + m.at(row);
-            // The rules under the header rows start at the plot's edge: the key column has
-            // no cell beside them.
-            let from = if row < m.header_rows { x } else { left };
-            line(from, at, right, at)?;
+    let mut out = Vec::new();
+    for stroke in rules(table, &m, (left, x, right, top), dividers) {
+        let mut path = PathBuilder::new();
+        for ((x1, y1), (x2, y2)) in stroke {
+            path.move_to(x1, y1).line_to(x2, y2);
         }
-    }
-    if table.show_vertical_border.unwrap_or(true) {
-        for row in 0..(m.header_rows + m.series_rows) {
-            let (from, to) = (top + m.at(row), top + m.at(row + 1));
-            // A header row of an outer level divides at its groups, the leaf row and each
-            // series' row at every category.
-            let level_row = row.checked_sub(1).filter(|k| *k < levels.len());
-            let mut stops: Vec<usize> = match level_row {
-                Some(k) => levels[k]
-                    .iter()
-                    .map(|(first, _)| first_slot + first)
-                    .collect(),
-                None => (0..=columns).collect(),
-            };
-            if level_row.is_some() {
-                stops.push(count);
-            }
-            for stop in stops {
-                line(boundary(stop), from, boundary(stop), to)?;
-            }
-        }
-        // The key column's own divider with the plot.
-        line(x, top + m.at(m.header_rows), x, bottom)?;
-    }
-    if table.show_outline.unwrap_or(true) {
-        let header = top + m.at(m.header_rows);
-        line(x, top, x, header)?;
-        line(right, top, right, bottom)?;
-        line(left, header, left, bottom)?;
-        line(left, bottom, right, bottom)?;
-        line(x, top, right, top)?;
+        let path = path.finish()?;
+        out.extend(chart.env.path_item(path, None, border.as_ref())?);
     }
 
     let baseline = |row: usize| top + m.at(row) + m.height_of(row) / 2.0 + baseline_drop(m.size);
@@ -361,15 +372,9 @@ pub(crate) fn data_table(
             let middle = row_top + m.row / 2.0;
             if line_key(chart, series) {
                 let length = 1.8 * m.size;
-                let stroke = plain_line(
-                    chart.series_line_color(series)?,
-                    chart.series_line_px(series),
-                );
-                out.extend(chart.env.path_item(
-                    segment(key_left, middle, key_left + length, middle)?,
-                    None,
-                    Some(&stroke),
-                )?);
+                let line = SeriesLine::of(chart, series)?.whole();
+                let key = segment(key_left, middle, key_left + length, middle)?;
+                out.extend(chart.env.path_item(key, None, line.as_ref())?);
                 name_x = key_left + length + 0.3 * m.size;
             } else {
                 let key = Rect::new(key_left, middle - size / 2.0, size, size);

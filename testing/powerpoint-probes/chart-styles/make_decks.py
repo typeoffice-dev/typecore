@@ -14,8 +14,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "side-legend")]
 
 import cases  # noqa: E402
+import forms  # noqa: E402
 import kinds  # noqa: E402
 import probe_deck  # noqa: E402
+import solids  # noqa: E402
 import themes  # noqa: E402
 from probe_deck import IMAGE_REL, LAYOUT_REL, Slide, png, relationships, slide_xml, write_deck, xfrm  # noqa: E402
 
@@ -29,6 +31,8 @@ NS = (
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 )
 SIDE = 64
+DECKS = {**cases.DECKS, **forms.DECKS, **solids.DECKS}
+FORMATS = {"told": themes.TOLD, "dark": themes.TOLD, "faint": themes.FAINT, "shadowed": themes.SHADOWED, "pictured": themes.PICTURED, "dashed": themes.DASHED, "doubled": themes.DOUBLED, "centred": themes.CENTRED, "graded": themes.GRADED, "hatched": themes.HATCHED, "bare": themes.BARE}
 
 
 def dense(picture, dpi):
@@ -60,6 +64,8 @@ PICTURES = {"told-chart.png": pictured((30, 150, 50)), "told-theme.png": picture
 
 
 def view(stated):
+    if stated.get("seen"):
+        return stated["seen"]
     if stated.get("view"):
         across, turn, far = stated["view"]
         return f'<c:view3D><c:rotX val="{across}"/><c:rotY val="{turn}"/><c:rAngAx val="0"/><c:perspective val="{far}"/></c:view3D>'
@@ -80,7 +86,7 @@ def part(stated):
         legend = ""
     return (
         "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
-        f'<c:chartSpace {NS}><c:date1904 val="0"/><c:roundedCorners val="0"/>{style}<c:chart>{title}<c:autoTitleDeleted val="{int(not title)}"/>{view(stated)}'
+        f'<c:chartSpace {NS}><c:date1904 val="0"/><c:roundedCorners val="0"/>{style}<c:chart>{title}<c:autoTitleDeleted val="{int(not title)}"/>{view(stated)}{stated.get("walls", "")}'
         f'<c:plotArea><c:layout/>{plot}{boxes.get("plot", "")}</c:plotArea>{legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>{boxes.get("chart", "")}{text}</c:chartSpace>'
     ).encode()
 
@@ -108,15 +114,14 @@ def themed(name):
     pictured_rels = {"ppt/theme/_rels/theme1.xml.rels": relationships(("rId1", IMAGE_REL, "../media/told-theme.png"))}
     if name == "older":
         return themes.replaced(BASE, own=open(OLDER, encoding="utf-8").read()), {}
-    own = {"told": themes.TOLD, "dark": themes.TOLD, "faint": themes.FAINT, "shadowed": themes.SHADOWED, "pictured": themes.PICTURED}[name]
-    return themes.replaced(BASE, themes.colours(), own, dark_map=name == "dark"), pictured_rels if name == "pictured" else {}
+    return themes.replaced(BASE, themes.colours(), FORMATS[name], dark_map=name == "dark"), pictured_rels if name == "pictured" else {}
 
 
 def main():
     out, prefix, *named = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
-    for name in named or cases.DECKS:
-        theme, stated = cases.DECKS[name]
+    for name in named or DECKS:
+        theme, stated = DECKS[name]
         replace, extra = themed(theme)
         slides = []
         for number, one in enumerate(stated, 1):

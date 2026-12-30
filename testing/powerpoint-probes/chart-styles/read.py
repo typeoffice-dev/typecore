@@ -7,7 +7,7 @@ order it is painted in, one entry for each piece of a path:
 
 - ["fill", colour, opacity, box]: a piece filled in one colour;
 - ["shadow", colour, opacity, box]: the shadows of shapes one after another, each a fill of its shape and of its border in
-  the colour of an outer shadow that the slide or the theme states, without a blur;
+  the colour of an outer or a preset shadow that the slide or the theme states, without a blur;
 - ["line", colour, opacity, width, box, dashes]: a piece of a line in one colour, its dashes left out where it is solid;
 - ["shade", [first, last], run, box]: a shape filled with a gradient, the colours at the ends of its run and where that begins
   and ends, or the middle and the radius of a round one;
@@ -33,8 +33,8 @@ import pymupdf
 
 # The parts of a chart part that many slides share.
 SHARED = r"<c:(tx|cat|val|xVal|yVal|bubbleSize|catAx|valAx|serAx|legend|txPr|dLbls)>.*?</c:\1>"
-# The colour of an outer shadow.
-SHADOW = r'<a:outerShdw[^>]*><a:srgbClr val="(\w+)"'
+# The colour of an outer or a preset shadow.
+SHADOW = r'<a:(?:outer|prst)Shdw[^>]*><a:srgbClr val="(\w+)"'
 FAR = (-1e6, -1e6, 1e6, 1e6)
 TOKEN = re.compile(rb"\[|\]|<<|>>|/[^\s/\[\]<>()]*|\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]*>|[^\s/\[\]<>()]+")
 
@@ -203,7 +203,8 @@ class Reader:
         return [[round(v, 2) for v in box] for box in left if box]
 
     def painted(self, path):
-        """Notes `path` filled in what the page fills with now."""
+        """Notes `path` filled in what the page fills with now, but for its straight lines, which hold no area."""
+        path = [piece for piece in path if len(piece) > 2]
         fill = self.state["fill"]
         if isinstance(fill, str):
             size, image, copy, steps = self.page.pattern(fill)

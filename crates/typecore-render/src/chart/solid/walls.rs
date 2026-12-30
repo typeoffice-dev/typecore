@@ -191,5 +191,5 @@ fn surface_look(
     surface: &ChartSurface<'_>,
 ) -> Result<(Option<FillSpec>, Option<OutlineSpec>), RenderError> {
     let (fill, line) = chart.env.look(&surface.look)?;
-    Ok((fill, line.and_then(|l| l.spec())))
+    Ok((fill, line.and_then(|l| l.over(None))))
 }

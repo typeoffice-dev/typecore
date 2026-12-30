@@ -53,7 +53,7 @@ const CUT_AT_THE_PLOT: f64 = 1.3;
 const HAIR: f64 = 0.05;
 
 /// The width of the first line style of the decks' theme, EMU.
-const THEME_LINE: i64 = 6_350;
+const THEME_LINE: u32 = 6_350;
 
 fn pt(px: f64) -> f64 {
     px / pt_px(1.0)
@@ -92,11 +92,10 @@ pub(crate) fn every_slide_by(
     let slides: Vec<Value> = serde_json::from_str(readings).expect("the readings");
     let mut misses = Vec::new();
     for (i, slide) in slides.iter().enumerate() {
-        let rig = Rig::default().in_language(UiLanguage::Korean);
+        let rig = Rig::with_lines(THEME_LINE).in_language(UiLanguage::Korean);
         let space = Rig::chart_space(&part(slide));
         let mut data = rig.read(&space);
         settled(&mut data);
-        data.theme_line_width = Some(THEME_LINE);
         let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
         let missed_from = |past: f64| {
             let _origin = snap::enter(x + pt_px(past), y);

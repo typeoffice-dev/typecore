@@ -25,13 +25,13 @@ use typecore_text::chart::ChartText;
 use typecore_text::drawn::label::Anchor;
 use typecore_units::Pt;
 
-use super::common::axis::{unstated_line_color, unstated_line_px};
+use super::common::axis::joining_line;
 use super::common::colors::text_body_text;
 use super::common::within::within;
 use super::context::Chart;
 use super::frame::text_box;
 use super::layout::axes::padded;
-use super::paint::{line_or, polyline, segment};
+use super::paint::{polyline, segment};
 use super::scale::{Rect, resolve_layout};
 use super::text::measured;
 use crate::error::RenderError;
@@ -212,21 +212,19 @@ pub(crate) fn trendline_extent(
 /// The line a trendline is drawn in: its own, what it does not state as the chart's other unstated
 /// lines have it, with round ends and corners where it states no others.
 ///
-/// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/side-legend`) drew the trendline of a blue
-/// series black and solid, as wide as the theme's first line style, where it stated no line.
+/// PowerPoint 16.114 for Mac drew the trendline of a blue series that stated no line black and solid, as
+/// wide as the theme's first line style (`testing/powerpoint-probes/side-legend`), and with round ends where
+/// that style states flat ones (`testing/powerpoint-probes/chart-styles`, `told-4`).
 pub(crate) fn stroke(
     chart: &Chart<'_, '_>,
     tl: &ChartTrendline<'_>,
 ) -> Result<Option<OutlineSpec>, RenderError> {
     let stated = chart.env.outline(tl.line)?;
-    let line = line_or(
-        stated.as_ref(),
-        unstated_line_color(chart),
-        unstated_line_px(chart),
-    );
+    let line = joining_line(chart, stated.as_ref());
+    let (cap, join) = stated.map_or((None, None), |own| (own.cap, own.join));
     Ok(line.map(|line| OutlineSpec {
-        cap: line.cap.or(Some(Cap::Round)),
-        join: line.join.or(Some(Join::Round)),
+        cap: cap.or(Some(Cap::Round)),
+        join: join.or(Some(Join::Round)),
         ..line
     }))
 }

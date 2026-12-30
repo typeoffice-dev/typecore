@@ -6,132 +6,62 @@ use std::ops::Range;
 
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
-use typecore_model::chart::ChartSeries;
-use typecore_model::schema::a;
+use typecore_model::chart::{ChartSeries, ChartType};
 
-use super::axis::theme_line_pt;
 use super::blanks::Run;
 use super::colors::{point_color, varies_by_point};
 use super::pt_px;
-use super::smooth::line_path;
+use super::smooth::{line_box, line_is_smooth, line_path};
+use super::within::series_box;
 use crate::chart::context::Chart;
-use crate::chart::paint::{line_or, plain_line, polygon};
+use crate::chart::paint::{Outline, UNSTATED_LINE_PT, line_or, polygon};
+use crate::chart::style;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
-use crate::spec::line::{Cap, Join, LineFill};
+use crate::spec::line::{Cap, Join};
+use crate::units::px;
 
 impl Chart<'_, '_> {
-    /// The colour a series' `a:ln` states in a solid fill; `None` for no line, a line of
-    /// no fill or a fill of another kind.
-    pub(crate) fn line_color(
-        &self,
-        series: &ChartSeries<'_>,
-    ) -> Result<Option<ResolvedColor>, RenderError> {
-        Ok(self
-            .env
-            .drawn_outline(series.look.line)?
-            .and_then(|o| o.solid()))
-    }
-
-    /// The pattern a series' `a:ln` fills its line with, where it states `a:pattFill`.
+    /// The line of a series whose `a:ln` is `stated` and whose automatic colour is `color`: what that leaves
+    /// out is the chart style's line of a series, and its corners are round whatever it says of them.
     ///
-    /// PowerPoint 16.114 for Mac drew a line series' `a:pattFill` line and a column series'
-    /// `a:pattFill` border in the pattern's two colours, tiled as a shape's outline is
-    /// (`testing/powerpoint-probes/chart-3d`, `patterns`).
-    pub(crate) fn line_pattern(
-        &self,
-        series: &ChartSeries<'_>,
-    ) -> Result<Option<LineFill>, RenderError> {
-        Ok(self
-            .env
-            .drawn_outline(series.look.line)?
-            .and_then(|o| o.fill)
-            .filter(|f| matches!(f, LineFill::Pattern(_))))
-    }
-
-    /// `a:ln @w` of a series, px; `None` where its line states no width.
-    pub(crate) fn line_width(&self, series: &ChartSeries<'_>) -> Option<f64> {
-        series
-            .look
-            .line
-            .and_then(|ln| ln.w)
-            .filter(|w| w.0 >= 0)
-            .map(|w| crate::units::px(w.0))
-    }
-
-    /// Whether a series' `a:ln` holds `a:noFill`, which hides its line. An `a:ln` stating
-    /// no fill at all leaves the line to the chart's automatic colour.
-    pub(crate) fn line_hidden(&self, series: &ChartSeries<'_>) -> bool {
-        series
-            .look
-            .line
-            .is_some_and(|ln| matches!(ln.choice, Some(a::LinePropertiesChoiceChoice::NoFill(_))))
-    }
-
-    /// The colour a series' line is drawn in: the one its `a:ln` states, else the series
-    /// colour (a single-series chart whose `c:spPr` held only `a:ln` in 123456 drew the
-    /// whole line in 123456 while each marker took its own accent).
-    pub(crate) fn series_line_color(
-        &self,
-        series: &ChartSeries<'_>,
-    ) -> Result<ResolvedColor, RenderError> {
-        Ok(self.line_color(series)?.unwrap_or(series.color))
-    }
-
-    /// The line of a series drawn `px` wide in `color`: in the pattern and the dash its `a:ln`
-    /// states, with its `@cap`, and round joins. A series that states no cap is drawn with round
-    /// ends, not the schema's square ones: PowerPoint for Mac 16.113 drew `chart-look.pptx` slide
-    /// 15's unstated `sysDot` as round dots, exactly as slide 16's `cap rnd`, and slide 17's `cap
-    /// flat` as square-ended ones. 16.114 drew a dash of its own (`a:custDash`) of 3 and 1 as wide
-    /// as the line in lengths of 6.75 and 2.25 pt along a 2.25 pt line, and in its key
+    /// A line stating no cap has round ends, not the schema's square ones: PowerPoint for Mac 16.113 drew
+    /// `chart-look.pptx` slide 15's unstated `sysDot` as round dots, exactly as slide 16's `cap rnd`, and
+    /// slide 17's `cap flat` as square-ended ones. 16.114 drew a dash of its own (`a:custDash`) of 3 and 1
+    /// as wide as the line in lengths of 6.75 and 2.25 pt along a 2.25 pt line, and in its key
     /// (`testing/powerpoint-probes/side-legend`).
-    pub(crate) fn series_stroke(
+    fn series_line(
         &self,
-        series: &ChartSeries<'_>,
-        color: &ResolvedColor,
-        px: f64,
-    ) -> Result<OutlineSpec, RenderError> {
-        let mut line = plain_line(*color, px);
-        if let Some(stated) = self.env.drawn_outline(series.look.line)? {
-            if let Some(pattern @ LineFill::Pattern(_)) = stated.fill {
-                line.fill = pattern;
-            }
-            line.dash = stated.dash;
-            line.custom_dash = stated.custom_dash;
-            line.cap = stated.cap;
-        }
-        line.cap.get_or_insert(Cap::Round);
-        line.join = Some(Join::Round);
-        Ok(line)
+        stated: Option<&Outline>,
+        color: ResolvedColor,
+    ) -> Result<Option<OutlineSpec>, RenderError> {
+        let paints = self.env.paints();
+        let style = style::series_line(self.data, color, &paints, self.env.schemes.formats)?;
+        Ok(line_or(stated, style.as_ref()).map(|line| OutlineSpec {
+            cap: line.cap.or(Some(Cap::Round)),
+            join: Some(Join::Round),
+            ..line
+        }))
     }
 
-    /// The width a series' line is drawn at, px: what `a:ln @w` states, else
-    /// [`series_line_factor`] times the theme's first line style.
+    /// The width a series' line is drawn at, px: what `a:ln @w` states, else the chart style's.
     ///
     /// Measured in PowerPoint for Mac 16.113 on line and scatter series: `w` of 1, 3 and
     /// 6 pt came out 1.33, 4 and 8 px, and a series with no `c:spPr`, or with an `a:ln`
-    /// stating no width, came out three times the first line style with no style, five
-    /// times under style 9 and seven times under 26.
+    /// stating no width, came out as wide as the style draws one.
     pub(crate) fn series_line_px(&self, series: &ChartSeries<'_>) -> f64 {
-        self.line_width(series)
-            .unwrap_or_else(|| self.unstated_series_line_px())
+        self.series_line_width(series)
+            .unwrap_or(pt_px(UNSTATED_LINE_PT))
     }
 
-    /// The width of a series' line that states none, px.
-    fn unstated_series_line_px(&self) -> f64 {
-        pt_px(theme_line_pt(self) * series_line_factor(self.style))
-    }
-}
-
-/// How many times the theme's first line style a built-in chart style draws a series line
-/// stating no width: 3 under no style and rows 1 and 2 but 9 to 16, 5 under 9 to 24 and 33
-/// to 48, 7 under 25 to 32 (a factor, not a width: under a 2 pt first style, styles 2, 9,
-/// 17 and 33 drew 6, 10, 10 and 10 pt).
-pub(crate) fn series_line_factor(style: Option<u32>) -> f64 {
-    match style {
-        Some(9..=24 | 33..=48) => 5.0,
-        Some(25..=32) => 7.0,
-        _ => 3.0,
+    /// [`Self::series_line_px`]; `None` where neither the series nor the theme's first line style states a
+    /// width.
+    pub(crate) fn series_line_width(&self, series: &ChartSeries<'_>) -> Option<f64> {
+        let stated = series.look.line.and_then(|ln| ln.w);
+        match stated.filter(|width| width.0 >= 0) {
+            Some(width) => Some(px(width.0)),
+            None => style::series_line_width(self.data, self.env.schemes.formats),
+        }
     }
 }
 
@@ -150,21 +80,21 @@ pub(crate) struct LineShape {
 /// charts alike:
 ///
 /// - where the points vary ([`varies_by_point`]) each segment is a line by itself, its dashes begun
-///   anew, in the colour the series' `a:ln` states, else in the automatic colour of the point it ends
+///   anew, in the fill the series' `a:ln` states, else in the automatic colour of the point it ends
 ///   at;
 /// - the `c:spPr` of a point's own `c:dPt` takes the place of the series' whole for the segment into
-///   that point: what its `a:ln` does not state, or all of it where it has none, is the point's
-///   automatic colour, the width of a line that states none and no dash, not what the series states.
-///   It is drawn also where the series' line is hidden, and an `a:noFill` in it hides that segment;
+///   that point: what its `a:ln` does not state, or all of it where it has none, is the style's line of a
+///   series in the point's automatic colour, not what the series states. It is drawn also where the series'
+///   line is hidden, and an `a:noFill` in it hides that segment;
 /// - the segments between those run on in one line, that of an outline through the point it begins
 ///   at.
 pub(crate) struct SeriesLine {
+    /// What the series' `a:ln` states.
+    stated: Option<Outline>,
     /// The line the segments share, `None` for a hidden one.
     shared: Option<OutlineSpec>,
     /// Whether each segment is drawn by itself.
     varies: bool,
-    /// Whether one drawn by itself takes the colour of its point: no `a:ln` states another.
-    colored: bool,
 }
 
 /// What one segment of a series' line is drawn in.
@@ -178,17 +108,11 @@ enum Segment {
 impl SeriesLine {
     /// The line of `series`.
     pub(crate) fn of(chart: &Chart<'_, '_>, series: &ChartSeries<'_>) -> Result<Self, RenderError> {
-        let shared = if chart.line_hidden(series) {
-            None
-        } else {
-            let color = chart.series_line_color(series)?;
-            Some(chart.series_stroke(series, &color, chart.series_line_px(series))?)
-        };
-        let stated = chart.line_color(series)?.is_some() || chart.line_pattern(series)?.is_some();
+        let stated = chart.env.outline(series.look.line)?;
         Ok(Self {
-            shared,
+            shared: chart.series_line(stated.as_ref(), series.automatic)?,
+            stated,
             varies: varies_by_point(chart, series),
-            colored: !stated,
         })
     }
 
@@ -205,27 +129,16 @@ impl SeriesLine {
         index: usize,
     ) -> Result<Segment, RenderError> {
         let index = index as u32;
+        let color = point_color(chart, series, index);
         if let Some(own) = series.data_point(index).and_then(|p| p.look) {
             let stated = chart.env.outline(own.line)?;
-            let color = point_color(chart, series, index);
-            let line = line_or(stated.as_ref(), color, chart.unstated_series_line_px());
-            return Ok(Segment::Own(line.map(|line| OutlineSpec {
-                cap: line.cap.or(Some(Cap::Round)),
-                join: Some(Join::Round),
-                ..line
-            })));
+            return Ok(Segment::Own(chart.series_line(stated.as_ref(), color)?));
         }
         if !self.varies {
             return Ok(Segment::Shared);
         }
-        Ok(Segment::Own(self.shared.clone().map(|line| {
-            if self.colored {
-                let fill = LineFill::Solid(point_color(chart, series, index));
-                OutlineSpec { fill, ..line }
-            } else {
-                line
-            }
-        })))
+        let line = chart.series_line(self.stated.as_ref(), color)?;
+        Ok(Segment::Own(line))
     }
 
     /// The line the segment into point `index` of `series` is drawn in, which the key of that point
@@ -301,4 +214,52 @@ impl SeriesLine {
         }
         Ok(out)
     }
+}
+
+/// The line of a series as it is drawn.
+#[derive(Default)]
+pub(crate) struct LaidLine {
+    /// Its shadow, for the caller to draw under the lines and the markers of every series.
+    pub shadow: Vec<Item>,
+    /// The line over its glow.
+    pub drawn: Vec<Item>,
+}
+
+/// The line of `series`, the one numbered `index`, whose `pieces` run through `places`, cut at `plot` with
+/// what its effects draw. The pieces of a build are keyed one by one, each with its point.
+///
+/// PowerPoint 16.113.2 drew a leaning shadow of a line up to the plot's right side and a flipped one down to
+/// its bottom.
+pub(crate) fn lay_line(
+    chart: &Chart<'_, '_>,
+    (index, series): (usize, &ChartSeries<'_>),
+    pieces: Vec<(usize, Vec<Item>)>,
+    places: &[Option<(f64, f64)>],
+    plot: (f64, f64, f64, f64),
+) -> Result<LaidLine, RenderError> {
+    let whole: Vec<Item> = pieces
+        .iter()
+        .flat_map(|(_, piece)| piece)
+        .cloned()
+        .collect();
+    let held: Vec<(f64, f64)> = places.iter().flatten().copied().collect();
+    let smooth = chart.chart_type != ChartType::Stock && line_is_smooth(series);
+    let under = match line_box(&held, smooth) {
+        Some(through) => chart.under_line(series, &whole, through)?,
+        None => return Ok(LaidLine::default()),
+    };
+    let cut_at = series_box(plot);
+    let shadow = chart.mark_within((index, None, "h"), under.shadow, cut_at)?;
+    let mut drawn = chart.mark_within((index, None, "g"), under.glow, cut_at)?;
+    if chart.env.marks.is_some() {
+        for (point, segment) in pieces {
+            drawn.extend(chart.mark_within((index, Some(point), "s"), segment, cut_at)?);
+        }
+    } else {
+        drawn.extend(whole);
+    }
+    Ok(LaidLine {
+        shadow: chart.within(shadow, cut_at)?,
+        drawn: chart.within(drawn, cut_at)?,
+    })
 }

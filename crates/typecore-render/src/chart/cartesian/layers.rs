@@ -1,10 +1,12 @@
 //! The series of a line chart and of a stock chart, and the lines and bars between them, in the order
 //! they stand over one another.
 //!
-//! PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `layers`, from below:
+//! PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `layers`, and
+//! `testing/powerpoint-probes/chart-styles`, `shadows-1`, `shadows-2` and `lit`, from below:
 //!
 //! - the error bars of every series;
-//! - every series that draws a line, its markers over it;
+//! - the shadows of every series, that of its line and those of its markers;
+//! - every series that draws a line, the glows of its markers and its own under it and its markers over it;
 //! - the drop lines, the high-low lines, the up bars and the down bars;
 //! - the markers of every series that draws no line;
 //! - the data labels of every series, its trendlines over them.
@@ -15,19 +17,16 @@ use typecore_model::chart::{ChartSeries, ChartType};
 use super::category_label;
 use super::grid::PlotScale;
 use super::points::{category_points, numbers_along};
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::blanks::{joined, runs};
-use crate::chart::common::effects::ShadowPiece;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
-use crate::chart::common::smooth::{line_box, line_is_smooth};
-use crate::chart::common::stroke::{LineShape, SeriesLine};
+use crate::chart::common::smooth::line_is_smooth;
+use crate::chart::common::stroke::{LaidLine, LineShape, SeriesLine, lay_line};
 use crate::chart::common::within::{series_box, shows, within};
 use crate::chart::context::Chart;
 use crate::chart::decor::{BarsAcross, drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
-use crate::chart::marker::Markers;
-use crate::chart::scale::Rect;
+use crate::chart::marker::{Markers, StandingMarkers};
 use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 
@@ -57,19 +56,25 @@ impl LinePlot<'_> {
         chart: &Chart<'_, '_>,
     ) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
         let (mut out, mut lined, mut bare, mut words) = (vec![], vec![], vec![], vec![]);
+        let mut shadows = Vec::new();
         for (index, (series, places)) in chart.series.iter().zip(&self.points).enumerate() {
             let line = self.line(chart, index, series, places)?;
-            let into = if line.is_empty() {
+            let into = if line.drawn.is_empty() {
                 &mut bare
             } else {
                 &mut lined
             };
-            into.extend(line);
-            into.extend(self.markers(chart, index, series, places)?);
+            let markers = self.markers(chart, index, series, places)?;
+            shadows.extend(line.shadow);
+            shadows.extend(markers.shadows);
+            into.extend(markers.glows);
+            into.extend(line.drawn);
+            into.extend(markers.bodies);
             out.extend(self.errors(chart, index, series, places)?);
             words.extend(self.labels(chart, index, series, places)?);
             words.extend(self.trends(chart, index, series)?);
         }
+        out.extend(shadows);
         out.extend(lined);
         out.extend(within(self.between(chart)?, series_box(self.rect))?);
         out.extend(bare);
@@ -84,21 +89,12 @@ impl LinePlot<'_> {
 
     /// The lines and the bars the chart draws between its series.
     fn between(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
-        let (color, px) = (unstated_line_color(chart), unstated_line_px(chart));
         let mut out = Vec::new();
         if let Some(lines) = &chart.drop_lines {
-            out.extend(drop_lines(
-                chart,
-                lines,
-                &self.points,
-                self.foot,
-                color,
-                px,
-            )?);
+            out.extend(drop_lines(chart, lines, &self.points, self.foot)?);
         }
         if let Some(lines) = &chart.hi_low_lines {
-            let lines = hi_low_lines(chart, lines, &self.points, self.rect, color, px)?;
-            out.extend(lines);
+            out.extend(hi_low_lines(chart, lines, &self.points, self.rect)?);
         }
         if let Some(bars) = &chart.up_down_bars {
             let (x, _, w, _) = self.rect;
@@ -107,12 +103,12 @@ impl LinePlot<'_> {
                 sides: (x, x + w),
                 middle: &|point| (self.along)(chart.category_of(point) as f64 + 1.0),
             };
-            out.extend(up_down_bars(chart, bars, &self.points, &across, color, px)?);
+            out.extend(up_down_bars(chart, bars, &self.points, &across)?);
         }
         Ok(out)
     }
 
-    /// The line of one series through its points, over its shadow and its glow.
+    /// The line of one series through its points, over its glow, and its shadow apart from it.
     ///
     /// A chart build shows the segment into each point with that point (PowerPoint 16.114,
     /// `testing/vrt/cases/playback-graphics`: a line built by category drew Q1's marker alone, then the
@@ -124,43 +120,13 @@ impl LinePlot<'_> {
         index: usize,
         series: &ChartSeries<'_>,
         places: &[Option<(f64, f64)>],
-    ) -> Result<Vec<Item>, RenderError> {
+    ) -> Result<LaidLine, RenderError> {
         let apart = chart.env.marks.is_some();
         let smooth = chart.chart_type != ChartType::Stock && line_is_smooth(series);
         let runs = runs(places, |i| joined(chart, series, i));
         let shape = LineShape { smooth, apart };
         let pieces = SeriesLine::of(chart, series)?.through(chart, series, &runs, shape)?;
-        let line: Vec<Item> = pieces
-            .iter()
-            .flat_map(|(_, piece)| piece)
-            .cloned()
-            .collect();
-        if line.is_empty() {
-            return Ok(line);
-        }
-        // A shadow that scales or skews is a copy of the whole line anchored on its box, which the plot cuts
-        // as it does the line: PowerPoint 16.113.2 drew a leaning line shadow up to the plot's right side and
-        // a flipped one down to its bottom. The box is the drawn line's, its stroke included: a flattened copy
-        // of a smoothed line stood 3.5 px lower in PowerPoint than one anchored on the points alone.
-        let mut out = Vec::new();
-        let held: Vec<(f64, f64)> = places.iter().flatten().copied().collect();
-        if let Some((x, y, w, h)) = line_box(&held, smooth) {
-            let px = chart.series_line_px(series);
-            let rect = Rect::new(x - px / 2.0, y - px / 2.0, w + px, h + px);
-            let body = line.clone();
-            out.extend(chart.series_shadow_copies(series, &[ShadowPiece { body, rect }])?);
-        }
-        out.extend(chart.series_under_layer(series, &line)?);
-        let cut_at = series_box(self.rect);
-        if !apart {
-            out.extend(line);
-            return within(out, cut_at);
-        }
-        let mut out = chart.mark_within((index, None, ""), out, cut_at)?;
-        for (point, segment) in pieces {
-            out.extend(chart.mark_within((index, Some(point), "s"), segment, cut_at)?);
-        }
-        Ok(out)
+        lay_line(chart, (index, series), pieces, places, self.rect)
     }
 
     /// The markers of one series: one stating no symbol takes the automatic ones. PowerPoint 16.113
@@ -172,15 +138,14 @@ impl LinePlot<'_> {
         index: usize,
         series: &ChartSeries<'e>,
         places: &[Option<(f64, f64)>],
-    ) -> Result<Vec<Item>, RenderError> {
+    ) -> Result<StandingMarkers, RenderError> {
         let markers = Markers::of(chart, index, series)?;
-        let mut out = Vec::new();
+        let mut out = StandingMarkers::default();
         for (i, place) in places.iter().enumerate() {
             let Some(place) = place.filter(|place| shows(self.rect, *place)) else {
                 continue;
             };
-            let marker = markers.point(i)?.drawn(chart, place)?;
-            out.extend(chart.mark(index, Some(i), "", marker)?);
+            out.push(chart, (index, i), markers.point(i)?.cast(chart, place)?)?;
         }
         Ok(out)
     }

@@ -293,7 +293,8 @@ impl Look<'_, '_, '_> {
     /// at 0.75 pt; a line of no fill draws none.
     pub fn outline_of(&self, look: &ShapeLook<'_>) -> Result<Option<OutlineSpec>, RenderError> {
         let outline = self.env.outline(look.line)?;
-        Ok(line_or(outline.as_ref(), self.background(), LINE_PX))
+        let unstated = plain_line(self.background(), LINE_PX);
+        Ok(line_or(outline.as_ref(), Some(&unstated)))
     }
 
     /// A rectangle filled and outlined; nothing where both draw nothing.
@@ -366,10 +367,7 @@ impl Look<'_, '_, '_> {
             return Ok(None);
         }
         let fill = self.env.fill(look.fill)?.unwrap_or(FillSpec::None);
-        let line = self
-            .env
-            .drawn_outline(look.line)?
-            .and_then(|o| line_or(Some(&o), self.line_color(), LINE_PX));
+        let line = self.stated_line(look)?;
         self.rect((x, y, w, h), &fill, line.as_ref())
     }
 

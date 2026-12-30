@@ -28,8 +28,10 @@ pub(crate) struct AxisScale {
     pub max: f64,
     /// Where a major tick mark and its label sit.
     pub ticks: Vec<f64>,
-    /// Where a minor tick mark sits; empty unless `<c:minorUnit>` is
-    /// stated.
+    /// Where a minor tick mark sits: at every minor unit; empty unless
+    /// `<c:minorUnit>` is stated or the axis draws something at them.
+    pub minor_marks: Vec<f64>,
+    /// Where a minor gridline sits: at the minor units on no major tick.
     pub minor_ticks: Vec<f64>,
     /// `<c:scaling><c:logBase>`; `None` for a linear axis.
     pub log_base: Option<f64>,
@@ -268,18 +270,21 @@ fn fitted_scale(a: FittedAxis) -> AxisScale {
     // An unstated minor unit is a fifth of the major one: 100 under a
     // major unit of 500, 0.2 under 1 (PowerPoint for Mac 16.113).
     let minor_unit = a.minor_unit.or_else(|| a.minor_drawn.then_some(unit / 5.0));
-    let minor_ticks = match minor_unit {
-        Some(minor) => step_ticks(min, max, minor)
-            .into_iter()
-            .filter(|t| *t <= max + minor * 1e-9)
-            .filter(|t| !ticks.iter().any(|major| (major - t).abs() < minor * 1e-9))
-            .collect(),
-        None => Vec::new(),
+    let (minor_marks, minor_ticks) = match minor_unit {
+        Some(minor) => {
+            let mut marks = step_ticks(min, max, minor);
+            marks.retain(|t| *t <= max + minor * 1e-9);
+            let mut between = marks.clone();
+            between.retain(|t| !ticks.iter().any(|major| (major - t).abs() < minor * 1e-9));
+            (marks, between)
+        }
+        None => (Vec::new(), Vec::new()),
     };
     AxisScale {
         min,
         max,
         ticks,
+        minor_marks,
         minor_ticks,
         log_base: None,
         reverse: a.reverse,
@@ -335,6 +340,7 @@ fn build_log_scale(
         min,
         max,
         ticks,
+        minor_marks: Vec::new(),
         minor_ticks: Vec::new(),
         log_base: Some(base),
         reverse,

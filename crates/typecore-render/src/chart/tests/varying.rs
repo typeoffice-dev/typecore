@@ -10,7 +10,10 @@ use typecore_model::chart::{
 
 use super::named;
 use crate::chart::common::legend::{Key, legend_entries};
-use crate::chart::rig::{Rig, chart_data, fills, hex, line, near, numbers, paths, runs_of, typed};
+use crate::chart::rig::{
+    Rig, chart_data, dealt, filled_radar, fills, hex, line, near, numbers, paths, runs_of, typed,
+    unstate,
+};
 use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, OutlineSpec};
 
@@ -89,7 +92,7 @@ fn the_legend_lists_points_when_they_vary() {
         ChartType::Line,
         vec![named("S", &[1.0, 3.0, 2.0], "123456")],
     );
-    line_chart.series[0].color_stated = false;
+    unstate(&mut line_chart.series[0]);
     line_chart.theme_accents = non_office_theme();
     let (labels, colours) = legend(&line_chart);
     assert_eq!(labels, ["A", "B", "C"]);
@@ -107,9 +110,7 @@ fn the_legend_lists_points_when_they_vary() {
             named("Q", &[3.0, 2.0, 1.0], "222222"),
         ],
     );
-    for one in &mut doughnut.series {
-        one.color_stated = false;
-    }
+    doughnut.series.iter_mut().for_each(unstate);
     assert_eq!(legend(&doughnut).0, ["A", "B", "C"]);
     doughnut.vary_colors = Some(false);
     assert_eq!(legend(&doughnut).0, ["P", "Q"]);
@@ -128,8 +129,10 @@ fn every_ring_of_a_varying_doughnut_takes_the_colours_of_the_categories() {
                 named("Q", &[3.0, 2.0, 1.0], "222222"),
             ],
         );
-        c.series[0].color_stated = false;
-        c.series[1].color_stated = stated;
+        unstate(&mut c.series[0]);
+        if !stated {
+            unstate(&mut c.series[1]);
+        }
         c.vary_colors = vary;
         c.theme_accents = non_office_theme();
         let items = Rig::default().draw(&c, W, H);
@@ -159,7 +162,7 @@ fn a_varying_line_colours_its_segments_unless_its_line_is_stated() {
         let build = |stated: bool| {
             let mut c = chart_data(chart_type, vec![named("S", &[1.0, 3.0, 2.0], "654321")]);
             c.series[0].x_values = Some(vec![1.0, 2.0, 3.0]);
-            c.series[0].color_stated = false;
+            unstate(&mut c.series[0]);
             c.scatter_style = Some(ScatterStyle::LineMarker);
             c.radar_style = Some(RadarStyle::Marker);
             c.theme_accents = non_office_theme();
@@ -190,18 +193,16 @@ fn a_varying_line_colours_its_segments_unless_its_line_is_stated() {
 fn a_filled_radar_is_filled_in_one_colour() {
     let stated_line = line(r#"<a:ln><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
     let build = |vary: Option<bool>, lined: bool, stated_fill: bool| {
-        let mut c = chart_data(
-            ChartType::Radar,
-            vec![named("S", &[1.0, 3.0, 2.0], "654321")],
-        );
-        c.series[0].color_stated = stated_fill;
-        c.radar_style = Some(RadarStyle::Filled);
+        let mut c = filled_radar(vec![named("S", &[1.0, 3.0, 2.0], "654321")]);
+        if !stated_fill {
+            unstate(&mut c.series[0]);
+        }
         c.theme_accents = non_office_theme();
         c.vary_colors = vary;
         if lined {
             c.series[0].look.line = Some(&stated_line);
         }
-        Rig::default().draw(&c, W, H)
+        Rig::default().draw(&dealt(c), W, H)
     };
     for vary in [None, Some(false)] {
         for stated_fill in [false, true] {
@@ -209,7 +210,8 @@ fn a_filled_radar_is_filled_in_one_colour() {
             let lined = build(vary, true, stated_fill);
             for items in [&plain, &lined] {
                 let areas: Vec<String> = fills(items).iter().map(hex).collect();
-                assert_eq!(areas, ["654321"], "{vary:?}, {stated_fill}");
+                let colour = if stated_fill { "654321" } else { "C00000" };
+                assert_eq!(areas, [colour], "{vary:?}, {stated_fill}");
             }
             assert!(line_colours(&plain).is_empty(), "{vary:?}, {stated_fill}");
             assert!(paths(&lined).iter().any(|d| {
@@ -347,28 +349,26 @@ fn a_stated_minimum_and_maximum_replace_the_computed_scale() {
     );
 }
 
+/// PowerPoint 16.114 drew a minor tick mark at every minor unit, one under each major mark too
+/// (`testing/powerpoint-probes/chart-styles`, `left`).
 #[test]
 fn a_minor_unit_adds_its_own_tick_marks() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0], "FF0000")]);
-    // A styled chart, whose gridlines are not the 0.75 px black ones.
-    c.style = Some(2);
-    let thin = |c: &ChartData<'_>| {
-        paths(&Rig::default().draw(c, W, H))
-            .iter()
-            .filter(|d| d.stroke.is_some_and(|(_, w)| near(w, 0.75, 1e-9)))
-            .count()
+    let lines = |c: &mut ChartData<'_>, minor: TickMark| {
+        c.value_axis = Some(ChartAxis {
+            delete: Some(false),
+            min: Some(0.0),
+            max: Some(10.0),
+            major_unit: Some(5.0),
+            minor_unit: Some(1.0),
+            minor_tick_mark: Some(minor),
+            ..ChartAxis::default()
+        });
+        let drawn = paths(&Rig::default().draw(c, W, H));
+        drawn.iter().filter(|d| d.stroke.is_some()).count()
     };
-    assert_eq!(thin(&c), 0);
-    c.value_axis = Some(ChartAxis {
-        delete: Some(false),
-        min: Some(0.0),
-        max: Some(10.0),
-        major_unit: Some(5.0),
-        minor_unit: Some(1.0),
-        minor_tick_mark: Some(TickMark::Out),
-        ..ChartAxis::default()
-    });
-    assert_eq!(thin(&c), 8);
+    let unmarked = lines(&mut c, TickMark::None);
+    assert_eq!(lines(&mut c, TickMark::Out) - unmarked, 11);
 }
 
 #[test]

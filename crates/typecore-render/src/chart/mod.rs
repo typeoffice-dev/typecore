@@ -7,7 +7,6 @@
 //! `drawn::label`) with the measurer the page's text is drawn with, so a label measured
 //! to fit is the label drawn.
 
-mod bar_bevel;
 mod cartesian;
 pub mod chartex;
 mod combo;
@@ -157,7 +156,7 @@ pub fn draw<'a>(
         linked: r.linked,
         pictures: &r.pictures,
     };
-    let style = StyleLook::read(&data, &paints, schemes.formats)?;
+    let style = StyleLook::read(&data, &paints, &schemes)?;
     let theme = chart_theme(&data, &style, &palette)?;
     let script = script_fonts(&schemes);
     let fonts = r.text.as_ref().map(|t| t.fonts);

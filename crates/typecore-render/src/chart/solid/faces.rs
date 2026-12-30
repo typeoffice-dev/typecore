@@ -170,10 +170,19 @@ pub(super) fn draw(
             width: space.line_width(line.width, &face.corners),
             ..line
         });
+        let edged = line.is_some();
         let line = line.or(seam);
         let fill = face.fill.as_ref();
         let env = &chart.env;
-        out.extend(env.path_item_as_stated(path.finish()?, fill, line.as_ref())?);
+        let mut drawn = env.path_item_as_stated(path.finish()?, fill, line.as_ref())?;
+        // The gradient of a seam is the face's own run.
+        if !edged
+            && let Some(Item::Path(face)) = &mut drawn
+            && let (Some(fill), Some(seam)) = (&face.fill, &mut face.stroke)
+        {
+            seam.paint = fill.paint.clone();
+        }
+        out.extend(drawn);
     }
     Ok(out)
 }

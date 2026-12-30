@@ -7,8 +7,8 @@ use typecore_model::chart::ChartSeries;
 use crate::chart::context::{Chart, Env};
 use crate::chart::paint::rect_path;
 use crate::chart::scale::Rect;
+use crate::effects;
 use crate::effects::spec::{EffectList, EffectsSpec};
-use crate::effects::{self, items_bbox};
 use crate::error::RenderError;
 use crate::transform::Frame;
 
@@ -47,20 +47,6 @@ fn listed(list: EffectList) -> Option<EffectsSpec> {
     (!list.is_empty()).then(|| EffectsSpec::List(Box::new(list)))
 }
 
-/// The effects of a series' own list that PowerPoint draws round its line and under it: the outer
-/// shadow, the preset shadow and the glow. An effect graph is drawn whole under the line.
-fn under_effects(effects: &EffectsSpec) -> Option<EffectsSpec> {
-    let EffectsSpec::List(list) = effects else {
-        return Some(effects.clone());
-    };
-    listed(EffectList {
-        outer_shadow: list.outer_shadow.clone(),
-        preset_shadow: list.preset_shadow.clone(),
-        glow: list.glow,
-        ..EffectList::default()
-    })
-}
-
 /// What `effects` draw with a shape itself: its inner shadow, its soft edge, its blur and its fill
 /// overlay, and the preset shadow and the reflection too, which lie over the shapes drawn before it and
 /// which its key shows as well. An inner shadow and an overlay lie on a fill alone, and the preset shadow
@@ -82,6 +68,17 @@ pub(crate) fn body_effects(effects: &EffectsSpec, filled: bool) -> Option<Effect
     })
 }
 
+/// `effects` without its preset shadow.
+pub(crate) fn without_preset(effects: EffectsSpec) -> Option<EffectsSpec> {
+    let EffectsSpec::List(list) = effects else {
+        return Some(effects);
+    };
+    listed(EffectList {
+        preset_shadow: None,
+        ..*list
+    })
+}
+
 /// The preset shadow of `effects`.
 pub(crate) fn preset_effects(effects: &EffectsSpec) -> Option<EffectsSpec> {
     let EffectsSpec::List(list) = effects else {
@@ -91,17 +88,6 @@ pub(crate) fn preset_effects(effects: &EffectsSpec) -> Option<EffectsSpec> {
         preset_shadow: list.preset_shadow.clone(),
         ..EffectList::default()
     })
-}
-
-/// Whether a shadow of `effects` scales or skews its silhouette.
-fn transformed(effects: &EffectsSpec) -> bool {
-    match effects {
-        EffectsSpec::List(list) => list
-            .outer_shadow
-            .as_ref()
-            .is_some_and(|sh| sh.scale != (1.0, 1.0) || sh.skew.0 != 0.0 || sh.skew.1 != 0.0),
-        EffectsSpec::Dag(_) => false,
-    }
 }
 
 /// `items` moved so that `rect`'s corner is their origin.
@@ -173,86 +159,58 @@ impl Env<'_> {
     }
 }
 
-impl Chart<'_, '_> {
-    /// The series' own outer shadow and glow ([`under_effects`]) of `content`, its line or
-    /// slices, for the caller to put under the series; nothing where the series states
-    /// neither. A shadow that scales or skews is left to [`Chart::series_shadow_copies`]. The
-    /// content is not in it, so that the antialiased edge of a mark is drawn once.
-    pub(crate) fn series_under_layer(
-        &self,
-        series: &ChartSeries<'_>,
-        content: &[Item],
-    ) -> Result<Vec<Item>, RenderError> {
-        let Some(own) = self.env.effects(series.look.effects)? else {
-            return Ok(Vec::new());
-        };
-        let Some(mut under) = under_effects(&own) else {
-            return Ok(Vec::new());
-        };
-        if transformed(&under)
-            && let EffectsSpec::List(list) = &mut under
-        {
-            list.outer_shadow = None;
-            if list.is_empty() {
-                return Ok(Vec::new());
-            }
-        }
-        let Some(bounds) = items_bbox(content) else {
-            return Ok(Vec::new());
-        };
-        let (w, h) = (bounds.x + bounds.width, bounds.y + bounds.height);
-        self.env.under(&under, content, w, h)
-    }
-
-    /// The copies a series' own scaled or skewed outer shadow draws, one for each of
-    /// `pieces` (a mark and its box), for the caller to put under the series; nothing where
-    /// the series' shadow neither scales nor skews.
-    ///
-    /// Measured in PowerPoint 16.113.2's PDF export: a line series' shadow of `@sx @sy` 80%
-    /// at `ctr` was one picture of the whole line centred on the box of its points, 572.88
-    /// pt wide for a line 701.66 pt wide stroked 4 pt (80% of both, and the blur); a pie's
-    /// shadow of 80% at `ctr` was one picture per slice centred on that slice's own box,
-    /// and one flipped at `b` with `@kx` 20 degrees leaned each slice's copy from the
-    /// bottom of its own box.
-    pub(crate) fn series_shadow_copies(
-        &self,
-        series: &ChartSeries<'_>,
-        pieces: &[ShadowPiece],
-    ) -> Result<Vec<Item>, RenderError> {
-        let Some(EffectsSpec::List(list)) = self.env.effects(series.look.effects)? else {
-            return Ok(Vec::new());
-        };
-        let Some(shadow) = list.outer_shadow.clone() else {
-            return Ok(Vec::new());
-        };
-        let only = EffectsSpec::List(Box::new(EffectList {
-            outer_shadow: Some(shadow),
-            ..EffectList::default()
-        }));
-        if !transformed(&only) {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        for piece in pieces {
-            let r = piece.rect;
-            let body = vec![moved(piece.body.clone(), -r.x, -r.y)];
-            let copies = self.env.under(&only, &body, r.w, r.h)?;
-            if !copies.is_empty() {
-                out.push(moved(copies, r.x, r.y));
-            }
-        }
-        Ok(out)
-    }
+/// What the effects a series states draw under its line, apart from one another.
+#[derive(Default)]
+pub(crate) struct UnderLine {
+    /// Its shadow, for the caller to draw under the lines and the markers of every series.
+    pub shadow: Vec<Item>,
+    /// Its glow and its preset shadow, for the caller to draw right under the line.
+    pub glow: Vec<Item>,
 }
 
-/// A mark of a series and the box a transformed shadow's copy of it is anchored on. The two
-/// travel together because a copy anchored on another mark's box is drawn in the wrong
-/// place with nothing to show it.
-pub(crate) struct ShadowPiece {
-    /// The mark as drawn, in the drawing's frame.
-    pub body: Vec<Item>,
-    /// Its box, in the same frame.
-    pub rect: Rect,
+impl Chart<'_, '_> {
+    /// What the effects of `series` draw under its `line`, which runs `through` a box, its stroke left out.
+    ///
+    /// PowerPoint 16.114 for Mac drew the shadows of all series, each that of its line and of its markers,
+    /// before the first line (`testing/powerpoint-probes/chart-styles`, `lit`). A shadow that scales or
+    /// skews is a copy of the whole line anchored on its box, its stroke included: 16.113.2 drew one of
+    /// `@sx @sy` 80% at `ctr` as one picture of the whole line centred on the box of its points, 572.88 pt
+    /// wide for a line 701.66 pt wide stroked 4 pt (80% of both, and the blur), and a flattened copy of a
+    /// smoothed line 3.5 px lower than one anchored on the points alone.
+    pub(crate) fn under_line(
+        &self,
+        series: &ChartSeries<'_>,
+        line: &[Item],
+        through: (f64, f64, f64, f64),
+    ) -> Result<UnderLine, RenderError> {
+        let own = self.env.effects(series.look.effects)?;
+        let Some(own) = own.filter(|_| !line.is_empty()) else {
+            return Ok(UnderLine::default());
+        };
+        let px = self.series_line_px(series);
+        let (x, y) = (through.0 - px / 2.0, through.1 - px / 2.0);
+        let (w, h) = (through.2 + px, through.3 + px);
+        let body = [moved(line.to_vec(), -x, -y)];
+        let placed = |drawn: Vec<Item>| match drawn.is_empty() {
+            true => drawn,
+            false => vec![moved(drawn, x, y)],
+        };
+        let shadow = match shadow_effects(&own) {
+            Some(shadow) => self.env.shadowed(&shadow, &body, w, h)?,
+            None => Vec::new(),
+        };
+        let mut glow = Vec::new();
+        for effects in [preset_effects(&own), glow_effects(&own)]
+            .into_iter()
+            .flatten()
+        {
+            glow.extend(self.env.under(&effects, &body, w, h)?);
+        }
+        Ok(UnderLine {
+            shadow: placed(shadow),
+            glow: placed(glow),
+        })
+    }
 }
 
 /// `items` clipped to `rect`; nothing for no items.

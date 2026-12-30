@@ -4,7 +4,7 @@ use typecore_model::chart::{ChartAxis, ChartData, ChartDataTable, ChartSeries, T
 
 use super::{data_table, table_metrics};
 use crate::chart::layout::chart_layout;
-use crate::chart::rig::{Rig, line, near, segments};
+use crate::chart::rig::{Rig, line, near, paths, segments};
 
 fn chart<'a>(names: &[&str]) -> ChartData<'a> {
     ChartData {
@@ -105,9 +105,6 @@ fn a_table_of_a_hostile_chart_draws_a_bounded_number_of_cells() {
     let items = Rig::default().with(&c, |chart| {
         data_table(chart, &table, (100.0, 800.0), 300.0).expect("a table")
     });
-    assert!(
-        segments(&items).len() <= 300_000,
-        "{}",
-        segments(&items).len()
-    );
+    let ends: usize = paths(&items).iter().map(|path| path.points.len()).sum();
+    assert!(ends <= 2 * 300_000, "{ends}");
 }

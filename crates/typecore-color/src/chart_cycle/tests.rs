@@ -316,3 +316,34 @@ fn no_style_deals_the_accent_cycle() {
         );
     }
 }
+
+/// The slice of a pie of a pie that stands for its second plot takes the place past the last point and
+/// leaves the count as it is: PowerPoint 16.114 for Mac drew it in these colours behind five, seven and
+/// eight points, without a style and under styles 1 and 3, `dk1` being 1F2A44
+/// (`testing/powerpoint-probes/chart-styles`, `left`).
+#[test]
+fn the_entry_past_the_last_does_not_raise_the_count() {
+    let office = [
+        Rgb::new(0x44, 0x72, 0xC4),
+        Rgb::new(0xED, 0x7D, 0x31),
+        Rgb::new(0xA5, 0xA5, 0xA5),
+        Rgb::new(0xFF, 0xC0, 0x00),
+        Rgb::new(0x5B, 0x9B, 0xD5),
+        Rgb::new(0x70, 0xAD, 0x47),
+    ];
+    let dark = Rgb::new(0x1F, 0x2A, 0x44);
+    for (points, drew) in [
+        (5, ["70AD47", "DADBDC", "DCE1EF"]),
+        (7, ["F1A78A", "C9C9CC", "DCE1EF"]),
+        (8, ["BFBFBF", "ABACB0", "DCE1EF"]),
+    ] {
+        for (style, hex) in [None, Some(1), Some(3)].into_iter().zip(drew) {
+            let got = styled_chart_color(&office, dark, style, points, points).to_hex_upper();
+            assert_eq!(
+                got.trim_start_matches('#'),
+                hex,
+                "{points} points, style {style:?}"
+            );
+        }
+    }
+}

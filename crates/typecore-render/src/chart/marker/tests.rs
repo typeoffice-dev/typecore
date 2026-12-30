@@ -9,10 +9,9 @@ use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
 use super::{Marker, MarkerLook, auto_marker_pt, point_marker};
-use crate::chart::common::colors::automatic_color;
 use crate::chart::common::pt_px;
 use crate::chart::context::Chart;
-use crate::chart::rig::{Rig, colour, dealt, fills, hex, line, near, paths};
+use crate::chart::rig::{Rig, dealt, fills, hex, line, near, paths, unstate};
 use crate::test_support::xml;
 
 mod pictures;
@@ -25,12 +24,10 @@ fn marker<'a>(symbol: MarkerSymbol, size: Option<u32>) -> ChartMarker<'a> {
     }
 }
 
-/// A chart of `count` series under a theme whose first line style is `line_emu` wide, with
-/// three accents that are not Office's.
-fn chart<'a>(count: usize, line_emu: i64) -> ChartData<'a> {
+/// A chart of `count` series under a theme of three accents that are not Office's.
+fn chart<'a>(count: usize) -> ChartData<'a> {
     dealt(ChartData {
         series: vec![ChartSeries::default(); count],
-        theme_line_width: Some(line_emu),
         theme_accents: vec![
             Rgb::new(0xAA, 0xAA, 0xAA),
             Rgb::new(0xBB, 0xBB, 0xBB),
@@ -70,9 +67,9 @@ fn drawn(
 /// series as there are points, in one size; else every point takes that of its series.
 #[test]
 fn a_varied_point_takes_the_marker_of_the_series_in_its_place() {
-    let mut one = chart(1, 6_350);
+    let mut one = chart(1);
     one.series[0].values = vec![1.0; 11];
-    one.series[0].color_stated = false;
+    unstate(&mut one.series[0]);
     let looks = |c: &ChartData<'_>| -> Vec<MarkerLook> {
         Rig::default().with(c, |chart| {
             let series = &chart.series[0];
@@ -80,7 +77,7 @@ fn a_varied_point_takes_the_marker_of_the_series_in_its_place() {
             (0..11).map(|i| look.at(chart, series, i)).collect()
         })
     };
-    let many = chart(11, 6_350);
+    let many = chart(11);
     let of_series: Vec<MarkerLook> = Rig::default().with(&many, |chart| {
         let look = |i: usize| MarkerLook::of(chart, i, &chart.series[i]);
         (0..11).map(look).collect()
@@ -150,7 +147,7 @@ fn a_points_marker_is_completed_from_that_of_its_series() {
 
 #[test]
 fn automatic_symbols_run_in_powerpoints_order_and_wrap() {
-    let c = chart(11, 6_350);
+    let c = chart(11);
     let symbols: Vec<MarkerSymbol> = Rig::default().with(&c, |chart| {
         (0..11)
             .map(|i| MarkerLook::of(chart, i, &chart.series[i]).symbol)
@@ -174,101 +171,90 @@ fn automatic_symbols_run_in_powerpoints_order_and_wrap() {
     );
 }
 
-/// Measured: 3.84, 5.88, 6.84 and 9.12 pt on 0.75, 1.5, 2.25 and 3 pt lines; 7.98 pt halfway
-/// between the last two; 23.04 pt on 10 pt lines and no wider past them. Unstated lines
-/// three times a 1 pt first style are 3 pt, so a 9.12 pt square, 12.16 px across; a stated
-/// 6 pt line gives a 15 pt marker (20 px), style 9's 5 pt line a 12.96 pt one (17.28 px).
+/// The sizes PowerPoint for Mac drew on lines of each width, 16.113 but the widths of 2.5 and 3.5 pt and of
+/// none, which 16.114 drew. Unstated lines three times a 1 pt first style are 3 pt wide, so their markers 9
+/// pt; one that states 6 pt has markers of 15 pt, and style 9's 5 pt lines have ones of 13 pt.
 #[test]
 fn automatic_size_follows_the_series_line_width() {
-    for (line_pt, want, tolerance) in [
-        (0.5, 3.84, 1e-9),
-        (0.75, 3.84, 1e-9),
-        (1.5, 5.88, 1e-9),
-        (2.25, 6.84, 1e-9),
-        (2.625, 7.98, 0.01),
-        (3.0, 9.12, 1e-9),
-        (3.75, 9.96, 1e-9),
-        (6.0, 15.0, 1e-9),
-        (12.0, 23.04, 1e-9),
+    for (line_pt, want) in [
+        (0.0, 3.0),
+        (0.75, 4.0),
+        (1.25, 5.0),
+        (1.5, 6.0),
+        (2.25, 7.0),
+        (2.5, 8.0),
+        (3.0, 9.0),
+        (3.5, 10.0),
+        (3.75, 10.0),
+        (4.5, 12.0),
+        (5.0, 13.0),
+        (6.0, 15.0),
+        (7.5, 18.0),
+        (9.0, 21.0),
+        (10.0, 23.0),
     ] {
-        assert!(near(auto_marker_pt(line_pt), want, tolerance), "{line_pt}");
+        assert_eq!(auto_marker_pt(line_pt), want, "{line_pt}");
     }
-    let width = |c: &ChartData<'_>| fills(&drawn(&Rig::default(), c, 1, None))[0].bounds.width;
-    assert!(near(width(&chart(2, 12_700)), 12.16, 0.01));
+    let rig = Rig::with_lines(12_700);
+    let width = |c: &ChartData<'_>| fills(&drawn(&rig, c, 1, None))[0].bounds.width;
+    assert!(near(width(&chart(2)), pt_px(9.0), 0.01));
     let six = line(r#"<a:ln w="76200"/>"#);
-    let mut stated = chart(2, 12_700);
+    let mut stated = chart(2);
     stated.series[1].look.line = Some(&six);
-    assert!(near(width(&stated), 20.0, 0.01));
-    let mut styled = chart(2, 12_700);
+    assert!(near(width(&stated), pt_px(15.0), 0.01));
+    let mut styled = chart(2);
     styled.style = Some(9);
-    assert!(near(width(&styled), 17.28, 0.01));
+    assert!(near(width(&styled), pt_px(13.0), 0.01));
 }
 
-/// The flat and outlined styles fill an automatic marker, rows 17 to 24 outline it hollow,
-/// and rows 25 to 32 and 41 to 48 hide it; a stated symbol is drawn under every style, and
-/// a stated fill fills a marker a hollow style leaves open.
+/// Under a first line style that states no width a marker is 5 pt across in every row of the styles.
 #[test]
-fn the_style_row_fills_outlines_or_hides_automatic_markers() {
-    let styled = |style: Option<u32>| {
-        let mut c = chart(2, 9_525);
+fn a_marker_on_a_line_of_no_stated_width_is_five_points_across() {
+    let mut theme = Rig::with_lines(9_525);
+    let formats = theme.document.theme.theme_elements.as_deref_mut();
+    let formats = formats.and_then(|elements| elements.fmt_scheme.as_deref_mut());
+    let lines = formats.and_then(|formats| formats.ln_style_lst.as_deref_mut());
+    for line in &mut lines.expect("line styles").ln {
+        line.w = None;
+    }
+    for style in [None, Some(10), Some(26), Some(34), Some(42)] {
+        let mut c = chart(2);
         c.style = style;
-        dealt(c)
-    };
-    let colour_of = |style: Option<u32>| {
-        let c = automatic_color(&styled(style), 1, 2);
-        format!("{:02X}{:02X}{:02X}", c.rgb.r, c.rgb.g, c.rgb.b)
-    };
+        let drawn = drawn(&theme, &c, 1, None);
+        let width = fills(&drawn)[0].bounds.width;
+        assert!(near(width, pt_px(5.0), 0.01), "{style:?}: {width}");
+    }
+}
+
+/// Every style fills a marker in the colour of its series and rules it in it, 0.75 pt wide under the lines
+/// of the Office theme.
+#[test]
+fn every_style_fills_and_rules_a_marker_in_its_colour() {
     for style in [
         None,
         Some(1),
         Some(8),
         Some(9),
-        Some(16),
-        Some(33),
-        Some(40),
-    ] {
-        let items = drawn(&Rig::default(), &styled(style), 1, None);
-        assert!(
-            fills(&items).iter().any(|d| hex(d) == colour_of(style)),
+        Some(17),
+        Some(24),
+        Some(25),
+    ]
+    .into_iter()
+    .chain([Some(32), Some(33), Some(40), Some(41), Some(48)])
+    {
+        let mut c = chart(2);
+        c.style = style;
+        let c = dealt(c);
+        let color = c.series[1].automatic;
+        let items = drawn(&Rig::default(), &c, 1, None);
+        let square = &fills(&items)[0];
+        assert_eq!(
+            square.fill.map(|fill| fill.rgb),
+            Some(color.rgb),
             "{style:?}"
         );
+        assert_eq!(square.stroke, Some((color, 1.0)), "{style:?}");
     }
-    for style in [17, 20, 24] {
-        let items = drawn(&Rig::default(), &styled(Some(style)), 1, None);
-        let all = paths(&items);
-        assert!(all.iter().all(|d| d.fill.is_none()), "{style}");
-        let want = colour(&colour_of(Some(style))).rgb;
-        assert!(
-            all.iter()
-                .any(|d| d.stroke.is_some_and(|(c, _)| c.rgb == want)),
-            "{style}"
-        );
-    }
-    for style in [25, 26, 32, 41, 48] {
-        assert!(
-            drawn(&Rig::default(), &styled(Some(style)), 1, None).is_empty(),
-            "{style}"
-        );
-    }
-    let circle = marker(MarkerSymbol::Circle, None);
-    assert!(
-        paths(&drawn(&Rig::default(), &styled(Some(26)), 1, Some(&circle)))
-            .iter()
-            .any(|d| d.curved)
-    );
-    let blue = xml::<a::SolidColorFillProperties>(
-        r#"<a:solidFill><a:srgbClr val="123456"/></a:solidFill>"#,
-    );
-    let mut filled = marker(MarkerSymbol::Circle, None);
-    filled.look = Some(ShapeLook {
-        fill: Some(Fill::Solid(&blue)),
-        ..ShapeLook::default()
-    });
-    assert!(
-        fills(&drawn(&Rig::default(), &styled(Some(17)), 1, Some(&filled)))
-            .iter()
-            .any(|d| hex(d) == "123456")
-    );
 }
 
 /// The second of three series: accent 2, outlined in it as wide as the chart's unstated
@@ -276,25 +262,26 @@ fn the_style_row_fills_outlines_or_hides_automatic_markers() {
 /// colour too.
 #[test]
 fn an_unstated_marker_takes_the_automatic_colour_and_outline() {
-    let items = drawn(&Rig::default(), &chart(3, 12_700), 1, None);
+    let rig = Rig::with_lines(12_700);
+    let items = drawn(&rig, &chart(3), 1, None);
     let square = &fills(&items)[0];
     assert_eq!(hex(square), "BBBBBB");
     let (stroke, width) = square.stroke.expect("an outline");
     assert_eq!(stroke.rgb, Rgb::new(0xBB, 0xBB, 0xBB));
     assert!(near(width, 1.33, 0.01));
     let circle = marker(MarkerSymbol::Circle, Some(9));
-    let items = drawn(&Rig::default(), &chart(3, 12_700), 2, Some(&circle));
+    let items = drawn(&rig, &chart(3), 2, Some(&circle));
     let disc = &fills(&items)[0];
     assert!(disc.curved && hex(disc) == "CCCCCC");
     assert!(near(disc.bounds.width, 12.0, 0.01));
 }
 
-/// 6.84 pt is 9.12 px: half 4.56. The star is an x and an upright; the dot a bar a fifth as
+/// 7 pt is 9.33 px: half 4.67. The star is an x and an upright; the dot a bar a fifth as
 /// tall as it is wide from the point to half the width on its right; the dash the same bar
 /// the full width.
 #[test]
 fn the_star_dot_and_dash_take_powerpoints_shapes() {
-    let c = chart(9, 9_525);
+    let c = chart(9);
     let star = paths(&drawn(&Rig::default(), &c, 4, None));
     // One path of three strokes, each a move and a line.
     let points: Vec<(f64, f64)> = star.iter().flat_map(|d| d.points.clone()).collect();
@@ -302,21 +289,21 @@ fn the_star_dot_and_dash_take_powerpoints_shapes() {
     let strokes: Vec<_> = points.chunks(2).collect();
     assert!(
         strokes.iter().any(|s| near(s[0].0, 100.0, 0.01)
-            && near(s[0].1, 95.44, 0.01)
-            && near(s[1].1, 104.56, 0.01)),
+            && near(s[0].1, 95.33, 0.01)
+            && near(s[1].1, 104.67, 0.01)),
         "{points:?}"
     );
     let dot = fills(&drawn(&Rig::default(), &c, 7, None))[0].bounds;
     assert!(
         near(dot.x, 100.0, 0.01)
-            && near(dot.y, 99.09, 0.01)
-            && near(dot.width, 4.56, 0.01)
-            && near(dot.height, 1.82, 0.01),
+            && near(dot.y, 99.07, 0.01)
+            && near(dot.width, 4.67, 0.01)
+            && near(dot.height, 1.87, 0.01),
         "{dot:?}"
     );
     let dash = fills(&drawn(&Rig::default(), &c, 8, None))[0].bounds;
     assert!(
-        near(dash.x, 95.44, 0.01) && near(dash.width, 9.12, 0.01) && near(dash.height, 1.82, 0.01),
+        near(dash.x, 95.33, 0.01) && near(dash.width, 9.33, 0.01) && near(dash.height, 1.87, 0.01),
         "{dash:?}"
     );
 }
@@ -326,7 +313,7 @@ fn the_star_dot_and_dash_take_powerpoints_shapes() {
 /// stated the place in the list decides.
 #[test]
 fn a_stated_series_index_picks_the_symbol_and_colour() {
-    let mut c = chart(3, 9_525);
+    let mut c = chart(3);
     for (s, idx) in c.series.iter_mut().zip([2, 0, 1]) {
         s.index = Some(idx);
     }
@@ -362,14 +349,14 @@ fn a_stated_series_index_picks_the_symbol_and_colour() {
             MarkerSymbol::Diamond
         ]
     );
-    assert_eq!(looks(&chart(3, 9_525))[2].0, MarkerSymbol::Triangle);
+    assert_eq!(looks(&chart(3))[2].0, MarkerSymbol::Triangle);
 }
 
 #[test]
 fn a_legend_key_caps_the_marker() {
-    let c = chart(2, 12_700);
+    let c = chart(2);
     let width = |most: f64| {
-        let items = of_marker(&Rig::default(), &c, 1, None, |chart, marker| {
+        let items = of_marker(&Rig::with_lines(12_700), &c, 1, None, |chart, marker| {
             marker
                 .within(most)
                 .drawn(chart, (0.0, 0.0))
@@ -392,7 +379,7 @@ fn a_marker_without_a_fill_keeps_its_outline() {
         }),
         ..marker(MarkerSymbol::Square, Some(24))
     };
-    let items = drawn(&Rig::default(), &chart(1, 9_525), 0, Some(&stated));
+    let items = drawn(&Rig::default(), &chart(1), 0, Some(&stated));
     assert!(fills(&items).is_empty());
     let outlines: Vec<_> = paths(&items)
         .iter()

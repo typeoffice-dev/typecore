@@ -1,12 +1,13 @@
 //! One data label as it is drawn: its lines broken to the room they have, the box they take, where that
 //! stands against the mark it names, and the leader line back to the mark.
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, Group, Item, Path, PathBuilder};
 use typecore_model::chart::stated_turn;
 use typecore_text::chart::ChartText;
 use typecore_text::drawn::label::Anchor;
 
+use super::axis::joining_line;
 use super::breaks::most_that_fit;
 use super::label_key::LabelKey;
 use super::labels::PointLabel;
@@ -16,18 +17,11 @@ use crate::chart::context::Chart;
 use crate::chart::label_place::{
     Host, LINES_DROP, LabelBox, LabelGeom, LeaderWay, Outside, Placed, SliceLeader, place,
 };
-use crate::chart::paint::{line_or, segment};
+use crate::chart::paint::segment;
 use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::text::measured;
 use crate::error::RenderError;
 
-/// A leader line's colour and width where `c:leaderLines` states none: black at 0.5 pt, as
-/// PowerPoint 16.113 for Mac drew a pie's (`chart-text.pptx` slide 13); the leader line of
-/// a label of any other chart grey at 0.75 px.
-const LEADER_LINE: Rgb = Rgb::new(0, 0, 0);
-const LEADER_LINE_PX: f64 = 0.67;
-const OTHER_LEADER_LINE: Rgb = Rgb::new(0xA6, 0xA6, 0xA6);
-const OTHER_LEADER_LINE_PX: f64 = 0.75;
 /// The length of the level stroke, px.
 const LEADER_TAIL: f64 = 6.1;
 
@@ -206,13 +200,8 @@ impl<'e> LaidLabel<'e> {
         }
         let leader = self.label.labels.leader_lines.as_ref();
         let slice = self.host.slice_leader();
-        let (colour, width) = if slice.is_some() {
-            (LEADER_LINE, LEADER_LINE_PX)
-        } else {
-            (OTHER_LEADER_LINE, OTHER_LEADER_LINE_PX)
-        };
-        let stated = chart.env.drawn_outline(leader.and_then(|l| l.line))?;
-        let line = line_or(stated.as_ref(), ResolvedColor::opaque(colour), width);
+        let stated = chart.env.outline(leader.and_then(|l| l.line))?;
+        let line = joining_line(chart, stated.as_ref());
         let path = match (self.line, slice) {
             (Some(way), _) => strokes(way)?,
             (None, Some(slice)) => strokes(self.way_from(&slice))?,

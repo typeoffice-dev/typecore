@@ -12,15 +12,17 @@ use crate::chart::common::axis::{axis_text, cut_at_frame};
 use crate::chart::common::blanks::{Run, joined, runs};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
+use crate::chart::common::effects::UnderLine;
 use crate::chart::common::labels::{PointFacts, PointFormats, resolve_series_data_labels};
 use crate::chart::common::numbers::Written;
-use crate::chart::common::stroke::{LineShape, SeriesLine};
+use crate::chart::common::smooth::line_box;
+use crate::chart::common::stroke::{LaidLine, LineShape, SeriesLine};
 use crate::chart::common::values::TickNumbers;
 use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
 use crate::chart::dress::{Cast, Dresses, Figure};
 use crate::chart::label_place::Host;
-use crate::chart::marker::Markers;
+use crate::chart::marker::{Markers, StandingMarkers};
 use crate::chart::paint::polygon;
 use crate::chart::scale::{AutoRange, AxisScale, MAX_INTERVALS, Padding, build_scale, draws_nth};
 use crate::error::RenderError;
@@ -151,28 +153,37 @@ pub(crate) fn radar_chart(
         .map(|(index, series)| Placed::on(&web, &scale, index, series))
         .collect();
     let mut out = web.rings(chart, &scale)?;
+    // The shadows of all areas and of all markers lie under every area and every line.
     if chart.radar_style == Some(RadarStyle::Filled) {
-        // The shadows of all areas lie under every area.
-        let mut areas = Vec::new();
+        let (mut areas, mut symbols) = (Vec::new(), Vec::new());
         for placed in &all {
             let area = placed.area(chart)?;
             out.extend(placed.shown(chart, plot, "h", area.shadow)?);
             areas.extend(placed.shown(chart, plot, "", area.shape)?);
+            // A stated symbol is drawn on a filled radar as well.
+            if placed.states_symbol() {
+                let markers = placed.markers(chart, frame)?;
+                out.extend(markers.shadows);
+                symbols.extend(markers.glows);
+                symbols.extend(markers.bodies);
+            }
         }
         out.extend(areas);
         out.extend(web.spokes(chart)?);
-        for placed in &all {
-            // A stated symbol is drawn on a filled radar as well.
-            if placed.states_symbol() {
-                out.extend(placed.markers(chart, frame)?);
-            }
-        }
+        out.extend(symbols);
     } else {
         out.extend(web.spokes(chart)?);
+        let mut lined = Vec::new();
         for placed in &all {
-            out.extend(placed.line(chart, plot)?);
-            out.extend(placed.markers(chart, frame)?);
+            let line = placed.line(chart, plot)?;
+            let markers = placed.markers(chart, frame)?;
+            out.extend(line.shadow);
+            out.extend(markers.shadows);
+            lined.extend(markers.glows);
+            lined.extend(line.drawn);
+            lined.extend(markers.bodies);
         }
+        out.extend(lined);
     }
     for placed in &all {
         out.extend(placed.labels(chart, &web, frame)?);
@@ -209,7 +220,7 @@ impl<'c, 'e> Placed<'c, 'e> {
         match polygon(&corners)? {
             Some(path) => {
                 let dresses = Dresses::of(chart, self.series)?;
-                chart.cast(dresses.whole(), Figure::Closed(path))
+                chart.cast(dresses.whole(), Figure::Path(path))
             }
             None => Ok(Cast::default()),
         }
@@ -220,7 +231,7 @@ impl<'c, 'e> Placed<'c, 'e> {
         &self,
         chart: &Chart<'_, '_>,
         plot: (f64, f64, f64, f64),
-    ) -> Result<Vec<Item>, RenderError> {
+    ) -> Result<LaidLine, RenderError> {
         let straight = LineShape {
             smooth: false,
             apart: false,
@@ -228,12 +239,22 @@ impl<'c, 'e> Placed<'c, 'e> {
         let runs = outline(chart, self.series, &self.places);
         let pieces =
             SeriesLine::of(chart, self.series)?.through(chart, self.series, &runs, straight)?;
-        let line = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
-        self.shown(chart, plot, "", line)
+        let line: Vec<Item> = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
+        let corners: Vec<(f64, f64)> = self.places.iter().flatten().copied().collect();
+        let under = match line_box(&corners, false) {
+            Some(through) => chart.under_line(self.series, &line, through)?,
+            None => UnderLine::default(),
+        };
+        let mut drawn = self.shown(chart, plot, "g", under.glow)?;
+        drawn.extend(self.shown(chart, plot, "", line)?);
+        Ok(LaidLine {
+            shadow: self.shown(chart, plot, "h", under.shadow)?,
+            drawn,
+        })
     }
 
-    /// `drawn` of the whole series, its part `suffix`, as the plot shows it. PowerPoint 16.114 for Mac cut the lines and the areas
-    /// of a radar chart as it cuts those of every chart, and drew the markers whole
+    /// `drawn` of the whole series, its part `suffix`, as the plot shows it. PowerPoint 16.114 for Mac cut
+    /// the lines and the areas of a radar chart as it cuts those of every chart, and drew the markers whole
     /// (`testing/powerpoint-probes/chart-drawing`, `radars`).
     fn shown(
         &self,
@@ -258,16 +279,21 @@ impl<'c, 'e> Placed<'c, 'e> {
     /// the vertices of `standard` and `marker` radars whose series state no symbol (a diamond, a square
     /// and a triangle for three series, filled, outlined and sized as a line chart's), and none on a
     /// `filled` radar. A point past the rim has none, and one is cut at the sides of the frame.
-    fn markers(&self, chart: &Chart<'_, 'e>, frame: (f64, f64)) -> Result<Vec<Item>, RenderError> {
+    fn markers(
+        &self,
+        chart: &Chart<'_, 'e>,
+        frame: (f64, f64),
+    ) -> Result<StandingMarkers, RenderError> {
         let markers = Markers::of(chart, self.index, self.series)?;
-        let mut out = Vec::new();
+        let mut out = StandingMarkers::default();
         for (i, (place, at)) in self.places.iter().zip(&self.outs).enumerate() {
             let Some(place) = place.filter(|_| at.is_some_and(|at| at <= 1.0 + RIM_WITHIN)) else {
                 continue;
             };
             let marker = markers.point(i)?;
-            let drawn = cut_at_frame(marker.drawn(chart, place)?, place, marker.reach(), frame)?;
-            out.extend(chart.env.mark(self.index, Some(i), "", drawn)?);
+            let mut cast = marker.cast(chart, place)?;
+            cast.body = cut_at_frame(cast.body, place, marker.reach(), frame)?;
+            out.push(chart, (self.index, i), cast)?;
         }
         Ok(out)
     }

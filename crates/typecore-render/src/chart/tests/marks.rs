@@ -54,7 +54,7 @@ fn category_gridlines_stand_on_the_slot_boundaries_and_middles() {
         c.chart_type = chart_type;
         let drawn: Vec<_> = segments(&Rig::default().draw(&c, W, H))
             .into_iter()
-            .filter(|l| l.4 == "000000" || l.4 == "B7B7B7")
+            .filter(|l| l.4 == "000000" || l.4 == "BCBCBC")
             .collect();
         assert!(
             drawn
@@ -80,7 +80,7 @@ fn category_gridlines_stand_on_the_slot_boundaries_and_middles() {
             "{chart_type:?} {bar_direction:?}"
         );
         assert_eq!(
-            shares("B7B7B7"),
+            shares("BCBCBC"),
             [0.125, 0.375, 0.625, 0.875],
             "{chart_type:?} {bar_direction:?}"
         );
@@ -227,12 +227,12 @@ fn category_tick_marks_stand_on_the_ticks_and_between() {
         .expect("a mark");
     let left = f64::midpoint(longest.1, longest.2);
     assert_eq!(
-        at(&drawn, left, major, -major),
+        at(&drawn, left, -major, major),
         [0.0, 0.25, 0.5, 0.75, 1.0],
         "{drawn:?}"
     );
     assert_eq!(
-        at(&drawn, left, 0.0, -minor),
+        at(&drawn, left, -minor, 0.0),
         [0.125, 0.375, 0.625, 0.875, 1.0],
         "{drawn:?}"
     );

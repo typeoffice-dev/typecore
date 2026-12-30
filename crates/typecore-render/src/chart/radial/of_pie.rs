@@ -7,11 +7,11 @@ use typecore_draw::Item;
 use typecore_model::chart::{ChartData, OfPieSplitType, OfPieType};
 
 use super::wedge;
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
+use crate::chart::common::axis::joining_line;
 use crate::chart::common::blanks::total;
 use crate::chart::context::Chart;
 use crate::chart::dress::{Dresses, Figure};
-use crate::chart::paint::{line_or, segment};
+use crate::chart::paint::segment;
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -184,7 +184,7 @@ pub(crate) fn of_pie_chart(
     for &(i, val) in &primary {
         let sweep = (val / total) * 2.0 * PI;
         let slice = wedge(g.cx, g.cy, g.radius, angle, sweep)?;
-        piece(i, Some(i), Figure::Closed(slice))?;
+        piece(i, Some(i), Figure::Path(slice))?;
         angle += sweep;
     }
     let second_cx = g.second_x + g.second_w / 2.0;
@@ -206,7 +206,7 @@ pub(crate) fn of_pie_chart(
         for &(i, val) in &secondary {
             let sweep = (val / secondary_total) * 2.0 * PI;
             let slice = wedge(second_cx, g.cy, second_r, angle, sweep)?;
-            piece(i, Some(i), Figure::Closed(slice))?;
+            piece(i, Some(i), Figure::Path(slice))?;
             angle += sweep;
         }
     }
@@ -216,7 +216,7 @@ pub(crate) fn of_pie_chart(
         // background step of a pie of pie built by category (`testing/vrt/cases/playback-graphics`). It is
         // drawn after the pieces of the second plot (`testing/powerpoint-probes/chart-styles`, `told-2`).
         let other = wedge(g.cx, g.cy, g.radius, angle, other_sweep)?;
-        piece(series.values.len(), None, Figure::Closed(other))?;
+        piece(series.values.len(), None, Figure::Path(other))?;
     }
     // `c:serLines` joins the other slice to the second plot, under both and over their shadows: from each of the
     // other slice's two corners on the first pie's rim to the bar's corner on that side, or
@@ -226,11 +226,7 @@ pub(crate) fn of_pie_chart(
     // pie). A chart stating no `c:serLines` draws none.
     if let Some(lines) = chart.series_lines.as_ref() {
         let stated = chart.env.outline(lines.line)?;
-        let line = line_or(
-            stated.as_ref(),
-            unstated_line_color(chart),
-            unstated_line_px(chart),
-        );
+        let line = joining_line(chart, stated.as_ref());
         let corner = |angle: f64| {
             (
                 g.cx + g.radius * libm::cos(angle),

@@ -182,12 +182,13 @@ impl<'o, 'd, 'e> ValueAxes<'o, 'd, 'e> {
         }
     }
 
-    /// The gridlines of the axis up the plot, then of the one across.
+    /// The gridlines of the axis up the plot, then of the one across, with the border of the plot area over
+    /// them.
     pub(crate) fn grid(&self) -> Result<Vec<Item>, RenderError> {
         let (x, y, _, h) = self.plot;
         let mut out = value_axis_grid(self.up.0, (x, y, h), self.up.1)?;
         out.extend(value_axis_grid(self.across.0, (x, y, h), self.across.1)?);
-        Ok(out)
+        Ok(self.chart.bordered(out))
     }
 
     /// The axis lines with their tick marks.

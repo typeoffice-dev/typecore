@@ -268,14 +268,15 @@ fn up_down_bars_run_from_the_open_to_the_close_over_the_lines() {
 #[test]
 fn a_series_line_is_drawn_unless_its_line_is_hidden() {
     let hidden = line("<a:ln><a:noFill/></a:ln>");
+    // The second series draws in the second accent, which it states no other colour than.
     let lines = |c: &ChartData<'_>| {
-        stroked(&draw(c), "112233")
+        stroked(&draw(c), "ED7D31")
             .into_iter()
             .filter(|d| d.fill.is_none() && d.points.len() > 2)
             .collect::<Vec<_>>()
     };
-    assert!(lines(&stock(&HLC, &hidden)).is_empty());
-    let mut shown = stock(&HLC, &hidden);
+    let mut shown = dealt(stock(&HLC, &hidden));
+    assert!(lines(&shown).is_empty());
     shown.series[1].look.line = None;
     let drawn = lines(&shown);
     assert_eq!(drawn.len(), 1);

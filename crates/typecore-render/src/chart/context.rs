@@ -178,6 +178,9 @@ pub(crate) struct Chart<'d, 'e> {
     pub empty: EmptySlots,
     /// The lengths its value axes choose their automatic units by, as the layout found them.
     pub scales: ScaleRoom,
+    /// The border of its plot area where that stands over the gridlines of the chart, which draws it with
+    /// them ([`Self::bordered`]).
+    pub plot_border: Option<&'d Item>,
 }
 
 impl<'d, 'e> Chart<'d, 'e> {
@@ -192,6 +195,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             names: None,
             empty: EmptySlots::of(data, [None; 2]),
             scales: ScaleRoom::UNBOUNDED,
+            plot_border: None,
         }
     }
 
@@ -265,6 +269,26 @@ impl<'d, 'e> Chart<'d, 'e> {
     ) -> Result<Vec<Item>, RenderError> {
         let point = point.map(|point| self.stated_place(point));
         self.env.mark(series, point, suffix, items)
+    }
+
+    /// The same chart with `plot_border` drawn over its gridlines.
+    pub(crate) fn with_plot_border<'x>(&self, plot_border: Option<&'x Item>) -> Chart<'x, 'e>
+    where
+        'd: 'x,
+    {
+        Chart {
+            plot_border,
+            ..*self
+        }
+    }
+
+    /// All `gridlines` of the chart and the border of its plot area over them.
+    ///
+    /// PowerPoint 16.114 for Mac drew that border after the minor and the major gridlines and before the
+    /// columns (`testing/powerpoint-probes/chart-styles`, `left`).
+    pub(crate) fn bordered(&self, mut gridlines: Vec<Item>) -> Vec<Item> {
+        gridlines.extend(self.plot_border.cloned());
+        gridlines
     }
 
     /// The measurer the chart's text is laid out by.

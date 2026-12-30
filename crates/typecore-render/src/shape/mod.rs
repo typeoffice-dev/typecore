@@ -7,7 +7,7 @@
 mod body;
 pub mod face;
 mod growth;
-mod inset;
+pub(crate) mod inset;
 mod painted;
 mod past;
 mod staging;

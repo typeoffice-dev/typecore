@@ -3,10 +3,10 @@
 use typecore_draw::Item;
 use typecore_model::chart::ChartData;
 
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
+use crate::chart::common::axis::joining_line;
 use crate::chart::common::values::Stacking;
 use crate::chart::context::Chart;
-use crate::chart::paint::{line_or, segment};
+use crate::chart::paint::segment;
 use crate::error::RenderError;
 
 /// Where each bar of a bar chart ends: its extent across the category axis and the position
@@ -44,8 +44,10 @@ impl BarTips {
     /// series' bar in the next category, joining the bars' facing edges. Measured on
     /// `SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slides 7 to 10: PowerPoint draws them
     /// on stacked and percent-stacked bars of both directions, in a stated outline or the
-    /// chart's unstated line, and none on a clustered chart (slide 9). `horizontal` lays the
-    /// category axis down the plot.
+    /// chart's unstated line, and none on a clustered chart (slide 9). 16.114 drew those of a series in one
+    /// stroke, each from the later bar back, and ran a gradient over the box of all of them
+    /// (`testing/powerpoint-probes/chart-styles`, `ruled`). `horizontal` lays the category axis down the
+    /// plot.
     pub(crate) fn series_lines(
         &self,
         chart: &Chart<'_, '_>,
@@ -56,12 +58,8 @@ impl BarTips {
             return Ok(Vec::new());
         };
         let stated = chart.env.outline(lines.line)?;
-        let line = line_or(
-            stated.as_ref(),
-            unstated_line_color(chart),
-            unstated_line_px(chart),
-        );
-        let mut out = Vec::new();
+        let line = joining_line(chart, stated.as_ref());
+        let mut joining = Vec::new();
         for pair in row.windows(2) {
             let (Some(a), Some(b)) = (pair[0], pair[1]) else {
                 continue;
@@ -77,10 +75,9 @@ impl BarTips {
             } else {
                 (from, a.2, to, b.2)
             };
-            let joined = segment(x1, y1, x2, y2)?;
-            out.extend(chart.env.path_item(joined, None, line.as_ref())?);
+            joining.push(segment(x2, y2, x1, y1)?);
         }
-        Ok(out)
+        chart.env.stroked_at_once(joining, line.as_ref())
     }
 }
 

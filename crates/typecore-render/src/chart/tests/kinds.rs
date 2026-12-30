@@ -4,10 +4,12 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Item;
 use typecore_model::chart::{
-    AxisGroup, ChartAxis, ChartData, ChartLegend, ChartLines, ChartType, LegendPosition, RadarStyle,
+    AxisGroup, ChartAxis, ChartData, ChartLegend, ChartLines, ChartType, LegendPosition,
 };
 
-use crate::chart::rig::{Rig, chart_data, filled, line, numbers, paths, runs_of, series, stroked};
+use crate::chart::rig::{
+    Rig, chart_data, filled, filled_radar, line, numbers, paths, runs_of, series, stroked,
+};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -65,8 +67,7 @@ fn a_radar_draws_the_web_its_axes_state_and_an_outline() {
 
 #[test]
 fn a_filled_radar_covers_what_is_behind_it() {
-    let mut c = chart_data(ChartType::Radar, vec![series(&[1.0, 2.0, 3.0], "00AA00")]);
-    c.radar_style = Some(RadarStyle::Filled);
+    let c = filled_radar(vec![series(&[1.0, 2.0, 3.0], "00AA00")]);
     let areas = filled(&Rig::default().draw(&c, W, H), "00AA00");
     assert_eq!(areas.len(), 1);
     assert_eq!(areas[0].fill.map(|f| f.alpha), Some(1.0));

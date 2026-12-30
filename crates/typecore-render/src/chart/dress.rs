@@ -12,35 +12,31 @@
 //!   or dash. Where the style gives no border, a line without a fill draws none, and one with a fill and
 //!   no width is 0.75 pt wide.
 //! - A point with a `c:spPr` of its own takes what it leaves out from the style, not from its series.
-//! - An `a:sp3d` takes the place of the style's bevel, also one that states none, and is drawn under a
-//!   scene alone: the style's, or an `a:scene3d` beside it.
+//! - An `a:sp3d` takes the place of what the style raises, also one that raises nothing, and is drawn only
+//!   under a scene: the style's, or an `a:scene3d` beside it.
 
 use std::borrow::Cow;
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_model::chart::{ChartSeries, ChartType, ShapeLook};
+use typecore_model::chart::{ChartSeries, ShapeLook};
 use typecore_model::resolve::Fill;
-use typecore_model::schema::a;
 
-use super::common::axis::unstated_line_color;
 use super::common::colors::{automatic_color, places_vary, point_color, varies_by_point};
 use super::common::pt_px;
 use super::context::Chart;
-use super::paint::plain_line;
-use super::style::{ShapeStyle, shape_style, top_bevel};
+use super::paint::{UNSTATED_LINE_PT, line_or, plain_line};
+use super::style::{ShapeStyle, Shaped, scene_alone, shape_style};
 use crate::effects::spec::EffectsSpec;
 use crate::error::RenderError;
 use crate::spec::fill::Stop;
-use crate::spec::line::Compound;
+use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, GradientSpec, OutlineSpec, PatternSpec};
-use crate::three_d::spec::BevelSpec;
+use crate::three_d::spec::{ThreeD, scene_spec, shape_spec};
 
 mod drawn;
+mod raised;
 
-pub(crate) use self::drawn::{Cast, Figure, Shape};
-
-/// The width of a border that states none and has none from the chart's style, pt.
-const UNSTATED_BORDER_PT: f64 = 0.75;
+pub(crate) use self::drawn::{Cast, Dressed, Figure, Shape};
 
 /// What a shape is drawn in.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,9 +44,27 @@ pub(crate) struct Dress {
     pub fill: FillSpec,
     pub border: Option<OutlineSpec>,
     pub effects: Option<EffectsSpec>,
-    /// The top bevel of a shape under a scene, one of no width where it has none; `None` for a shape
-    /// under no scene, whose face takes no light.
-    pub bevel: Option<BevelSpec>,
+    /// The scene the shape is lit in and what it raises there; `None` for a shape under no scene, which is
+    /// drawn flat.
+    pub relief: Option<ThreeD>,
+}
+
+impl Dress {
+    /// Whether the shapes drawn in it are painted one after the other, each with its border over it.
+    /// PowerPoint 16.114 painted columns filled in one colour or in a pattern at once and ruled all of them
+    /// after that, and those filled with a gradient or a picture one by one
+    /// (`testing/powerpoint-probes/chart-styles`, `further`).
+    pub(crate) fn in_turn(&self) -> bool {
+        matches!(self.fill, FillSpec::Gradient(_) | FillSpec::Picture(_))
+    }
+
+    /// Whether a part of it runs on over the box of all shapes that are drawn in it as one: a gradient in
+    /// their border where they are ruled at once, or the scene that turns them.
+    pub(crate) fn runs_on(&self) -> bool {
+        let border = self.border.as_ref().filter(|_| !self.in_turn());
+        self.relief.is_some()
+            || border.is_some_and(|border| matches!(border.fill, LineFill::Gradient(_)))
+    }
 }
 
 /// What the shapes of one series are drawn in: one dress for the series, and one of its own for each
@@ -73,7 +87,7 @@ impl<'a, 'd, 'e> Dresses<'a, 'd, 'e> {
             chart,
             series,
             varies: varies_by_point(chart, series),
-            whole: chart.dress(series, &series.look, series.color, series.automatic)?,
+            whole: chart.dress(&series.look, series.color, series.automatic)?,
         })
     }
 
@@ -89,33 +103,35 @@ impl<'a, 'd, 'e> Dresses<'a, 'd, 'e> {
         !self.varies && own.is_none_or(|point| point.look.is_none())
     }
 
-    /// What the shape of point `index` is drawn in.
+    /// What the shape of point `index` is drawn in. Its automatic colour is that of its place where the
+    /// places vary, whatever fill the series states: PowerPoint 16.114 ruled the slices of a pie of style 34
+    /// each in its own, filled in one colour or not at all (`testing/powerpoint-probes/chart-styles`,
+    /// `parts-1` and `unfilled`).
     pub(crate) fn point(&self, index: u32) -> Result<Cow<'_, Dress>, RenderError> {
         let own = self.series.data_point(index);
         let color = point_color(self.chart, self.series, index);
-        let stated = own.and_then(|point| point.look);
-        if stated.is_none() && color == self.series.color {
-            return Ok(Cow::Borrowed(&self.whole));
-        }
-        let look = stated.unwrap_or(self.series.look);
         let automatic = if places_vary(self.chart) {
             automatic_color(self.chart, index as usize, self.series.values.len())
         } else {
             self.series.automatic
         };
-        let dress = self.chart.dress(self.series, &look, color, automatic)?;
-        Ok(Cow::Owned(dress))
+        let stated = own.and_then(|point| point.look);
+        if stated.is_none() && color == self.series.color && automatic == self.series.automatic {
+            return Ok(Cow::Borrowed(&self.whole));
+        }
+        let look = stated.unwrap_or(self.series.look);
+        Ok(Cow::Owned(self.chart.dress(&look, color, automatic)?))
     }
 
     /// What the bar of point `index`, one below nought, is drawn in where `c:invertIfNegative` turns it: a
     /// gradient run from its last colour to its first, a pattern in its two colours changed about and a
     /// picture as it is, whether the shape states them or the style; any other fill white, or in the
     /// colour that takes the place of a stated solid one ([`ChartSeries::inverted`]). A white bar without
-    /// a border is ruled in the text colour, 0.75 pt wide. A bar without a fill is left as it is, and so
-    /// are the effects and the bevel of every bar.
+    /// a border is ruled in the theme's dark colour, whichever the text takes, 0.75 pt wide. A bar without
+    /// a fill is left as it is, and so are the effects and the bevel of every bar.
     ///
-    /// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/chart-styles`, `parts-2`, `further`, `raised`
-    /// and `unfilled`).
+    /// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/chart-styles`, `parts-2`, `further`, `raised`,
+    /// `unfilled` and `turned-dark`).
     pub(crate) fn turned(&self, index: u32) -> Result<Dress, RenderError> {
         let own = self.series.data_point(index);
         let own = own.and_then(|point| Some((point.look?, point.inverted)));
@@ -135,10 +151,9 @@ impl<'a, 'd, 'e> Dresses<'a, 'd, 'e> {
                     dress.fill = FillSpec::Solid(color);
                 } else {
                     dress.fill = FillSpec::Solid(ResolvedColor::opaque(Rgb::new(0xFF, 0xFF, 0xFF)));
-                    let line = unstated_line_color(self.chart);
-                    dress
-                        .border
-                        .get_or_insert_with(|| plain_line(line, pt_px(UNSTATED_BORDER_PT)));
+                    let dark = self.chart.theme_dark_color.unwrap_or(Rgb::new(0, 0, 0));
+                    let line = plain_line(ResolvedColor::opaque(dark), pt_px(UNSTATED_LINE_PT));
+                    dress.border.get_or_insert(line);
                 }
             }
         }
@@ -160,95 +175,92 @@ impl Chart<'_, '_> {
     /// `automatic` the one it would take of itself.
     fn dress(
         &self,
-        series: &ChartSeries<'_>,
         look: &ShapeLook<'_>,
         color: ResolvedColor,
         automatic: ResolvedColor,
     ) -> Result<Dress, RenderError> {
-        let style = if self.styles_shapes_of(series) {
-            shape_style(self.data, automatic, &self.env.paints(), &self.env.schemes)?
-        } else {
-            ShapeStyle::default()
-        };
         let own = match look.fill {
-            Some(Fill::None) => Some(FillSpec::None),
             Some(Fill::Solid(_)) => Some(FillSpec::Solid(color)),
-            fill => self.shaded(fill)?,
+            fill => self.stated_fill(fill)?,
         };
+        let mut style = self.style_of(Shaped::Series, automatic)?;
+        style.fill.get_or_insert(FillSpec::Solid(color));
+        self.over_style(look, own, style)
+    }
+
+    /// What a shape that states `look` is drawn in: the fill `own`, and what the chart's style draws, `style`,
+    /// in the place of each part it leaves out.
+    pub(crate) fn over_style(
+        &self,
+        look: &ShapeLook<'_>,
+        own: Option<FillSpec>,
+        style: ShapeStyle,
+    ) -> Result<Dress, RenderError> {
         Ok(Dress {
-            fill: own.or(style.fill).unwrap_or(FillSpec::Solid(color)),
-            border: self.border(look.line, style.border)?,
+            fill: own.or(style.fill).unwrap_or(FillSpec::None),
+            border: line_or(self.env.outline(look.line)?.as_ref(), style.border.as_ref()),
             effects: match look.effects {
                 Some(own) => self.env.effects(Some(own))?,
                 None => style.effects,
             },
-            bevel: match look.solid {
-                Some(own) => (look.scene.is_some() || style.scene).then(|| top_bevel(own)),
-                None => style.bevel,
+            relief: match look.solid {
+                Some(own) => {
+                    let scene = look.scene.map(scene_spec);
+                    let scene = scene.or(style.relief.map(|relief| relief.scene));
+                    let shape = shape_spec(&self.env.paints(), own, None)?;
+                    scene.map(|scene| ThreeD {
+                        scene,
+                        shape,
+                        ..ThreeD::default()
+                    })
+                }
+                None => match (look.scene, style.relief) {
+                    (Some(scene), Some(relief)) => Some(ThreeD {
+                        scene: scene_spec(scene),
+                        ..relief
+                    }),
+                    (Some(scene), None) => scene_alone(scene),
+                    (None, relief) => relief,
+                },
             },
         })
     }
 
-    /// `fill` where it stands for more than one colour: a gradient, a pattern, or a picture whose bytes
-    /// the document holds.
-    pub(crate) fn shaded(&self, fill: Option<Fill<'_>>) -> Result<Option<FillSpec>, RenderError> {
-        let shades = fill.filter(|fill| {
-            matches!(
-                fill,
-                Fill::Gradient(_) | Fill::Pattern(_) | Fill::Picture(_)
-            )
-        });
-        let read = self.env.fill(shades)?;
-        Ok(read.filter(|spec| !matches!(spec, FillSpec::None)))
-    }
-
-    /// The border `line` states, what it leaves out as `style` draws it.
-    fn border(
+    /// What the chart's style draws of a shape whose automatic colour is `color`. A chart in black and white
+    /// alone has nothing of its style's but the borders of its markers and of its up and down bars.
+    pub(crate) fn style_of(
         &self,
-        line: Option<&a::LineProperties>,
-        style: Option<OutlineSpec>,
-    ) -> Result<Option<OutlineSpec>, RenderError> {
-        let Some(stated) = self.env.outline(line)? else {
+        shaped: Shaped,
+        color: ResolvedColor,
+    ) -> Result<ShapeStyle, RenderError> {
+        if self.three_d && shaped == Shaped::Series {
+            return Ok(ShapeStyle::default());
+        }
+        let style = shape_style(
+            self.data,
+            shaped,
+            color,
+            &self.env.paints(),
+            &self.env.schemes,
+        )?;
+        if !self.env.monochrome {
             return Ok(style);
-        };
-        if stated.no_fill {
-            return Ok(None);
         }
-        let mut border = match (stated.fill, style) {
-            (Some(fill), Some(style)) => OutlineSpec { fill, ..style },
-            (Some(fill), None) => OutlineSpec {
-                fill,
-                ..plain_line(
-                    ResolvedColor::opaque(Rgb::new(0, 0, 0)),
-                    pt_px(UNSTATED_BORDER_PT),
-                )
-            },
-            (None, Some(style)) => style,
-            (None, None) => return Ok(None),
-        };
-        if stated.width_stated {
-            border.width = stated.width;
-        }
-        if stated.dash_stated || stated.custom_dash.is_some() {
-            border.dash = stated.dash;
-            border.custom_dash = stated.custom_dash;
-        }
-        border.cap = stated.cap.or(border.cap);
-        if stated.join.is_some() {
-            border.join = stated.join;
-            border.miter_limit = stated.miter_limit;
-        }
-        if stated.compound != Compound::Single {
-            border.compound = stated.compound;
-        }
-        border.inset |= stated.inset;
-        Ok(Some(border))
+        Ok(ShapeStyle {
+            border: style.border.filter(|_| shaped != Shaped::Series),
+            ..ShapeStyle::default()
+        })
     }
 
-    /// Whether the chart's style draws the shapes of `series` in more than their colour.
-    fn styles_shapes_of(&self, series: &ChartSeries<'_>) -> bool {
-        let kind = series.sub_chart_type.unwrap_or(self.chart_type);
-        kind == ChartType::Bar && !self.three_d && !self.env.monochrome
+    /// The fill a shape states; `None` for one that states none, or a picture whose bytes the document does
+    /// not hold.
+    pub(crate) fn stated_fill(
+        &self,
+        fill: Option<Fill<'_>>,
+    ) -> Result<Option<FillSpec>, RenderError> {
+        let read = self.env.fill(fill)?;
+        let empty = matches!(fill, Some(Fill::None));
+        Ok(read.filter(|spec| empty || !matches!(spec, FillSpec::None)))
     }
 }
 

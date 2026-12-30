@@ -1,9 +1,7 @@
-//! An axis's tick labels, tick marks and gridlines, and the lines a chart states no
-//! outline for.
+//! An axis's tick labels, tick marks and gridlines, and the lines they are drawn in.
 
 use std::ptr;
 
-use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Item, Path};
 use typecore_model::chart::{ChartAxis, ChartType, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
@@ -11,9 +9,9 @@ use typecore_text::drawn::label::Anchor;
 pub(crate) use self::names::{AxisText, Stand, axis_text};
 pub(crate) use self::setting::{END_MARGIN, NameRoom, Names, RoundNames};
 pub(crate) use self::spokes::{AtSpoke, cut_at_frame};
+use super::UNSTATED_TICK_MARK;
 use super::numbers::Written;
 use super::values::TickNumbers;
-use super::{UNSTATED_TICK_MARK, pt_px};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::{AxisSides, labels_along_side};
 use crate::chart::paint::{Outline, line_or, segment};
@@ -23,77 +21,43 @@ use crate::chart::scale::{
 use crate::chart::snap;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
-use crate::spec::line::LineFill;
 
 pub(crate) mod names;
 mod setting;
 mod spokes;
 
-/// The colour of a line the chart states no outline for (an axis, its tick marks, a
-/// gridline, a series line joining an of-pie chart's plots): `tx1`. The built-in style does
-/// not change it: under a theme whose `dk1` is `7F0000` and whose first line style is 2 pt,
-/// PowerPoint 16.113.2 drew the gridlines, both axis lines and their tick marks `7F0000`
-/// 2 pt under every `c:style` from 1 to 48, as under none.
-pub(crate) fn unstated_line_color(chart: &Chart<'_, '_>) -> ResolvedColor {
-    ResolvedColor::opaque(chart.theme_text_color.unwrap_or(Rgb::new(0, 0, 0)))
-}
-
-/// The width, in points, of the theme's first line style, 0.75 pt for a chart that names
-/// none.
-pub(crate) fn theme_line_pt(chart: &Chart<'_, '_>) -> f64 {
-    chart
-        .theme_line_width
-        .filter(|w| *w > 0)
-        .map_or(0.75, |w| w as f64 / 12_700.0)
-}
-
-/// The width, px, of a line `chart` states no width for: the theme's first line style.
-/// PowerPoint 16.113 for Mac drew the axes, gridlines, marker outlines, hi-low lines and
-/// up-down bar outlines of a chart with no `c:style` 0.25, 0.5, 0.75, 1, 1.5 and 2 pt wide
-/// under first line styles of those widths.
-pub(crate) fn unstated_line_px(chart: &Chart<'_, '_>) -> f64 {
-    pt_px(theme_line_pt(chart))
-}
-
-/// An axis line or tick mark as `outline` states it, else the unstated default.
+/// The line of an axis, or of a tick mark on it, major or minor, whose `c:spPr` states `outline`: what that
+/// leaves out is the chart style's.
 pub(crate) fn axis_line(chart: &Chart<'_, '_>, outline: Option<&Outline>) -> Option<OutlineSpec> {
-    line_or(outline, unstated_line_color(chart), unstated_line_px(chart))
+    line_or(outline, chart.env.style.lines.axis.as_ref())
 }
 
-/// A major gridline's line. One stating no `c:spPr` is drawn in the unstated line colour.
+/// The line of what joins the points and the parts of a plot, whose `c:spPr` states `outline`: a drop line, a
+/// high-low line, a leader line, a trendline, a series line. What that leaves out is the chart style's.
+pub(crate) fn joining_line(
+    chart: &Chart<'_, '_>,
+    outline: Option<&Outline>,
+) -> Option<OutlineSpec> {
+    line_or(outline, chart.env.style.lines.joining.as_ref())
+}
+
+/// A major gridline's line, the chart style's where `axis` states none.
 pub(crate) fn major_gridline(
     chart: &Chart<'_, '_>,
     axis: Option<&ChartAxis<'_>>,
 ) -> Result<Option<OutlineSpec>, RenderError> {
     let stated = chart.env.outline(axis.and_then(|a| a.major_gridline))?;
-    Ok(line_or(
-        stated.as_ref(),
-        unstated_line_color(chart),
-        unstated_line_px(chart),
-    ))
+    Ok(axis_line(chart, stated.as_ref()))
 }
 
-/// The colour of a minor gridline in a chart whose theme names no line style: `tx1` black
-/// at a 50% tint under the Office 2007 first line style, as PowerPoint 16.113.2 drew it.
-const UNSTATED_MINOR_GRIDLINE: Rgb = Rgb::new(0xB7, 0xB7, 0xB7);
-
-/// A minor gridline's line. One stating no `c:spPr` is drawn in the line the style module
-/// worked out from the theme ([`crate::chart::style::StyleLook::minor_gridline`]), else
-/// B7B7B7 at the unstated width.
+/// A minor gridline's line, the chart style's where `axis` states none.
 pub(crate) fn minor_gridline(
     chart: &Chart<'_, '_>,
     axis: Option<&ChartAxis<'_>>,
 ) -> Result<Option<OutlineSpec>, RenderError> {
-    let theme = chart.env.style.minor_gridline.as_ref();
-    let fallback = theme
-        .and_then(|o| match &o.fill {
-            Some(LineFill::Solid(c)) => Some(*c),
-            _ => None,
-        })
-        .unwrap_or(ResolvedColor::opaque(UNSTATED_MINOR_GRIDLINE));
-    let fallback_px = theme.map_or_else(|| unstated_line_px(chart), |o| o.width);
     let stated = chart.env.outline(axis.and_then(|a| a.minor_gridline))?;
-    Ok(line_or(stated.as_ref(), fallback, fallback_px))
+    let style = chart.env.style.lines.minor_gridline.as_ref();
+    Ok(line_or(stated.as_ref(), style))
 }
 
 /// What a value axis's labels, marks and gridlines are drawn with.
@@ -321,28 +285,30 @@ pub(crate) fn value_axis_grid(
     let mut out = Vec::new();
     if opts.axis.is_some_and(|a| a.minor_gridlines) {
         let line = minor_gridline(chart, opts.axis)?;
+        let mut paths = Vec::new();
         for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
-            if let Some(path) = standing.gridline(standing.along(ratio).1)? {
-                out.extend(chart.env.path_item(path, None, line.as_ref())?);
-            }
+            paths.extend(standing.gridline(standing.along(ratio).1)?);
         }
+        out.extend(chart.env.stroked_at_once(paths, line.as_ref())?);
     }
     if opts.gridlines {
         let line = major_gridline(chart, opts.axis)?;
+        let mut paths = Vec::new();
         for (_, tick, ratio) in on_the_axis(scale, &scale.ticks) {
-            let path = standing.gridline(standing.along(ratio).1)?;
-            if let Some(path) = path.filter(|_| !under_axis_line(tick)) {
-                out.extend(chart.env.path_item(path, None, line.as_ref())?);
+            if !under_axis_line(tick) {
+                paths.extend(standing.gridline(standing.along(ratio).1)?);
             }
         }
+        out.extend(chart.env.stroked_at_once(paths, line.as_ref())?);
     }
     Ok(out)
 }
 
 /// The tick marks of the same axis, which PowerPoint draws with the axis lines
 /// (`testing/powerpoint-probes/chart-plot-area`, `axis-order` and `combo-order`: the value axis's crossing
-/// tick marks came after the columns and the areas in the PDF, with the axis lines). A deleted axis draws
-/// none.
+/// tick marks came after the columns and the areas in the PDF, with the axis lines): the minor ones, one at
+/// every minor unit and so under those of the major units too, then the major ones
+/// (`testing/powerpoint-probes/chart-styles`, `left`). A deleted axis draws none.
 pub(crate) fn value_axis_marks(
     scale: &AxisScale,
     (x, y, h): (f64, f64, f64),
@@ -356,26 +322,23 @@ pub(crate) fn value_axis_marks(
     let standing = Standing::of((x, y, opts.plot_w, h), &opts);
     let text = axis_text(chart, axis)?;
     let stated = chart.env.outline(axis.and_then(|a| a.line))?;
-    if !matches!(opts.tick_mark, TickMark::None) {
-        let line = axis_line(chart, stated.as_ref());
-        let skip = axis.and_then(|a| a.tick_mark_skip);
-        let reach = text.major_marks(opts.tick_mark);
-        for (index, _, ratio) in on_the_axis(scale, &scale.ticks) {
-            if draws_nth(index, skip) {
-                let mark = standing.mark(standing.along(ratio).1, reach)?;
-                out.extend(chart.env.path_item(mark, None, line.as_ref())?);
-            }
-        }
-    }
+    let line = axis_line(chart, stated.as_ref());
     let minor = axis.map(|a| a.minor_tick_mark.unwrap_or(UNSTATED_TICK_MARK));
     if let Some(minor) = minor.filter(|mark| !matches!(mark, TickMark::None)) {
-        // A minor tick mark keeps its thinner stroke in the same colour.
-        let line = line_or(stated.as_ref(), unstated_line_color(chart), 0.75);
         let reach = text.minor_marks(minor);
-        for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
-            let mark = standing.mark(standing.along(ratio).1, reach)?;
-            out.extend(chart.env.path_item(mark, None, line.as_ref())?);
-        }
+        let marks = on_the_axis(scale, &scale.minor_marks)
+            .map(|(_, _, ratio)| standing.mark(standing.along(ratio).1, reach));
+        let marks: Result<Vec<Path>, RenderError> = marks.collect();
+        out.extend(chart.env.stroked_at_once(marks?, line.as_ref())?);
+    }
+    if !matches!(opts.tick_mark, TickMark::None) {
+        let skip = axis.and_then(|a| a.tick_mark_skip);
+        let reach = text.major_marks(opts.tick_mark);
+        let marks = on_the_axis(scale, &scale.ticks)
+            .filter(|(index, _, _)| draws_nth(*index, skip))
+            .map(|(_, _, ratio)| standing.mark(standing.along(ratio).1, reach));
+        let marks: Result<Vec<Path>, RenderError> = marks.collect();
+        out.extend(chart.env.stroked_at_once(marks?, line.as_ref())?);
     }
     Ok(out)
 }

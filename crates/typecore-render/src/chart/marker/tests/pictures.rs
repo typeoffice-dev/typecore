@@ -35,7 +35,7 @@ fn a_picture_marker_is_as_large_as_its_picture() {
     let fill = xml::<a::BlipFillProperties>(
         r#"<a:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>"#,
     );
-    let c = chart(1, 9_525);
+    let c = chart(1);
     let shown = |rig: &Rig, size: Option<u32>, most: f64| {
         of_marker(
             rig,
@@ -89,7 +89,7 @@ fn a_picture_marker_without_a_picture_draws_nothing() {
     let red = xml::<a::SolidColorFillProperties>(
         r#"<a:solidFill><a:srgbClr val="C00000"/></a:solidFill>"#,
     );
-    let c = chart(1, 9_525);
+    let c = chart(1);
     for fill in [None, Some(Fill::None), Some(Fill::Solid(&red))] {
         let stated = ChartMarker {
             look: Some(ShapeLook {
@@ -117,7 +117,7 @@ fn a_tiled_picture_covers_the_marker_whole() {
             fill: Some(Fill::Picture(&fill)),
             ..ShapeLook::default()
         });
-        let items = drawn(&rig, &chart(1, 9_525), 0, Some(&tiled));
+        let items = drawn(&rig, &chart(1), 0, Some(&tiled));
         let mut cells = Vec::new();
         for item in &items {
             item.visit(&mut |item| {

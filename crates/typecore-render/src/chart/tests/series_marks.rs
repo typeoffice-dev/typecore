@@ -54,7 +54,8 @@ fn run_width_last(items: &[Item], text: &str) -> f64 {
 /// and one stating `w="38100"` (3 pt) 4 px wide, in line and scatter charts alike.
 #[test]
 fn a_series_line_draws_at_its_stated_width() {
-    let three_pt = line(r#"<a:ln w="38100"/>"#);
+    let three_pt =
+        line(r#"<a:ln w="38100"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>"#);
     for chart_type in [ChartType::Line, ChartType::Scatter] {
         let width = |stated: bool| {
             let mut c = chart_data(chart_type, vec![named("One", &[3.0, 5.0, 4.0], "FF0000")]);

@@ -146,9 +146,9 @@ fn a_line_series_stating_no_smooth_is_curved_and_one_stating_it_off_is_straight(
     }
 }
 
-/// The width, px, the series line of `c` in 123456 is drawn at.
-fn series_width(c: &ChartData<'_>) -> f64 {
-    stroked(&Rig::default().draw(c, W, H), "123456")
+/// The width, px, the series line of `c` in 123456 is drawn at under the theme of `rig`.
+fn series_width(rig: &Rig, c: &ChartData<'_>) -> f64 {
+    stroked(&rig.draw(c, W, H), "123456")
         .iter()
         .find(|d| d.bounds.width > 100.0)
         .and_then(|d| d.stroke.map(|s| s.1))
@@ -160,16 +160,17 @@ fn series_width(c: &ChartData<'_>) -> f64 {
 /// the style. Under a 2 pt first line style the rows give 6, 10 and 14 pt.
 #[test]
 fn an_unstated_series_width_follows_the_chart_style_row() {
-    let one_pt = line(r#"<a:ln w="12700"/>"#);
-    let width = |style: Option<u32>, stated: bool, theme: Option<i64>| {
+    let one_pt =
+        line(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
+    let width = |style: Option<u32>, stated: bool, theme: Option<u32>| {
         let mut s = series(&[1.0, 3.0, 2.0, 4.0], "123456");
         if stated {
             s.look.line = Some(&one_pt);
         }
         let mut c = chart_data(ChartType::Line, vec![s]);
         c.style = style;
-        c.theme_line_width = theme;
-        (series_width(&c) * 100.0).round() / 100.0
+        let rig = theme.map_or_else(Rig::default, Rig::with_lines);
+        (series_width(&rig, &c) * 100.0).round() / 100.0
     };
     assert_eq!(width(None, false, None), 3.0);
     assert_eq!(width(Some(8), false, None), 3.0);
@@ -220,7 +221,8 @@ fn the_lines_of_a_flat_chart_are_whole_pixels_wide_and_kept_at_width_0() {
 /// under style 26 came out 4 pt, the keys of 2.25 pt lines 2.25 pt.
 #[test]
 fn a_legend_key_draws_the_series_line_at_most_4_pt_wide() {
-    let six_pt = line(r#"<a:ln w="76200"/>"#);
+    let six_pt =
+        line(r#"<a:ln w="76200"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#);
     let key_width = |style: Option<u32>, stated: bool| {
         let mut s = series(&[1.0, 3.0, 2.0], "123456");
         if stated {
@@ -246,7 +248,7 @@ fn a_legend_key_draws_the_series_line_at_most_4_pt_wide() {
 /// theme's first line style, and a series stating no width three times it.
 #[test]
 fn unstated_widths_follow_the_themes_first_line_style() {
-    let strokes = |theme: Option<i64>| {
+    let strokes = |theme: Option<u32>| {
         let mut c = chart_data(
             ChartType::Line,
             vec![
@@ -254,22 +256,21 @@ fn unstated_widths_follow_the_themes_first_line_style() {
                 series(&[2.0, 1.0, 4.0], "654321"),
             ],
         );
-        c.theme_line_width = theme;
-        c.theme_text_color = Some(Rgb::new(0x0A, 0x0B, 0x0C));
         c.hi_low_lines = Some(ChartLines::default());
         c.value_axis = Some(ChartAxis {
             delete: Some(false),
             major_gridlines: true,
             ..ChartAxis::default()
         });
-        let items = Rig::default().draw(&c, W, H);
+        let rig = theme.map_or_else(Rig::default, Rig::with_lines);
+        let items = rig.draw(&c, W, H);
         let width = |hex: &str| {
             stroked(&items, hex)
                 .iter()
                 .find_map(|d| d.stroke.map(|s| (s.1 * 100.0).round() / 100.0))
                 .expect(hex)
         };
-        (width("0A0B0C"), width("123456"))
+        (width("000000"), width("123456"))
     };
     assert_eq!(strokes(Some(6_350)), (0.67, 2.0));
     assert_eq!(strokes(Some(19_050)), (2.0, 6.0));

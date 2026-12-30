@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use typecore_color::Rgb;
+use typecore_draw::Item;
 use typecore_model::chart::{
     BubbleSizeRepresents, ChartAxis, ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint,
     ChartDataTable, ChartErrorBars, ChartLegend, ChartLegendEntry, ChartLines, ChartTrendline,
@@ -14,7 +15,8 @@ use typecore_model::chart::{
 
 use super::named;
 use crate::chart::rig::{
-    Rig, body, chart_data, colour, fills, hex, line, near, paths, runs, segments, settled, stroked,
+    Drawn, Rig, body, chart_data, colour, filled_in, fills, hex, line, near, paths, runs, segments,
+    settled, stroked, unstate,
 };
 
 const W: f64 = 960.0;
@@ -237,6 +239,8 @@ fn show_bubble_size_puts_the_size_in_the_label() {
     assert!(texts(&c).contains(&"10, 120".to_owned()));
 }
 
+/// Its line is the one the chart style joins parts of a plot with, black where neither a style nor a theme
+/// says else.
 #[test]
 fn a_moved_label_takes_a_leader_line_when_asked() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0], "FF0000")]);
@@ -253,12 +257,17 @@ fn a_moved_label_takes_a_leader_line_when_asked() {
         }]),
         ..ChartDataLabels::default()
     });
-    let leaders = |c: &ChartData<'_>| stroked(&Rig::default().draw_text(c, W, H), "A6A6A6").len();
+    // The only line of the chart that is neither level nor upright.
+    let leaders = |c: &ChartData<'_>| {
+        let lines = stroked(&Rig::default().draw_text(c, W, H), "000000");
+        let slanted = |d: &&Drawn| d.bounds.width > 1.0 && d.bounds.height > 1.0;
+        lines.iter().filter(slanted).count()
+    };
     assert_eq!(leaders(&c), 0);
     if let Some(labels) = c.data_labels.as_mut() {
         labels.show_leader_lines = Some(true);
     }
-    assert!(leaders(&c) > 0);
+    assert_eq!(leaders(&c), 1);
 }
 
 /// Categories count from 1, so values 1 to 4 fit y = x, whose zero intercept the equation
@@ -334,7 +343,12 @@ fn a_deleted_legend_entry_is_left_out() {
 #[test]
 fn a_data_table_draws_the_values_under_the_plot() {
     let mut c = two_series_bar();
-    let before_lines = segments(&Rig::default().draw(&c, W, H)).len();
+    // One path holds the rules of a row.
+    let rules = |items: &[Item]| -> usize {
+        let ruled = paths(items).into_iter().filter(|d| d.fill.is_none());
+        ruled.map(|d| d.points.len() / 2).sum()
+    };
+    let before_lines = rules(&Rig::default().draw(&c, W, H));
     let before_height = fills(&Rig::default().draw(&c, W, H))[0].bounds.height;
     assert!(!texts(&c).contains(&"One".to_owned()));
     c.data_table = Some(ChartDataTable {
@@ -344,7 +358,7 @@ fn a_data_table_draws_the_values_under_the_plot() {
     let after = texts(&c);
     assert!(after.contains(&"One".to_owned()) && after.contains(&"25".to_owned()));
     let items = Rig::default().draw(&c, W, H);
-    assert!(segments(&items).len() > before_lines + 6);
+    assert!(rules(&items) > before_lines + 6);
     assert!(fills(&items).iter().any(|d| d.bounds.width < 15.0));
     assert!(fills(&items)[0].bounds.height < before_height);
 }
@@ -354,22 +368,22 @@ fn a_data_table_draws_the_values_under_the_plot() {
 #[test]
 fn a_data_table_border_takes_the_tint_and_the_foot_its_margin() {
     let mut c = two_series_bar();
-    c.theme_line_width = Some(6_350);
     c.data_table = Some(ChartDataTable {
         show_legend_keys: Some(true),
         ..ChartDataTable::default()
     });
-    let lines = segments(&Rig::default().draw(&c, W, H));
-    let borders: Vec<_> = lines.iter().filter(|l| l.4 == "868686").collect();
-    assert!(borders.len() > 6);
-    let widths: Vec<f64> = stroked(&Rig::default().draw(&c, W, H), "868686")
+    let items = Rig::with_lines(6_350).draw(&c, W, H);
+    let borders = stroked(&items, "898989");
+    let rules: usize = borders.iter().map(|d| d.points.len() / 2).sum();
+    assert!(rules > 6, "{borders:?}");
+    let widths: Vec<f64> = borders
         .iter()
         .filter_map(|d| d.stroke.map(|s| (s.1 * 100.0).round() / 100.0))
         .collect();
     assert!(widths.iter().all(|w| *w == 0.67), "{widths:?}");
     let foot = borders
         .iter()
-        .map(|l| l.1.max(l.3))
+        .map(|d| d.bounds.bottom())
         .fold(f64::MIN, f64::max);
     assert!(near(foot, H - 20.0 / 3.0, 0.02), "{foot}");
 }
@@ -407,10 +421,11 @@ fn display_blanks_as_decides_what_a_gap_draws() {
 fn a_point_colour_override_still_wins_over_varied_colours() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0, 20.0], "FF0000")]);
     c.vary_colors = Some(true);
-    c.series[0].color_stated = false;
+    unstate(&mut c.series[0]);
     c.series[0].data_points = vec![ChartDataPoint {
         idx: 1,
         color: Some(colour("00FFFF")),
+        look: Some(filled_in(colour("00FFFF"))),
         ..ChartDataPoint::default()
     }];
     let drawn: Vec<String> = fills(&Rig::default().draw(&c, W, H))

@@ -23,6 +23,14 @@ impl Rect {
     pub(crate) const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
         Self { x, y, w, h }
     }
+
+    /// The smallest rectangle round this one and `other`.
+    pub(crate) fn round_both(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.w).max(other.x + other.w);
+        let foot = (self.y + self.h).max(other.y + other.h);
+        Self::new(x, y, right - x, foot - y)
+    }
 }
 
 /// Place a part of the chart where `<c:manualLayout>` says, given where

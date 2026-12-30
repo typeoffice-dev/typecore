@@ -89,6 +89,13 @@ fn ruled(color: &str, width: f64) -> Option<(String, f64)> {
     Some((color.to_owned(), width))
 }
 
+/// The width of the bevel of `dress` where it stands in a scene, px: nought for one that raises nothing.
+fn bevel(dress: &Dress) -> Option<f64> {
+    let relief = dress.relief.as_ref()?;
+    let bevel = relief.shape.bevel_top.as_ref();
+    Some(bevel.map_or(0.0, |bevel| bevel.width))
+}
+
 /// Whether `dress` casts an outer shadow.
 fn casts(dress: &Dress) -> bool {
     matches!(&dress.effects, Some(EffectsSpec::List(list)) if list.outer_shadow.is_some())
@@ -112,11 +119,11 @@ fn a_shape_takes_each_part_it_leaves_out_from_the_style() {
     }
     assert_eq!(border(&whole(34, RED)), ruled("345B89", 1.0));
     let raised = whole(26, RED);
-    assert!(casts(&raised) && raised.bevel.as_ref().is_some_and(|bevel| bevel.width > 0.0));
+    assert!(casts(&raised) && bevel(&raised).is_some_and(|width| width > 0.0));
 
     let shadowless = whole(26, "<a:effectLst/>");
     assert!(!casts(&shadowless));
-    assert_eq!(shadowless.bevel, raised.bevel);
+    assert_eq!(shadowless.relief, raised.relief);
     assert!(matches!(shadowless.fill, FillSpec::Gradient(_)));
 }
 
@@ -127,7 +134,7 @@ fn a_style_gives_the_shapes_of_a_drawing_in_black_and_white_nothing() {
     rig.monochrome = true;
     let bare = dressed_in(&rig, 2, "", |_, dresses| dresses.whole().clone());
     assert!(matches!(bare.fill, FillSpec::Solid(_)));
-    assert!(bare.border.is_none() && bare.effects.is_none() && bare.bevel.is_none());
+    assert!(bare.border.is_none() && bare.effects.is_none() && bare.relief.is_none());
     for style in [10, 18, 26, 34, 42] {
         let dress = dressed_in(&rig, style, "", |_, dresses| dresses.whole().clone());
         assert_eq!(dress, bare, "style {style}");
@@ -188,7 +195,7 @@ fn a_point_takes_what_it_leaves_out_from_the_style_and_not_from_its_series() {
 fn a_shapes_own_solid_takes_the_place_of_the_bevel_under_a_scene() {
     let solid = r#"<a:sp3d><a:bevelT w="127000" h="63500"/></a:sp3d>"#;
     let scene = r#"<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#;
-    let width = |style, look: &str| whole(style, look).bevel.map(|bevel| bevel.width);
+    let width = |style, look: &str| bevel(&whole(style, look));
     assert_eq!(width(26, ""), Some(px(63_500)));
     assert_eq!(width(26, solid), Some(px(127_000)));
     assert_eq!(width(26, "<a:sp3d/>"), Some(0.0));
@@ -196,8 +203,8 @@ fn a_shapes_own_solid_takes_the_place_of_the_bevel_under_a_scene() {
     assert_eq!(width(34, &format!("{scene}{solid}")), Some(px(127_000)));
 }
 
-/// A bar below nought that `c:invertIfNegative` turns is white, ruled in the text colour where the style
-/// gives it no border; one in more than one colour is turned round, and a picture stays as it is.
+/// A bar below nought that `c:invertIfNegative` turns is white, ruled in the theme's dark colour where the
+/// style gives it no border; one in more than one colour is turned round, and a picture stays as it is.
 #[test]
 fn a_bar_below_nought_is_turned() {
     let turned = |style, look: &str| {
@@ -223,8 +230,8 @@ fn a_bar_below_nought_is_turned() {
         ends(&run.stops).into_iter().rev().collect::<Vec<_>>()
     );
     assert_eq!(
-        (bar.border, bar.effects, bar.bevel),
-        (None, whole.effects, whole.bevel)
+        (bar.border, bar.effects, bar.relief),
+        (None, whole.effects, whole.relief)
     );
 
     let (whole, bar) = turned(2, HATCH);

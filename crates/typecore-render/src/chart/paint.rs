@@ -2,14 +2,13 @@
 //! strokes and fills a chart draws with (SlideGlance 1's chart SVG attributes as items).
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::kurbo::{Circle, RoundedRect, Shape as _};
+use typecore_draw::kurbo::{BezPath, Circle, PathEl, Rect as KurboRect, RoundedRect, Shape as _};
 use typecore_draw::{
     Affine, Coverage, EdgeMode, Fill as DrawFill, FillRule, Group, Item, Paint, Path, PathBuilder,
     PathItem, Point, Rect as DrawRect, Stroke,
 };
 use typecore_model::chart::ShapeLook;
-use typecore_model::resolve::{Applied, AppliedLine, Source};
-use typecore_model::resolve::{Effects, Fill, Themed};
+use typecore_model::resolve::{Effects, Fill};
 use typecore_model::schema::a;
 
 use super::context::Env;
@@ -19,164 +18,107 @@ use crate::effects::spec::EffectsSpec;
 use crate::error::RenderError;
 use crate::fill::compound::stroke_mask;
 use crate::fill::gradient::gradient_paint;
-use crate::fill::outline::stroke;
+use crate::fill::outline::{by_area, stroke};
 use crate::fill::{Placement, paint, tight_bounds};
-use crate::spec::{FillSpec, OutlineSpec, Paints};
-use crate::spec::{
-    line::ArrowEnd, line::Cap, line::Compound, line::DashStyle, line::Join, line::LineFill,
+use crate::shape::inset::moved_in;
+use crate::spec::line::{Cap, Compound, LineFill};
+use crate::spec::{FillSpec, OutlineSpec};
+
+mod line;
+
+pub(crate) use self::line::{
+    Outline, UNSTATED_LINE_PT, line_or, outline_in, outline_of, plain_line,
 };
 
-/// A line a chart element states, kept in its place where it states `a:noFill` or no
-/// fill at all, its fill then `None`: the first draws nothing, the second takes the element's
-/// automatic colour ([`line_or`]).
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Outline {
-    /// The width in px: as stated, else the schema's 1 pt.
-    pub width: f64,
-    /// Whether `a:ln @w` is stated.
-    pub width_stated: bool,
-    pub fill: Option<LineFill>,
-    /// `a:ln` holds `a:noFill`.
-    pub no_fill: bool,
-    pub dash: DashStyle,
-    /// Whether `a:prstDash` is stated.
-    pub dash_stated: bool,
-    pub custom_dash: Option<Vec<f64>>,
-    pub cap: Option<Cap>,
-    pub join: Option<Join>,
-    pub miter_limit: Option<f64>,
-    pub compound: Compound,
-    pub inset: bool,
-    pub head: Option<ArrowEnd>,
-    pub tail: Option<ArrowEnd>,
+/// The map from a path its caller moves to `at` in the chart to the page.
+fn on_page(at: (f64, f64)) -> Affine {
+    let (x, y) = snap::origin();
+    Affine::translate(x + at.0, y + at.1)
 }
 
-impl Outline {
-    /// The line as drawn, `None` where its fill draws nothing.
-    pub(crate) fn spec(&self) -> Option<OutlineSpec> {
-        let fill = self.fill.clone()?;
-        Some(self.spec_with(fill, self.width))
-    }
-
-    /// The line drawn with `fill` at `width` px.
-    pub(crate) fn spec_with(&self, fill: LineFill, width: f64) -> OutlineSpec {
-        OutlineSpec {
-            width,
-            fill,
-            dash: self.dash,
-            custom_dash: self.custom_dash.clone(),
-            cap: self.cap,
-            join: self.join,
-            miter_limit: self.miter_limit,
-            compound: self.compound,
-            inset: self.inset,
-            head: self.head,
-            tail: self.tail,
-        }
-    }
-
-    /// Its solid colour, where its fill is one.
-    pub(crate) fn solid(&self) -> Option<ResolvedColor> {
-        match &self.fill {
-            Some(LineFill::Solid(c)) => Some(*c),
-            _ => None,
-        }
-    }
+/// `stroke` a whole number of pixels wide, at least one, each of them covered as its samples are.
+fn in_whole_pixels(mut stroke: Stroke) -> Stroke {
+    stroke.coverage = Coverage::Eighths;
+    stroke
 }
 
-/// A solid line `width` px wide in `color`, with no dash, cap or join stated.
-pub(crate) fn plain_line(color: ResolvedColor, width: f64) -> OutlineSpec {
-    OutlineSpec {
-        width,
-        fill: LineFill::Solid(color),
-        dash: DashStyle::Solid,
-        custom_dash: None,
-        cap: None,
-        join: None,
-        miter_limit: None,
-        compound: Compound::Single,
-        inset: false,
-        head: None,
-        tail: None,
+/// `path` in `fill` and `stroke`, each where given; `None` for neither. A stroke whose coverage is counted by
+/// samples is drawn in whole pixels.
+fn item(path: Path, fill: Option<DrawFill>, stroke: Option<Stroke>) -> Option<Item> {
+    if fill.is_none() && stroke.is_none() {
+        return None;
     }
-}
-
-/// A solid black fill.
-fn black() -> a::SolidColorFillProperties {
-    a::SolidColorFillProperties {
-        choice: Some(a::SolidColorFillPropertiesChoiceChoice::SrgbClr(Box::new(
-            a::SRgbColor {
-                val: Some("000000".to_owned()),
-                ..a::SRgbColor::default()
-            },
-        ))),
-        ..a::SolidColorFillProperties::default()
-    }
-}
-
-/// `ln` as an applied line of its own, every property stated where it stands.
-fn applied(ln: &a::LineProperties) -> AppliedLine<'_> {
-    AppliedLine {
-        width: ln.w.map(|w| Applied::new(w.0, Source::Own)),
-        fill: ln.choice.as_ref().map(|c| {
-            Applied::new(
-                Themed {
-                    value: Fill::from(c),
-                    placeholder_color: None,
-                },
-                Source::Own,
-            )
-        }),
-        dash: ln.choice_2.as_ref().map(|v| Applied::new(v, Source::Own)),
-        join: ln.choice_3.as_ref().map(|v| Applied::new(v, Source::Own)),
-        cap: ln.cap.as_ref().map(|v| Applied::new(v, Source::Own)),
-        compound: ln.cmpd.as_ref().map(|v| Applied::new(v, Source::Own)),
-        alignment: ln.algn.as_ref().map(|v| Applied::new(v, Source::Own)),
-        head_end: ln.head_end.as_deref().map(|v| Applied::new(v, Source::Own)),
-        tail_end: ln.tail_end.as_deref().map(|v| Applied::new(v, Source::Own)),
-    }
-}
-
-/// The line `ln` states, read against `paints`; a line of no fill keeps its width, dash,
-/// ends and corners with no fill.
-pub(crate) fn outline_of(
-    paints: &Paints<'_>,
-    ln: &a::LineProperties,
-) -> Result<Outline, RenderError> {
-    let no_fill = matches!(ln.choice, Some(a::LinePropertiesChoiceChoice::NoFill(_)));
-    let drawn = paints.outline(&applied(ln))?;
-    let fill = drawn.as_ref().map(|s| s.fill.clone());
-    // A line drawing nothing still states its width, dash, ends and corners, read as a
-    // drawn line's.
-    let geometry = match drawn {
-        Some(spec) => spec,
-        None => {
-            let mut probe = ln.clone();
-            probe.choice = Some(a::LinePropertiesChoiceChoice::SolidFill(Box::new(black())));
-            paints
-                .outline(&applied(&probe))?
-                .unwrap_or_else(|| plain_line(ResolvedColor::opaque(Rgb::new(0, 0, 0)), 0.0))
-        }
-    };
-    Ok(Outline {
-        width: geometry.width,
-        width_stated: ln.w.is_some(),
+    let sampled = stroke
+        .as_ref()
+        .is_some_and(|stroke| stroke.coverage == Coverage::Eighths);
+    Some(Item::Path(PathItem {
+        path,
         fill,
-        no_fill,
-        dash: geometry.dash,
-        dash_stated: matches!(
-            ln.choice_2,
-            Some(a::LinePropertiesChoice2Choice::PrstDash(_))
-        ),
-        custom_dash: geometry.custom_dash,
-        cap: geometry.cap,
-        join: geometry.join,
-        miter_limit: geometry.miter_limit,
-        compound: geometry.compound,
-        inset: geometry.inset,
-        head: geometry.head,
-        tail: geometry.tail,
-    })
+        stroke,
+        stroke_first: false,
+        edges: if sampled {
+            EdgeMode::Whole
+        } else {
+            EdgeMode::Smooth
+        },
+        frame: None,
+        growth: None,
+    }))
+}
+
+/// Whether `line` is drawn apart from the fill of the shape it runs round: in several lines, or moved into
+/// the shape.
+fn lies_apart(line: &OutlineSpec) -> bool {
+    line.compound != Compound::Single || line.inset
+}
+
+/// The box a gradient in `line` runs over along `path` where that is made of straight strokes with flat ends:
+/// what they cover, and past the end of each, not its start, half the width of the line. `None` for any other
+/// path.
+///
+/// PowerPoint 16.114 for Mac ran the gradient of gridlines 222.4 pt long and 4 pt wide over 224.4 pt from
+/// their left, that of tick marks from the end away from the axis to 2 pt past it, that of the slanted lines
+/// between stacked bars over what they cover and 2 pt past their left ends, and that of a series line, whose
+/// ends are round, 2 pt past either of them (`testing/powerpoint-probes/chart-styles`, `ruled`).
+fn covered_by(path: &Path, line: &OutlineSpec) -> Option<DrawRect> {
+    if !matches!(line.cap, None | Some(Cap::Butt)) {
+        return None;
+    }
+    let half = line.width / 2.0;
+    let mut covered: Option<KurboRect> = None;
+    let mut start = None;
+    for element in path.to_kurbo().elements() {
+        match *element {
+            PathEl::MoveTo(at) => start = Some(at),
+            PathEl::LineTo(end) => {
+                let from = start.take()?;
+                let along = end - from;
+                let length = along.hypot();
+                if length <= 0.0 {
+                    return None;
+                }
+                let (reach_x, reach_y) =
+                    (half * along.y.abs() / length, half * along.x.abs() / length);
+                let past = KurboRect::from_center_size(end, (line.width, line.width));
+                let own = KurboRect::from_points(from, end)
+                    .inflate(reach_x, reach_y)
+                    .union(past);
+                covered = Some(covered.map_or(own, |held| held.union(own)));
+            }
+            _ => return None,
+        }
+    }
+    covered.map(|held| DrawRect::new(held.x0, held.y0, held.width(), held.height()))
+}
+
+/// `paths` as one path, none where there are none.
+fn joined(paths: &[Path]) -> Result<Vec<Path>, RenderError> {
+    let elements = paths.iter().flat_map(|path| path.to_kurbo().into_iter());
+    let whole = BezPath::from_vec(elements.collect());
+    if whole.elements().is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Path::from_kurbo(&whole)?])
 }
 
 impl Env<'_> {
@@ -254,16 +196,20 @@ impl Env<'_> {
         fill: Option<&FillSpec>,
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
-        let mut stroke = self.stroke(at, &path, line)?;
-        if let Some(stroke) = &mut stroke {
-            stroke.coverage = Coverage::Eighths;
+        let fill = self.filled(at, &path, fill)?;
+        if let Some(line) = line.filter(|line| lies_apart(line)) {
+            let body = fill.map(|fill| Item::Path(PathItem::filled(path.clone(), fill)));
+            let border = self.border_item(at, path, line, None)?;
+            return Ok(match (body, border) {
+                (Some(body), Some(border)) => Some(Item::Group(Group::new(vec![body, border]))),
+                (body, border) => body.or(border),
+            });
         }
-        let edges = if stroke.is_some() {
-            EdgeMode::Whole
-        } else {
-            EdgeMode::Smooth
+        let stroke = match line {
+            Some(line) => self.stroke(at, &path, line, None)?,
+            None => None,
         };
-        self.item(at, path, fill, stroke, edges)
+        Ok(item(path, fill, stroke.map(in_whole_pixels)))
     }
 
     /// [`Self::path_item`] with the line exactly as wide as it states, fainter below a pixel and
@@ -279,62 +225,101 @@ impl Env<'_> {
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
         let at = (0.0, 0.0);
-        let stroke = self.stroke(at, &path, line)?;
-        let stroke = stroke.filter(|stroke| stroke.width() > 0.0);
-        self.item(at, path, fill, stroke, EdgeMode::Smooth)
+        let fill = self.filled(at, &path, fill)?;
+        let stroke = match line {
+            Some(line) => self.stroke(at, &path, line, None)?,
+            None => None,
+        };
+        Ok(item(path, fill, stroke.filter(|s| s.width() > 0.0)))
     }
 
-    /// The stroke `line` draws along `path`, which its caller moves to `at` in the chart.
+    /// What `fill` fills `path` with, whose caller moves it to `at` in the chart.
+    fn filled(
+        &self,
+        at: (f64, f64),
+        path: &Path,
+        fill: Option<&FillSpec>,
+    ) -> Result<Option<DrawFill>, RenderError> {
+        let Some(fill) = fill else {
+            return Ok(None);
+        };
+        let paint = self.paint(fill, path, on_page(at))?;
+        Ok(paint.map(|paint| DrawFill {
+            paint,
+            rule: FillRule::NonZero,
+        }))
+    }
+
+    /// The lines `paths` in `line`, which are stroked at once: a gradient or a pattern in it lies over all of
+    /// them together.
+    ///
+    /// PowerPoint 16.114 for Mac laid one run of a gradient over all major gridlines of an axis, one over its
+    /// minor ones, one over its major tick marks, one over its minor ones, one over the error bar of a point
+    /// with its ends and one over the lines between the bars of a stacked series
+    /// (`testing/powerpoint-probes/chart-styles`, `ruled` and `graded`).
+    pub(crate) fn stroked_at_once(
+        &self,
+        paths: Vec<Path>,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Vec<Item>, RenderError> {
+        let plain = line.is_none_or(|line| matches!(line.fill, LineFill::Solid(_)));
+        let paths = if plain { paths } else { joined(&paths)? };
+        let items = paths
+            .into_iter()
+            .map(|path| self.path_item(path, None, line));
+        let items: Result<Vec<Option<Item>>, RenderError> = items.collect();
+        Ok(items?.into_iter().flatten().collect())
+    }
+
+    /// The stroke of `line` along `path`, whose caller moves it to `at` in the chart. A gradient in it runs
+    /// over the box of what the line covers ([`covered_by`]), or over `over` and as far past it as the line
+    /// reaches; a pattern tiles from the page's grid, as a shape's does.
+    ///
+    /// PowerPoint 16.114 for Mac: a gradient ran so along axis lines, gridlines, error bars, series lines
+    /// and the borders of shapes, across the width of an upright line
+    /// (`testing/powerpoint-probes/chart-styles`, `ruled`), and patterned series lines, gridlines, axis lines
+    /// and column outlines were tiled strokes (`testing/powerpoint-probes/chart-3d`, `patterns`).
     fn stroke(
         &self,
         at: (f64, f64),
         path: &Path,
-        line: Option<&OutlineSpec>,
+        line: &OutlineSpec,
+        over: Option<Rect>,
     ) -> Result<Option<Stroke>, RenderError> {
-        let Some(line) = line else {
-            return Ok(None);
-        };
         let defaults = &self.drawing_defaults;
-        Ok(stroke(line, path, 1.0, 1.0, Some(on_page(at)), defaults)?)
-    }
-
-    /// `path`, which its caller moves to `at` in the chart, filled with `fill` and stroked with
-    /// `stroke`, its edges drawn as `edges`; `None` where neither draws.
-    fn item(
-        &self,
-        at: (f64, f64),
-        path: Path,
-        fill: Option<&FillSpec>,
-        stroke: Option<Stroke>,
-        edges: EdgeMode,
-    ) -> Result<Option<Item>, RenderError> {
-        let fill = match fill {
-            Some(f) => self.paint(f, &path, on_page(at))?.map(|paint| DrawFill {
-                paint,
-                rule: FillRule::NonZero,
-            }),
-            None => None,
+        let LineFill::Gradient(gradient) = &line.fill else {
+            return Ok(stroke(line, path, 1.0, 1.0, Some(on_page(at)), defaults)?);
         };
-        if fill.is_none() && stroke.is_none() {
+        let whole = OutlineSpec {
+            fill: LineFill::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))),
+            ..line.clone()
+        };
+        let Some(mut stroke) = stroke(&whole, path, 1.0, 1.0, None, defaults)? else {
             return Ok(None);
-        }
-        Ok(Some(Item::Path(PathItem {
-            path,
-            fill,
-            stroke,
-            stroke_first: false,
-            edges,
-            frame: None,
-            growth: None,
-        })))
+        };
+        let half = line.width / 2.0;
+        let grown = |x: f64, y: f64, w: f64, h: f64| {
+            DrawRect::new(x - half, y - half, w + line.width, h + line.width)
+        };
+        let over = match over {
+            Some(Rect { x, y, w, h }) => grown(x, y, w, h),
+            None => covered_by(path, line).unwrap_or_else(|| {
+                let bounds = tight_bounds(path);
+                grown(bounds.x, bounds.y, bounds.width, bounds.height)
+            }),
+        };
+        Ok(gradient_paint(gradient, over, None)?.map(|paint| {
+            stroke.paint = paint;
+            stroke
+        }))
     }
 
     /// The border `line` of a shape of outline `path`, which its caller moves to `at` in the chart: a
-    /// gradient in it laid over `over`, the outline's own box where that is `None`, and a line of several
-    /// (`@cmpd`) as those.
+    /// gradient in it laid over `over`, the outline's own box where that is `None`, one inside the shape
+    /// (`@algn` `in`) moved into it by half its width, and a line of several (`@cmpd`) as those.
     ///
     /// PowerPoint 16.114 for Mac drew the borders of columns, slices and their keys so
-    /// (`testing/powerpoint-probes/chart-styles`, `beside`).
+    /// (`testing/powerpoint-probes/chart-styles`, `beside` and `doubled`).
     pub(crate) fn border_item(
         &self,
         at: (f64, f64),
@@ -342,42 +327,39 @@ impl Env<'_> {
         line: &OutlineSpec,
         over: Option<Rect>,
     ) -> Result<Option<Item>, RenderError> {
-        let bounds = tight_bounds(&path);
-        let split = line.compound != Compound::Single;
-        // The gaps of a line of several are cut in the frame of the outline's own box.
-        let (x, y) = if split {
-            (bounds.x, bounds.y)
+        let path = if line.inset {
+            let mut sink = self.sink.borrow_mut();
+            moved_in(&path, line.width / 2.0, sink.solids).unwrap_or(path)
         } else {
-            (0.0, 0.0)
+            path
         };
+        if line.compound == Compound::Single {
+            let stroke = self.stroke(at, &path, line, over)?;
+            return Ok(item(path, None, stroke.map(in_whole_pixels)));
+        }
+        // The gaps of a line of several are cut in the frame of the outline's own box.
+        let bounds = tight_bounds(&path);
+        let (x, y) = (bounds.x, bounds.y);
         let path = path.transformed(Affine::translate(-x, -y));
-        let stands = (at.0 + x, at.1 + y);
-        let Some(mut item) = self.path_item_at(stands, path.clone(), None, Some(line))? else {
+        let over = over.map(|over| Rect::new(over.x - x, over.y - y, over.w, over.h));
+        let Some(stroke) = self.stroke((at.0 + x, at.1 + y), &path, line, over)? else {
             return Ok(None);
         };
-        if let (LineFill::Gradient(gradient), Some(over), Item::Path(drawn)) =
-            (&line.fill, over, &mut item)
-            && let Some(stroke) = &mut drawn.stroke
-        {
-            let over = DrawRect::new(over.x - x, over.y - y, over.w, over.h);
-            if let Some(paint) = gradient_paint(gradient, over, None)? {
-                stroke.paint = paint;
-            }
-        }
-        if !split {
-            return Ok(Some(item));
-        }
-        let mut group = Group::new(vec![item]);
-        group.transform = Affine::translate(x, y);
-        group.mask = stroke_mask(
+        let gaps = stroke_mask(
             line,
             &[&path],
             line.width,
             bounds.width,
             bounds.height,
             &self.drawing_defaults,
-        )?
-        .map(Box::new);
+        )?;
+        let mut group = Group::new(
+            item(path, None, Some(by_area(stroke)))
+                .into_iter()
+                .collect(),
+        );
+        group.transform = Affine::translate(x, y);
+        group.mask = gaps.map(Box::new);
         Ok(Some(Item::Group(group)))
     }
 
@@ -391,13 +373,24 @@ impl Env<'_> {
         rect: Rect,
         corner: f64,
     ) -> Result<Option<Item>, RenderError> {
+        let line = line.and_then(|line| line.over(None));
+        self.rect_item(fill, line.as_ref(), rect, corner)
+    }
+
+    /// A rectangle in `fill` and `line`, each where given, with corners rounded by `corner` px.
+    pub(crate) fn rect_item(
+        &self,
+        fill: Option<&FillSpec>,
+        line: Option<&OutlineSpec>,
+        rect: Rect,
+        corner: f64,
+    ) -> Result<Option<Item>, RenderError> {
         let path = if corner > 0.0 {
             rounded_rect(rect, corner)?
         } else {
             rect_path(rect)?
         };
-        let spec = line.and_then(Outline::spec);
-        self.path_item(path, fill, spec.as_ref())
+        self.path_item(path, fill, line)
     }
 
     /// What `look` states of a fill and a line, the line kept where it draws nothing.
@@ -406,45 +399,6 @@ impl Env<'_> {
         look: &ShapeLook<'_>,
     ) -> Result<(Option<FillSpec>, Option<Outline>), RenderError> {
         Ok((self.fill(look.fill)?, self.outline(look.line)?))
-    }
-}
-
-/// The map onto the page of what stands at `at` in the chart.
-///
-/// A pattern tiles from the page's grid, as a shape's does: PowerPoint 16.114 for Mac drew a
-/// chart's patterned series lines, gridlines, axis line and column outlines as tiled strokes
-/// (`testing/powerpoint-probes/chart-3d`, `patterns`).
-fn on_page(at: (f64, f64)) -> Affine {
-    let (x, y) = snap::origin();
-    Affine::translate(x + at.0, y + at.1)
-}
-
-/// The line `outline` states: in `default` where it states no fill, `default_px` wide where it
-/// states no width, and both where there is none. A line of no fill draws nothing, and one painted
-/// with a gradient is drawn as the default.
-///
-/// PowerPoint 16.114 for Mac drew axis lines, gridlines, high-low lines, up-down bars, error bars,
-/// trendlines and the outlines of markers that stated a width, a colour or a dash and nothing else
-/// so, what they left out as a line that states nothing has it
-/// (`testing/powerpoint-probes/side-legend`).
-pub(crate) fn line_or(
-    outline: Option<&Outline>,
-    default: ResolvedColor,
-    default_px: f64,
-) -> Option<OutlineSpec> {
-    let Some(outline) = outline else {
-        return Some(plain_line(default, default_px));
-    };
-    let width = if outline.width_stated {
-        outline.width
-    } else {
-        default_px
-    };
-    match &outline.fill {
-        None if outline.no_fill => None,
-        None => Some(outline.spec_with(LineFill::Solid(default), width)),
-        Some(LineFill::Gradient(_)) => Some(plain_line(default, default_px)),
-        Some(fill) => Some(outline.spec_with(fill.clone(), width)),
     }
 }
 

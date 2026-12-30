@@ -7,7 +7,6 @@ use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, Path, PathBuilder};
 
 use super::Dress;
-use crate::chart::bar_bevel::{bevel_overlay, face_light};
 use crate::chart::common::effects::{
     body_effects, glow_effects, moved, preset_effects, shadow_effects,
 };
@@ -33,30 +32,30 @@ pub(crate) enum Figure {
     Rect(Rect),
     /// A bubble, whose border lies inside its edge but for [`BORDER_OVER_PT`].
     Bubble { center: (f64, f64), radius: f64 },
-    /// Any other closed outline.
-    Closed(Path),
+    /// Any other outline, one of lines that close nothing too.
+    Path(Path),
 }
 
 impl Figure {
-    fn path(&self) -> Result<Path, RenderError> {
+    pub(super) fn path(&self) -> Result<Path, RenderError> {
         match self {
             Self::Rect(rect) => rect_path(*rect),
             Self::Bubble {
                 center: (x, y),
                 radius,
             } => circle(*x, *y, *radius),
-            Self::Closed(path) => Ok(path.clone()),
+            Self::Path(path) => Ok(path.clone()),
         }
     }
 
-    fn bounds(&self) -> Rect {
+    pub(super) fn bounds(&self) -> Rect {
         match self {
             Self::Rect(rect) => *rect,
             Self::Bubble {
                 center: (x, y),
                 radius,
             } => Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius),
-            Self::Closed(path) => {
+            Self::Path(path) => {
                 let bounds = tight_bounds(path);
                 Rect::new(bounds.x, bounds.y, bounds.width, bounds.height)
             }
@@ -64,14 +63,14 @@ impl Figure {
     }
 
     /// The figure moved by `dx` and `dy`.
-    fn moved(&self, dx: f64, dy: f64) -> Self {
+    pub(super) fn moved(&self, dx: f64, dy: f64) -> Self {
         match self {
             Self::Rect(rect) => Self::Rect(Rect::new(rect.x + dx, rect.y + dy, rect.w, rect.h)),
             Self::Bubble { center, radius } => Self::Bubble {
                 center: (center.0 + dx, center.1 + dy),
                 radius: *radius,
             },
-            Self::Closed(path) => Self::Closed(path.transformed(Affine::translate(dx, dy))),
+            Self::Path(path) => Self::Path(path.transformed(Affine::translate(dx, dy))),
         }
     }
 
@@ -92,10 +91,24 @@ impl Figure {
         )))
     }
 
+    /// The edge the border `line` runs about, or lies inside, as the line that comes with it says.
+    pub(super) fn edge(&self, line: &OutlineSpec) -> Result<(Path, OutlineSpec), RenderError> {
+        let Self::Bubble { center, radius } = self else {
+            return Ok((self.path()?, line.clone()));
+        };
+        let edge = radius + pt_px(BORDER_OVER_PT);
+        let line = OutlineSpec {
+            width: line.width.min(edge),
+            inset: true,
+            ..line.clone()
+        };
+        Ok((circle(center.0, center.1, edge)?, line))
+    }
+
     /// How far the border `line` reaches past the box of the figure, px.
     fn reach(&self, line: &OutlineSpec) -> f64 {
         match self {
-            Self::Rect(_) | Self::Closed(_) => line.width / 2.0,
+            Self::Rect(_) | Self::Path(_) => line.width / 2.0,
             Self::Bubble { .. } => pt_px(BORDER_OVER_PT),
         }
     }
@@ -107,8 +120,9 @@ pub(crate) struct Shape {
     pub figure: Figure,
     /// What is drawn in the place of its fill: the copies of a stacked picture.
     pub copies: Option<Vec<Item>>,
-    /// The box a gradient in its border runs over; `None` for its own.
-    pub border_over: Option<Rect>,
+    /// The box of the shapes it is drawn as one with, which a gradient in their border runs over and their
+    /// scene turns about the middle of; `None` for a shape by itself.
+    pub among: Option<Rect>,
 }
 
 impl From<Figure> for Shape {
@@ -116,7 +130,7 @@ impl From<Figure> for Shape {
         Self {
             figure,
             copies: None,
-            border_over: None,
+            among: None,
         }
     }
 }
@@ -212,7 +226,7 @@ impl Chart<'_, '_> {
         };
         Ok(Dressed {
             body,
-            border: self.border_of(dress, at, &shape.figure, shape.border_over)?,
+            border: self.border_of(dress, at, &shape.figure, shape.among)?,
         })
     }
 
@@ -238,7 +252,7 @@ impl Chart<'_, '_> {
     }
 
     /// The fill of `figure`, which its caller moves to `at` in the chart.
-    fn body(
+    pub(super) fn body(
         &self,
         dress: &Dress,
         at: (f64, f64),
@@ -250,7 +264,10 @@ impl Chart<'_, '_> {
     }
 
     /// The border of `figure`, which its caller moves to `at` in the chart, a gradient in it laid over `over`.
-    fn border_of(
+    /// The gradient in the border of a bubble runs as one about its edge would, though the border lies inside:
+    /// PowerPoint 16.114 ran that of one 18.1 pt across, 4 pt wide, over 22.1 pt
+    /// (`testing/powerpoint-probes/chart-styles`, `ruled`).
+    pub(super) fn border_of(
         &self,
         dress: &Dress,
         at: (f64, f64),
@@ -261,7 +278,10 @@ impl Chart<'_, '_> {
             return Ok(Vec::new());
         };
         let border = match figure.inner_line(line)? {
-            Some((path, line)) => self.env.border_item(at, path, &line, over)?,
+            Some((path, line)) => {
+                let over = over.unwrap_or_else(|| figure.bounds());
+                self.env.border_item(at, path, &line, Some(over))?
+            }
             None => self.env.border_item(at, figure.path()?, line, over)?,
         };
         Ok(border.into_iter().collect())
@@ -269,7 +289,7 @@ impl Chart<'_, '_> {
 
     /// The fill of `figure`, which its caller moves to `at` in the chart, or the `copies` in its place, and
     /// its border over it, a gradient in that laid over `over`.
-    fn face(
+    pub(super) fn face(
         &self,
         dress: &Dress,
         at: (f64, f64),
@@ -293,43 +313,47 @@ impl Chart<'_, '_> {
         Ok(face)
     }
 
-    /// `shape` with its border under the effects and the bevel `dress` gives it, drawn in the frame of the
-    /// box round both; `None` where it gives it none. The border of a shape without a fill takes no bevel,
-    /// and its preset shadow lies round it as its outer shadow does.
+    /// `shape` with its border under the effects of `dress` that run over both, and in the light and the
+    /// relief of its scene; `None` where it gives it none. The border of a shape without a fill is not
+    /// raised, and its preset shadow lies round it as its outer shadow does.
     fn moulded(&self, dress: &Dress, shape: &Shape) -> Result<Option<Vec<Item>>, RenderError> {
         let filled = !matches!(dress.fill, FillSpec::None);
         let inner = dress.effects.as_ref();
         let inner = inner.and_then(|effects| body_effects(effects, filled));
-        let bevel = match shape.figure {
-            Figure::Rect(_) => dress.bevel.as_ref().filter(|_| filled),
-            Figure::Bubble { .. } | Figure::Closed(_) => None,
-        };
+        let bounds = shape.figure.bounds();
+        let relief = dress.relief.as_ref().filter(|_| filled);
         let preset = dress.effects.as_ref().filter(|_| !filled);
         let mut drawn = match preset.and_then(preset_effects) {
             Some(preset) => self.round_figure(&preset, dress, &shape.figure)?,
             None => Vec::new(),
         };
-        if inner.is_none() && bevel.is_none() && drawn.is_empty() {
+        if inner.is_none() && relief.is_none() && drawn.is_empty() {
             return Ok(None);
         }
         let border = dress.border.as_ref();
         let out = border.map_or(0.0, |line| shape.figure.reach(line));
-        let Rect { x, y, w, h } = shape.figure.bounds();
+        let Rect { x, y, w, h } = bounds;
         let (left, top) = (x - out, y - out);
         let (w, h) = (w + 2.0 * out, h + 2.0 * out);
-        let figure = shape.figure.moved(-left, -top);
-        let copies = shape.copies.clone();
-        let copies = copies.map(|copies| vec![moved(copies, -left, -top)]);
-        let over = shape
-            .border_over
-            .map(|over| Rect::new(over.x - left, over.y - top, over.w, over.h));
-        let mut face = self.face(dress, (left, top), &figure, copies, over)?;
-        if let Some(bevel) = bevel {
-            let mut lit = Group::new(face);
-            lit.filter = Some(Box::new(face_light(w, h)?));
-            face = vec![Item::Group(lit)];
-            face.extend(bevel_overlay(w, h, bevel)?);
-        }
+        let mut face = match relief {
+            Some(relief) => {
+                let raised = self.raised(relief, dress, shape)?;
+                if inner.is_none() {
+                    drawn.extend(raised);
+                    return Ok(Some(drawn));
+                }
+                vec![moved(raised, -left, -top)]
+            }
+            None => {
+                let figure = shape.figure.moved(-left, -top);
+                let copies = shape.copies.clone();
+                let copies = copies.map(|copies| vec![moved(copies, -left, -top)]);
+                let over = shape
+                    .among
+                    .map(|over| Rect::new(over.x - left, over.y - top, over.w, over.h));
+                self.face(dress, (left, top), &figure, copies, over)?
+            }
+        };
         if let Some(inner) = &inner {
             face = self.env.effected(inner, face, w, h)?;
         }
@@ -347,7 +371,27 @@ impl Chart<'_, '_> {
     /// aligned `bl` as each bar's silhouette flattened to half its height and leaning right from the
     /// bar's foot.
     pub(crate) fn shadow(&self, dress: &Dress, figure: &Figure) -> Result<Vec<Item>, RenderError> {
-        let Some(effects) = dress.effects.as_ref().and_then(shadow_effects) else {
+        self.cast_by(shadow_effects, dress, figure)
+    }
+
+    /// The preset shadow of `figure` in `dress`, as [`Self::shadow`] casts its outer one, for a caller that
+    /// draws it under more shapes than its own.
+    pub(crate) fn preset_shadow(
+        &self,
+        dress: &Dress,
+        figure: &Figure,
+    ) -> Result<Vec<Item>, RenderError> {
+        self.cast_by(preset_effects, dress, figure)
+    }
+
+    /// The shadow that `part` takes of the effects of `dress`, cast by `figure`.
+    fn cast_by(
+        &self,
+        part: impl Fn(&EffectsSpec) -> Option<EffectsSpec>,
+        dress: &Dress,
+        figure: &Figure,
+    ) -> Result<Vec<Item>, RenderError> {
+        let Some(effects) = dress.effects.as_ref().and_then(part) else {
             return Ok(Vec::new());
         };
         match dress.fill {
@@ -405,7 +449,7 @@ impl Chart<'_, '_> {
             fill: body,
             border: dress.border.as_ref().map(silhouette_line),
             effects: None,
-            bevel: None,
+            relief: None,
         };
         let shown = self.face(&shown, (x, y), &figure, None, None)?;
         if shown.is_empty() {

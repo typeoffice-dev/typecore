@@ -62,7 +62,7 @@ pub(crate) fn pie_chart(
         } else {
             wedge(ox, oy, radius, current_angle, slice_angle)?
         };
-        let slice = chart.cast(&*dresses.point(index)?, Figure::Closed(path))?;
+        let slice = chart.cast(&*dresses.point(index)?, Figure::Path(path))?;
         shadows.extend(chart.env.mark(0, Some(i), "h", slice.shadow)?);
         out.extend(chart.env.mark(0, Some(i), "", slice.shape)?);
         labelled.push(Slice {
@@ -203,7 +203,7 @@ fn draw_ring<'e>(
         } else {
             ring_slice(centre, radii, current_angle, slice_angle)?
         };
-        let slice = chart.cast(&*dresses.point(i as u32)?, Figure::Closed(path))?;
+        let slice = chart.cast(&*dresses.point(i as u32)?, Figure::Path(path))?;
         let shadow = chart.env.mark(place, Some(i), "h", slice.shadow)?;
         drawn.shadows.extend(shadow);
         let slice = chart.env.mark(place, Some(i), "", slice.shape)?;

@@ -7,7 +7,7 @@ use typecore_model::chartex::TickMarksType;
 
 use super::axes::{Axes, Plot};
 use super::look::{Area, LINE_PX, Look, PX_PER_PT};
-use crate::chart::paint::line_or;
+use crate::chart::paint::{line_or, plain_line};
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
 
@@ -59,10 +59,9 @@ impl Look<'_, '_, '_> {
         &self,
         look: &ShapeLook<'_>,
     ) -> Result<Option<OutlineSpec>, RenderError> {
-        Ok(self
-            .env
-            .drawn_outline(look.line)?
-            .and_then(|o| line_or(Some(&o), self.line_color(), LINE_PX)))
+        let unstated = plain_line(self.line_color(), LINE_PX);
+        let stated = self.env.drawn_outline(look.line)?;
+        Ok(stated.and_then(|line| line_or(Some(&line), Some(&unstated))))
     }
 
     /// The minor and major gridlines of the value axis and the category axis's gridlines at
@@ -108,7 +107,8 @@ impl Look<'_, '_, '_> {
     /// The line `look` states, else the line colour 0.75 pt; `None` for a line of no fill.
     fn default_line(&self, look: &ShapeLook<'_>) -> Result<Option<OutlineSpec>, RenderError> {
         let outline = self.env.outline(look.line)?;
-        Ok(line_or(outline.as_ref(), self.line_color(), LINE_PX))
+        let unstated = plain_line(self.line_color(), LINE_PX);
+        Ok(line_or(outline.as_ref(), Some(&unstated)))
     }
 
     /// The category axis line at zero (or the plot's bottom) and the value axis line at the

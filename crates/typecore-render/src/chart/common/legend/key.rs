@@ -130,7 +130,7 @@ impl Key {
                 let high = FILL_SHARE * text.height();
                 let wide = if lines { length } else { high };
                 let figure = if *round {
-                    Figure::Closed(circle(0.0, 0.0, high / 2.0)?)
+                    Figure::Path(circle(0.0, 0.0, high / 2.0)?)
                 } else {
                     Figure::Rect(Rect::new(-wide / 2.0, -high / 2.0, wide, high))
                 };
@@ -159,10 +159,10 @@ pub(crate) enum PointKeys<'a, 'd, 'e> {
     Lines {
         chart: &'a Chart<'d, 'e>,
         series: &'a ChartSeries<'e>,
-        line: SeriesLine,
+        line: Box<SeriesLine>,
         markers: Box<Markers<'a, 'd, 'e>>,
     },
-    Shapes(&'a Chart<'d, 'e>, Dresses<'a, 'd, 'e>),
+    Shapes(&'a Chart<'d, 'e>, Box<Dresses<'a, 'd, 'e>>),
 }
 
 impl<'a, 'd, 'e> PointKeys<'a, 'd, 'e> {
@@ -173,12 +173,12 @@ impl<'a, 'd, 'e> PointKeys<'a, 'd, 'e> {
         series: &'a ChartSeries<'e>,
     ) -> Result<Self, RenderError> {
         if !chart.draws_lines() {
-            return Ok(Self::Shapes(chart, Dresses::of(chart, series)?));
+            return Ok(Self::Shapes(chart, Box::new(Dresses::of(chart, series)?)));
         }
         Ok(Self::Lines {
             chart,
             series,
-            line: SeriesLine::of(chart, series)?,
+            line: Box::new(SeriesLine::of(chart, series)?),
             markers: Box::new(Markers::of(chart, place, series)?),
         })
     }

@@ -199,13 +199,15 @@ pub(crate) fn combo_chart(
     // The view the axes of the first pair are drawn by, and the one of the charts of each pair.
     let views = [AxisGroup::Primary, AxisGroup::Secondary].map(|pair| chart.of_pair(pair));
     if let Some(sub) = axes_sub {
-        out.extend(draw(&views[0], sub, rect, frame, Parts::GRID)?);
+        let unbordered = &views[0].with_plot_border(None);
+        out.extend(draw(unbordered, sub, rect, frame, Parts::GRID)?);
     }
     let second_values = match &scales[1] {
         Some(scale) => second_value_axis(chart, scale, rect, second_axis)?,
         None => SecondAxis::default(),
     };
     out.extend(second_values.grid);
+    out = chart.bordered(out);
     let second_names = match chart
         .secondary_category_axis
         .as_ref()

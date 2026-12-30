@@ -20,7 +20,6 @@ use typecore_model::chart::{
     ChartErrorBars, ChartSeries, ErrorBarDirection, ErrorBarType, ErrorValueType,
 };
 
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::pt_px;
 use crate::chart::common::within::error_box;
 use crate::chart::context::Chart;
@@ -231,11 +230,7 @@ pub(crate) fn error_bars(
             continue;
         };
         let stated = chart.env.outline(bars.line)?;
-        let line = line_or(
-            stated.as_ref(),
-            unstated_line_color(chart),
-            unstated_line_px(chart),
-        );
+        let line = line_or(stated.as_ref(), chart.env.style.lines.error_bar.as_ref());
         let amounts = Amounts::of(bars, axis);
         let cut_at = error_box(plot, axis.across);
         let mut own_bars = Vec::new();
@@ -284,13 +279,13 @@ fn error_bar(
                 segment(x - reach, end, x + reach, end)?,
             )
         };
-        stems.extend(chart.env.path_item(stem, None, line)?);
+        stems.push(stem);
         if ended {
-            caps.extend(chart.env.path_item(cap, None, line)?);
+            caps.push(cap);
         }
     }
     stems.extend(caps);
-    Ok(stems)
+    chart.env.stroked_at_once(stems, line)
 }
 
 #[cfg(test)]

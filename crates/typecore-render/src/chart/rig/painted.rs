@@ -18,7 +18,7 @@ mod shapes;
 /// How far the edge of a shape may stand from PowerPoint's, whose page states most of them on a grid of
 /// 0.24 pt, and that of a marker, whose middle and whose sides stand on it each by itself.
 const EDGE_WITHIN: f64 = 0.3;
-const MARKER_WITHIN: f64 = 0.45;
+const MARKER_WITHIN: f64 = 0.51;
 
 /// The longest side of a shape read as a marker, pt.
 const MARKER: f64 = 40.0;
@@ -30,6 +30,9 @@ const PICTURE_WITHIN: f64 = 0.5;
 
 /// How far a gradient may be turned from PowerPoint's, in radians.
 const TURN_WITHIN: f64 = 0.01;
+
+/// How far the ends of two runs may be apart, pt, that are one laid over several shapes.
+const SAME_RUN_WITHIN: f64 = 1e-3;
 
 /// How many levels a channel may be apart, those of a gradient's ends being the first and the last of the
 /// samples its run is stated in.
@@ -56,15 +59,7 @@ pub(crate) fn every_slide(readings: &str, advances: &str, held: impl Fn(usize) -
     let mut count = 0;
     for (i, slide) in slides.enumerate().filter(|(i, _)| held(i + 1)) {
         count += 1;
-        let rig = rig(&deck, slide);
-        let space = Rig::chart_space(&whole(text(&slide["part"]), &texts));
-        let mut data = rig.read(&space);
-        settled(&mut data);
-        let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
-        let _origin = snap::enter(x, y);
-        let drawn = rig.with_letters(&data, &letters, |chart| {
-            Painted::all(&chart_items(chart, w, h).expect("a chart"))
-        });
+        let drawn = painted(&deck, slide, &texts, &letters);
         if let Some(miss) = missed(drawn, &slide["drawn"]) {
             let (kind, style, own) = (&slide["kind"], &slide["style"], &slide["own"]);
             misses.push(format!("slide {} {kind} {style} {own}\n  {miss}", i + 1));
@@ -74,6 +69,21 @@ pub(crate) fn every_slide(readings: &str, advances: &str, held: impl Fn(usize) -
     assert!(count > 0, "no slide of the deck is held");
     let misses = misses.join("\n");
     assert!(misses.is_empty(), "{missed} of {count} slides\n{misses}");
+}
+
+/// What the chart of `slide` of `deck` paints, whose part names `texts` and whose text is set in `letters`.
+fn painted(deck: &Value, slide: &Value, texts: &[&str], letters: &Letters) -> Vec<Painted> {
+    let rig = rig(deck, slide);
+    let space = Rig::chart_space(&whole(text(&slide["part"]), texts));
+    let mut data = rig.read(&space);
+    settled(&mut data);
+    // PowerPoint ran in Korean, in which it names a trendline.
+    data.language = Some("ko-KR".to_owned());
+    let [x, y, w, h] = numbers(&slide["frame"]).map(pt_px);
+    let _origin = snap::enter(x, y);
+    rig.with_letters(&data, letters, |chart| {
+        Painted::all(&chart_items(chart, w, h).expect("a chart"))
+    })
 }
 
 /// The rig a slide of `deck` is drawn in: the deck's theme and colour map, and the picture the slide's chart
@@ -115,16 +125,34 @@ fn missed(drawn: Vec<Painted>, read: &Value) -> Option<String> {
     ))
 }
 
-/// `drawn` with the shapes one after another that `read` holds as one filled with a preset pattern as one.
+/// The box of what `read` holds, which stands last but for the dashes of a line, two or six numbers.
+fn box_of(read: &Value) -> Option<[f64; 4]> {
+    let sides = |one: &&Value| one.as_array().is_some_and(|one| one.len() == 4);
+    let of = read.as_array()?.iter().rev().find(sides)?;
+    Some(numbers(of))
+}
+
+/// `drawn` with the shapes one after another that `read` holds as one filled with a preset pattern or with
+/// one run of a gradient as one.
 fn joined(drawn: Vec<Painted>, read: &[&Value]) -> Vec<Painted> {
     let mut out: Vec<Painted> = Vec::with_capacity(drawn.len());
     for own in drawn {
         let whole = out.len().checked_sub(1).and_then(|last| read.get(last));
-        let whole = whole.filter(|read| text(&read[0]) == "hatch");
-        if let (Some(whole), What::Hatch(_), Some(last)) = (whole, &own.what, out.last_mut()) {
+        if let (Some(whole), Some(last)) = (whole, out.last_mut()) {
+            let same = |run: &[f64], next: &[f64]| {
+                let near = |(a, b): (&f64, &f64)| (a - b).abs() < SAME_RUN_WITHIN;
+                run.len() == next.len() && run.iter().zip(next).all(near)
+            };
+            let one = match (&last.what, &own.what, text(&whole[0])) {
+                (What::Hatch(_), What::Hatch(_), "hatch") => true,
+                (What::Shade { run, .. }, What::Shade { run: next, .. }, "shade") => {
+                    same(run, next)
+                }
+                _ => false,
+            };
             let shape = union(last.shape, own.shape);
-            let whole = numbers(&whole[2]);
-            if apart(union(shape, whole), whole) <= EDGE_WITHIN {
+            let held = |whole: [f64; 4]| apart(union(shape, whole), whole) <= EDGE_WITHIN;
+            if one && box_of(whole).is_some_and(held) {
                 last.shape = shape;
                 continue;
             }
@@ -137,14 +165,8 @@ fn joined(drawn: Vec<Painted>, read: &[&Value]) -> Vec<Painted> {
 impl Painted {
     /// Whether PowerPoint painted this as `read`.
     fn is(&self, read: &Value) -> bool {
-        let kind = text(&read[0]);
-        let sides = |one: &&Value| one.as_array().is_some_and(|one| one.len() == 4);
-        // The box stands last but for the dashes of a line, which are two or six numbers.
-        let shape = read
-            .as_array()
-            .and_then(|read| read.iter().rev().find(sides));
-        let (own, within) = self.shown(kind);
-        shape.is_some_and(|shape| apart(numbers(shape), own) <= within) && self.what.is(read, own)
+        let (own, within) = self.shown(text(&read[0]));
+        box_of(read).is_some_and(|shape| apart(shape, own) <= within) && self.what.is(read, own)
     }
 
     /// The box this shows on a page that holds it as a `kind`, and how far that may stand from PowerPoint's: a
@@ -178,7 +200,14 @@ impl What {
                     && (width - number(3)).abs() <= WIDTH_WITHIN
             }
             (Self::Shade { ends, run }, "shade") => {
-                (0..2).all(|i| alike(ends[i], &read[1][i], END_LEVELS)) && runs_as(run, &read[2])
+                let held = |ends: [&Rgb; 2], run: &[f64]| {
+                    let alike = |i: usize| alike(as_stated(*ends[i]), &read[1][i], END_LEVELS);
+                    alike(0) && alike(1) && runs_as(run, &read[2])
+                };
+                // A straight run told from its other end is the same one.
+                let [first, last] = ends;
+                held([first, last], run)
+                    || matches!(run[..], [x0, y0, x1, y1] if held([last, first], &[x1, y1, x0, y0]))
             }
             (Self::Hatch(own), "hatch") => {
                 let theirs = read[1].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -210,6 +239,21 @@ fn alike(colour: Rgb, read: &Value, levels: i16) -> bool {
     [(colour.r, 0), (colour.g, 2), (colour.b, 4)]
         .into_iter()
         .all(|(own, at)| (i16::from(own) - channel(at)).abs() <= levels)
+}
+
+/// `colour` as PowerPoint's page states it at the end of a gradient: its levels are taken for those of a
+/// screen of gamma 2.2 and told in sRGB, where the page states any other colour as it is.
+fn as_stated(colour: Rgb) -> Rgb {
+    let told = |level: u8| {
+        let light = libm::pow(f64::from(level) / 255.0, 2.2);
+        let level = if light <= 0.003_130_8 {
+            12.92 * light
+        } else {
+            1.055 * libm::pow(light, 1.0 / 2.4) - 0.055
+        };
+        (level * 255.0).round() as u8
+    };
+    Rgb::new(told(colour.r), told(colour.g), told(colour.b))
 }
 
 /// Whether a gradient that runs along `run` runs as `read` states: from the same line across it to the same

@@ -5,12 +5,11 @@ use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::ChartData;
 
 use crate::chart::dress::{Dress, Dresses};
-use crate::chart::paint::Outline;
 use crate::chart::rig::Rig;
 use crate::chart::style::{StyleLook, moved, row_and_place};
 use crate::effects::spec::EffectsSpec;
-use crate::spec::FillSpec;
 use crate::spec::line::LineFill;
+use crate::spec::{FillSpec, OutlineSpec};
 use crate::units::px;
 
 /// The Office 2007 theme the probe documents were saved under.
@@ -45,7 +44,7 @@ fn styled(theme: &str, style: u32, stated: bool) -> (StyleLook, Vec<Dress>) {
     rig.with(&data, |chart| {
         let paints = chart.env.paints();
         let theme = &chart.env.schemes;
-        let look = StyleLook::read(chart, &paints, theme.formats).expect("a look");
+        let look = StyleLook::read(chart, &paints, theme).expect("a look");
         let series = chart
             .series
             .iter()
@@ -70,24 +69,27 @@ fn near(color: &ResolvedColor, drew: &str, units: u8) -> bool {
 
 /// The colour of the border of `dress`, `None` where it has none.
 fn border_hex(dress: &Dress) -> Option<String> {
-    dress.border.as_ref().map(|border| match &border.fill {
-        LineFill::Solid(color) => hex(color),
-        other => panic!("not a solid line: {other:?}"),
-    })
+    dress.border.as_ref().map(line_hex)
 }
 
-fn solid_hex(fill: Option<&FillSpec>) -> String {
+fn solid_hex(fill: &FillSpec) -> String {
     match fill {
-        Some(FillSpec::Solid(c)) => hex(c),
+        FillSpec::Solid(c) => hex(c),
         other => panic!("not a solid fill: {other:?}"),
     }
 }
 
-fn line_hex(outline: Option<&Outline>) -> String {
-    match outline.and_then(|o| o.fill.as_ref()) {
-        Some(LineFill::Solid(c)) => hex(c),
+fn line_hex(line: &OutlineSpec) -> String {
+    match &line.fill {
+        LineFill::Solid(c) => hex(c),
         other => panic!("not a solid line: {other:?}"),
     }
+}
+
+/// The width of the bevel of `dress`, px, `None` where nothing is raised.
+fn bevel_of(dress: &Dress) -> Option<f64> {
+    let bevel = dress.relief.as_ref()?.shape.bevel_top.as_ref()?;
+    Some(bevel.width)
 }
 
 /// The distance, px, and the colour of the outer shadow of `dress`.
@@ -143,10 +145,10 @@ fn a_minor_gridline_takes_the_first_line_style_in_tinted_text() {
     ] {
         for style in [1, 2, 3, 9, 17, 25, 33, 41, 48] {
             let (look, _) = styled(theme, style, false);
-            let minor = look.minor_gridline.as_ref();
+            let minor = look.lines.minor_gridline.expect("a line");
             let want = if style >= 41 { dark } else { light };
-            assert_eq!(line_hex(minor), want, "style {style}");
-            let got = minor.map_or(0.0, |o| o.width);
+            assert_eq!(line_hex(&minor), want, "style {style}");
+            let got = minor.width;
             assert!((got - width).abs() < 1e-6, "style {style}: {got}");
         }
     }
@@ -183,11 +185,11 @@ fn the_gradient_styles_fill_bars_with_the_third_fill_style() {
 fn a_stated_fill_takes_the_place_of_the_styles_fill_alone() {
     for style in [18, 26, 42] {
         let (_, series) = styled(THEME, style, true);
-        assert_eq!(solid_hex(Some(&series[0].fill)), "123456", "style {style}");
+        assert_eq!(solid_hex(&series[0].fill), "123456", "style {style}");
         assert!(matches!(series[1].fill, FillSpec::Gradient(_)));
         assert!(shadow_of(&series[0]).is_some(), "style {style}");
         assert_eq!(series[0].effects, series[1].effects, "style {style}");
-        assert_eq!(series[0].bevel, series[1].bevel, "style {style}");
+        assert_eq!(bevel_of(&series[0]), bevel_of(&series[1]), "style {style}");
     }
 }
 
@@ -216,14 +218,11 @@ fn the_flat_styles_fill_in_one_colour_and_the_second_row_rules_in_the_light_colo
 fn the_outlined_styles_frame_the_chart_and_outline_the_bars() {
     let (grey, series) = styled(THEME, 33, false);
     let look = grey.look.as_ref().expect("a look");
-    assert_eq!(solid_hex(look.space_fill.as_ref()), "FFFFFF");
-    assert_eq!(line_hex(look.space_outline.as_ref()), "868686");
-    assert!(
-        look.space_outline
-            .as_ref()
-            .is_some_and(|o| (o.width - 1.0).abs() < 1e-9)
-    );
-    assert_eq!(solid_hex(look.plot_area_fill.as_ref()), "E7E7E7");
+    assert_eq!(solid_hex(&look.space_fill), "FFFFFF");
+    let border = look.space_outline.as_ref().expect("a border");
+    assert_eq!(line_hex(border), "868686");
+    assert!((border.width - 1.0).abs() < 1e-9);
+    assert_eq!(solid_hex(&look.plot_area_fill), "E7E7E7");
     let ruled = |dress: &Dress, drew: &str| {
         assert_eq!(border_hex(dress).as_deref(), Some(drew));
         assert!(matches!(dress.fill, FillSpec::Solid(_)));
@@ -232,10 +231,8 @@ fn the_outlined_styles_frame_the_chart_and_outline_the_bars() {
         ruled(dress, "000000");
     }
     let (blue, series) = styled(THEME, 35, false);
-    assert_eq!(
-        solid_hex(blue.look.as_ref().and_then(|l| l.plot_area_fill.as_ref())),
-        "4F81BD"
-    );
+    let look = blue.look.as_ref().expect("a look");
+    assert_eq!(solid_hex(&look.plot_area_fill), "4F81BD");
     for dress in &series {
         ruled(dress, "345B89");
     }
@@ -262,25 +259,24 @@ fn the_styles_draw_the_theme_effects_their_row_names() {
                 Some((2.1, "000000".to_owned())),
                 "style {style}"
             );
-            assert!(s.bevel.is_none(), "style {style}");
+            assert!(bevel_of(s).is_none(), "style {style}");
         }
     }
     for style in [17, 20, 24] {
         for s in &styled(THEME, style, false).1 {
             assert_eq!(shadow_of(s), black, "style {style}");
-            assert!(s.bevel.is_none(), "style {style}");
+            assert!(bevel_of(s).is_none(), "style {style}");
         }
     }
     for style in [25, 26, 32, 41, 48] {
         for s in &styled(THEME, style, false).1 {
             assert_eq!(shadow_of(s), black, "style {style}");
-            let bevel = s.bevel.as_ref().expect("a top bevel");
-            assert_eq!(bevel.width, px(63_500), "style {style}");
+            assert_eq!(bevel_of(s), Some(px(63_500)), "style {style}");
         }
     }
     for style in [2, 33, 40] {
         for s in &styled(THEME, style, false).1 {
-            assert!(s.effects.is_none() && s.bevel.is_none(), "style {style}");
+            assert!(s.effects.is_none() && s.relief.is_none(), "style {style}");
         }
     }
     let third = THEME
@@ -307,7 +303,7 @@ fn the_styles_draw_the_theme_effects_their_row_names() {
             Some((20.0, "FF0000".to_owned())),
             "style {style}"
         );
-        assert!(s.bevel.is_none(), "style {style}");
+        assert!(s.relief.is_none(), "style {style}");
     }
 }
 
@@ -317,10 +313,10 @@ fn the_dark_styles_draw_a_black_frame_and_white_text() {
     for style in [41, 48] {
         let (look, _) = styled(THEME, style, false);
         let look = look.look.as_ref().expect("a look");
-        assert_eq!(solid_hex(look.space_fill.as_ref()), "000000");
+        assert_eq!(solid_hex(&look.space_fill), "000000");
         assert!(look.space_outline.is_none());
-        assert_eq!(solid_hex(look.plot_area_fill.as_ref()), "3F3F3F");
-        assert_eq!(look.text_color.as_ref().map(hex).as_deref(), Some("FFFFFF"));
+        assert_eq!(solid_hex(&look.plot_area_fill), "3F3F3F");
+        assert_eq!(hex(&look.text_color), "FFFFFF");
     }
 }
 

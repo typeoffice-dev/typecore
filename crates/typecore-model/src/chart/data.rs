@@ -110,14 +110,14 @@ pub struct ChartData<'a> {
     pub theme_accents: Vec<Rgb>,
     /// `tx1` under the slide's theme and colour map.
     pub theme_text_color: Option<Rgb>,
+    /// The theme's `dk1`, whatever the slide's colour map says.
+    pub theme_dark_color: Option<Rgb>,
     /// The theme's minor Latin face.
     pub theme_minor_font: Option<String>,
     /// The theme's minor East Asian face, where it names one.
     pub theme_minor_font_ea: Option<String>,
     /// The theme's minor face of each script it names.
     pub theme_minor_script_fonts: BTreeMap<String, String>,
-    /// The width of the theme's first line style, in EMU, where it is positive.
-    pub theme_line_width: Option<i64>,
     pub gap_width: Option<f64>,
     pub overlap: Option<f64>,
     /// `c:gapDepth` of a 3D chart in percent.

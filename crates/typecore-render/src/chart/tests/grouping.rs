@@ -11,7 +11,9 @@ use typecore_model::chart::{
 use super::named;
 use crate::chart::common::within::{cut_box, series_box};
 use crate::chart::layout::chart_layout;
-use crate::chart::rig::{Drawn, Rig, chart_data, dealt, fills, hex, near, paths, series, stroked};
+use crate::chart::rig::{
+    Drawn, Rig, chart_data, dealt, filled_radar, fills, hex, near, paths, series, stroked, unstate,
+};
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
@@ -229,7 +231,7 @@ fn varied_colours_give_each_bar_its_own_palette_entry() {
             ChartType::Bar,
             vec![named("One", &[10.0, 20.0, 30.0], "FF0000")],
         );
-        c.series[0].color_stated = false;
+        unstate(&mut c.series[0]);
         c.vary_colors = vary;
         bars(&c).iter().map(hex).collect::<Vec<_>>()
     };
@@ -244,7 +246,7 @@ fn varied_colours_off_paint_every_slice_the_series_colour() {
             ChartType::Pie,
             vec![named("One", &[25.0, 25.0, 50.0], "123456")],
         );
-        c.series[0].color_stated = false;
+        unstate(&mut c.series[0]);
         c.vary_colors = vary;
         bars(&c).iter().map(hex).collect::<Vec<_>>()
     };
@@ -258,14 +260,15 @@ fn varied_colours_off_paint_every_slice_the_series_colour() {
 #[test]
 fn a_radar_draws_automatic_markers_unless_it_is_filled() {
     let draw = |style: RadarStyle, stated: bool| {
-        let mut c = chart_data(
-            ChartType::Radar,
-            vec![
-                named("P", &[1.0, 3.0, 2.0, 4.0], "010101"),
-                named("Q", &[2.0, 1.0, 4.0, 3.0], "020202"),
-                named("R", &[3.0, 2.0, 1.0, 2.0], "030303"),
-            ],
-        );
+        let series = vec![
+            named("P", &[1.0, 3.0, 2.0, 4.0], "010101"),
+            named("Q", &[2.0, 1.0, 4.0, 3.0], "020202"),
+            named("R", &[3.0, 2.0, 1.0, 2.0], "030303"),
+        ];
+        let mut c = match style {
+            RadarStyle::Filled => filled_radar(series),
+            _ => chart_data(ChartType::Radar, series),
+        };
         c.categories = vec!["A".into(), "B".into(), "C".into(), "D".into()];
         c.radar_style = Some(style);
         c.theme_accents = non_office_theme();
@@ -294,7 +297,7 @@ fn varied_points_take_the_theme_accents() {
         ChartType::Bar,
         vec![named("One", &[10.0, 20.0, 30.0], "123456")],
     );
-    c.series[0].color_stated = false;
+    unstate(&mut c.series[0]);
     assert_eq!(hex(&bars(&c)[0]), "4472C4");
     c.theme_accents = non_office_theme();
     assert_eq!(
@@ -457,9 +460,9 @@ fn varied_points_take_the_chart_style_colours() {
             vec![named("One", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], "123456")],
         );
         chart.categories = (1..=7).map(|c| c.to_string()).collect();
-        chart.series[0].color_stated = false;
+        unstate(&mut chart.series[0]);
         chart.theme_accents = non_office_theme();
-        chart.theme_text_color = Some(Rgb::new(0x7F, 0x00, 0x00));
+        chart.theme_dark_color = Some(Rgb::new(0x7F, 0x00, 0x00));
         chart.style = Some(style);
         bars(&chart).iter().map(hex).collect::<Vec<_>>()
     };

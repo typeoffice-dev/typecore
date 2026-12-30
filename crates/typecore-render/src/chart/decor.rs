@@ -4,35 +4,33 @@
 //! so each of these takes the pixel positions the caller computed rather than recomputing
 //! the scale. `c:dTable` is drawn by [`crate::chart::table`].
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_model::chart::{ChartLines, ChartSurface, ChartUpDownBars};
 
+use crate::chart::common::axis::joining_line;
 use crate::chart::common::within::series_box;
 use crate::chart::context::Chart;
-use crate::chart::paint::{line_or, rect_path, segment, solid};
+use crate::chart::dress::{Dress, Dressed, Figure, Shape};
+use crate::chart::paint::{segment, solid};
 use crate::chart::scale::Rect;
 use crate::chart::snap;
+use crate::chart::style::{Shaped, up_down_colors};
 use crate::error::RenderError;
-use crate::spec::{FillSpec, OutlineSpec};
 
 /// One row of plotted points: `points[series][category]`, `None` where a series has none.
 pub(crate) type PlottedPoints = [Vec<Option<(f64, f64)>>];
 
 /// `c:dropLines`: from the highest point of each category straight down to the axis at `axis_y`, and up
-/// to it from the lowest where one stands under it. Lines stating none are the chart's other unstated ones,
-/// which the caller passes as `default` and `default_px`
-/// (`testing/powerpoint-probes/chart-drawing`, `layers`).
+/// to it from the lowest where one stands under it (`testing/powerpoint-probes/chart-drawing`, `layers`).
 pub(crate) fn drop_lines(
     chart: &Chart<'_, '_>,
     lines: &ChartLines<'_>,
     points: &PlottedPoints,
     axis_y: f64,
-    default: ResolvedColor,
-    default_px: f64,
 ) -> Result<Vec<Item>, RenderError> {
     let stated = chart.env.outline(lines.line)?;
-    let line = line_or(stated.as_ref(), default, default_px);
+    let line = joining_line(chart, stated.as_ref());
     let mut out = Vec::new();
     let categories = points.iter().map(Vec::len).max().unwrap_or(0);
     for c in 0..categories {
@@ -52,20 +50,16 @@ pub(crate) fn drop_lines(
 /// `c:hiLowLines`: from the lowest to the highest point of each category, over every
 /// series.
 ///
-/// PowerPoint for Mac 16.113 drew a `c:hiLowLines` stating no line as the chart's other
-/// unstated lines, `tx1` as wide as the theme's first line style, which the caller passes
-/// as `default` and `default_px`, and joined the extremes whichever series held them: an
+/// PowerPoint for Mac 16.113 joined the extremes whichever series held them: an
 /// open-high-low-close category whose open stood above its high ran from the open.
 pub(crate) fn hi_low_lines(
     chart: &Chart<'_, '_>,
     lines: &ChartLines<'_>,
     points: &PlottedPoints,
     plot: (f64, f64, f64, f64),
-    default: ResolvedColor,
-    default_px: f64,
 ) -> Result<Vec<Item>, RenderError> {
     let stated = chart.env.outline(lines.line)?;
-    let line = line_or(stated.as_ref(), default, default_px);
+    let line = joining_line(chart, stated.as_ref());
     let mut out = Vec::new();
     let categories = points.iter().map(Vec::len).max().unwrap_or(0);
     for c in 0..categories {
@@ -110,17 +104,18 @@ pub(crate) struct BarsAcross<'a> {
 
 /// `c:upDownBars`: the bar between the first and the last series of each category, filled
 /// one way when the last value is the higher and the other way when it is the lower. A category
-/// where either has no point has no bar. Every up bar stands under every down bar, and the outlines of
-/// either over their fills. A bar whose points stand nearer to one of the sides of the plot than half of
-/// its width stands against that side, as wide as the others, and one whose points lie past it is not drawn
-/// (`testing/powerpoint-probes/chart-drawing`, `layers`).
+/// where either has no point has no bar. A bar whose points stand nearer to one of the sides of the plot
+/// than half of its width stands against that side, as wide as the others, and one whose points lie past it
+/// is not drawn (`testing/powerpoint-probes/chart-drawing`, `layers`).
+///
+/// Every up bar stands under every down bar. Those of either are drawn as one: their shadows, their fills
+/// and their borders, a gradient in these over the box of all of them. PowerPoint 16.114 for Mac
+/// (`testing/powerpoint-probes/chart-styles`, `shadows-2` and `ruled`).
 pub(crate) fn up_down_bars(
     chart: &Chart<'_, '_>,
     bars: &ChartUpDownBars<'_>,
     points: &PlottedPoints,
     across: &BarsAcross<'_>,
-    default: ResolvedColor,
-    default_px: f64,
 ) -> Result<Vec<Item>, RenderError> {
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return Ok(Vec::new());
@@ -129,23 +124,6 @@ pub(crate) fn up_down_bars(
     // divided by one plus that fraction.
     let gap = bars.gap_width.unwrap_or(150.0).max(0.0);
     let wide = (across.slot / (1.0 + gap / 100.0)).max(1.0);
-    // PowerPoint for Mac 16.113 filled an up bar stating nothing F9F9F9 and a down bar
-    // 3F3F3F, each outlined as the chart's other unstated lines are, `tx1` as wide as the
-    // theme's first line style.
-    let up = surface(
-        chart,
-        bars.up_bars.as_ref(),
-        Rgb::new(0xF9, 0xF9, 0xF9),
-        default,
-        default_px,
-    )?;
-    let down = surface(
-        chart,
-        bars.down_bars.as_ref(),
-        Rgb::new(0x3F, 0x3F, 0x3F),
-        default,
-        default_px,
-    )?;
     let (left, right) = across.sides;
     let (mut rising, mut falling) = (Vec::new(), Vec::new());
     for (point, (from, to)) in first.iter().zip(last).enumerate() {
@@ -173,17 +151,47 @@ pub(crate) fn up_down_bars(
     ) else {
         return Ok(Vec::new());
     };
-    let (env, mut out) = (&chart.env, Vec::new());
-    for (bars, (fill, line)) in [(&rising, &up), (&falling, &down)] {
-        let bars = on_the_grid(bars, (left, right), top);
-        for bar in &bars {
-            out.extend(env.path_item(rect_path(*bar)?, Some(fill), None)?);
+    let (up, down) = up_down_colors(chart.data, &chart.env.palette)?;
+    let mut out = Vec::new();
+    for (standing, stated, color) in [
+        (&rising, &bars.up_bars, up),
+        (&falling, &bars.down_bars, down),
+    ] {
+        let dress = dress_of(chart, stated.as_ref(), color)?;
+        let standing = on_the_grid(standing, (left, right), top);
+        let among = standing.iter().copied().reduce(Rect::round_both);
+        let (mut shadows, mut glows) = (Vec::new(), Vec::new());
+        let (mut bodies, mut borders) = (Vec::new(), Vec::new());
+        for bar in standing {
+            let figure = Figure::Rect(bar);
+            shadows.extend(chart.shadow(&dress, &figure)?);
+            glows.extend(chart.glow(&dress, &figure)?);
+            let copies = None;
+            let shape = Shape {
+                figure,
+                copies,
+                among,
+            };
+            let Dressed { body, border } = chart.dressed(&dress, shape)?;
+            bodies.extend(body);
+            borders.extend(border);
         }
-        for bar in &bars {
-            out.extend(env.path_item(rect_path(*bar)?, None, line.as_ref())?);
-        }
+        out.extend([shadows, glows, bodies, borders].into_iter().flatten());
     }
     Ok(out)
+}
+
+/// What the up or the down bars of a chart that state `surface` are drawn in, `color` their automatic
+/// colour.
+fn dress_of(
+    chart: &Chart<'_, '_>,
+    surface: Option<&ChartSurface<'_>>,
+    color: ResolvedColor,
+) -> Result<Dress, RenderError> {
+    let look = surface.map(|surface| surface.look).unwrap_or_default();
+    let mut style = chart.style_of(Shaped::UpDown, color)?;
+    style.fill.get_or_insert(solid(color));
+    chart.over_style(&look, chart.stated_fill(look.fill)?, style)
 }
 
 /// `bars`, which all rise or all fall, with their sides on the grid of the positions in a chart, but for the
@@ -204,23 +212,6 @@ fn on_the_grid(bars: &[Rect], ends: (f64, f64), top: f64) -> Vec<Rect> {
             Rect::new(x, y, w, h)
         })
         .collect()
-}
-
-/// The fill and line of a `c:upBars` or `c:downBars` surface: its solid fill, else
-/// `default_rgb`, and its line, else a `default` line `default_px` wide.
-fn surface(
-    chart: &Chart<'_, '_>,
-    surface: Option<&ChartSurface<'_>>,
-    default_rgb: Rgb,
-    default: ResolvedColor,
-    default_px: f64,
-) -> Result<(FillSpec, Option<OutlineSpec>), RenderError> {
-    let color = match chart.env.fill(surface.and_then(|s| s.look.fill))? {
-        Some(FillSpec::Solid(color)) => color,
-        _ => ResolvedColor::opaque(default_rgb),
-    };
-    let stated = chart.env.outline(surface.and_then(|s| s.look.line))?;
-    Ok((solid(color), line_or(stated.as_ref(), default, default_px)))
 }
 
 #[cfg(test)]

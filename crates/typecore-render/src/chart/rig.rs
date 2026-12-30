@@ -9,15 +9,18 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{DisplayList, Item};
 use typecore_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, HeuristicTextMeasurer,
     ScriptFontContext, TextMeasurer, env,
 };
 use typecore_math::typeset::MathFontSource;
-use typecore_model::chart::{self, CategoryNumbers, ChartData, ChartSeries, ChartType, PointName};
+use typecore_model::chart::{
+    self, CategoryNumbers, ChartData, ChartSeries, ChartType, PointName, RadarStyle, ShapeLook,
+};
 use typecore_model::relationship::{RelKind, RelTarget, Relationship};
-use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language};
+use typecore_model::resolve::{DrawingDefaults, Fill, LineJoin, Theme, stated_language};
 use typecore_model::schema::{a, c};
 use typecore_text::EquationFace;
 
@@ -50,11 +53,22 @@ pub(crate) mod painted;
 pub(crate) mod parts;
 pub(crate) mod words;
 
-/// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
-/// format scheme.
-fn office_theme() -> String {
+/// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and the format scheme
+/// `formats`, an `a:fmtScheme` or nothing.
+fn office_theme(formats: &str) -> String {
     format!(
-        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t"><a:themeElements><a:clrScheme name="c">{CLR_SCHEME}</a:clrScheme><a:fontScheme name="f"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#
+        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t"><a:themeElements><a:clrScheme name="c">{CLR_SCHEME}</a:clrScheme><a:fontScheme name="f"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>{formats}</a:themeElements></a:theme>"#
+    )
+}
+
+/// A format scheme that fills and rules in the plain colour it is given, its lines `emu` wide.
+fn plain_formats(emu: u32) -> String {
+    let fill = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#;
+    let line = format!(r#"<a:ln w="{emu}" cap="flat">{fill}</a:ln>"#);
+    let effects = "<a:effectStyle><a:effectLst/></a:effectStyle>";
+    let [fills, lines, effects] = [fill, line.as_str(), effects].map(|one| one.repeat(3));
+    format!(
+        r#"<a:fmtScheme name="f"><a:fillStyleLst>{fills}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst><a:effectStyleLst>{effects}</a:effectStyleLst><a:bgFillStyleLst>{fills}</a:bgFillStyleLst></a:fmtScheme>"#
     )
 }
 
@@ -84,7 +98,7 @@ pub(crate) struct Document {
 impl Default for Document {
     fn default() -> Self {
         Self {
-            theme: part(&office_theme()),
+            theme: part(&office_theme("")),
             color_map: part(COLOR_MAP),
             files: Files::default(),
             default_text_style: None,
@@ -144,20 +158,78 @@ pub(crate) fn category_source(names: &[&str]) -> c::AxDataSource {
 /// What the series of [`chart_data`] name their categories by.
 static CATEGORIES: LazyLock<c::AxDataSource> = LazyLock::new(|| category_source(&["A", "B", "C"]));
 
-/// A chart of `chart_type` over the categories A, B and C.
-pub(crate) fn chart_data<'a>(
-    chart_type: ChartType,
-    mut series: Vec<ChartSeries<'a>>,
-) -> ChartData<'a> {
-    for one in &mut series {
-        one.across = Some(&*CATEGORIES);
+/// The look a `c:spPr` states that fills in `color` alone.
+pub(crate) fn filled_in(color: ResolvedColor) -> ShapeLook<'static> {
+    let fill = xml(&solid_fill(color));
+    ShapeLook {
+        fill: Some(Fill::Solid(Box::leak(Box::new(fill)))),
+        ..ShapeLook::default()
     }
+}
+
+/// The look a `c:spPr` states that draws its line in `color` alone.
+pub(crate) fn ruled_in(color: ResolvedColor) -> ShapeLook<'static> {
+    let line = xml(&format!("<a:ln>{}</a:ln>", solid_fill(color)));
+    ShapeLook {
+        line: Some(Box::leak(Box::new(line))),
+        ..ShapeLook::default()
+    }
+}
+
+/// The `a:solidFill` of `color`, opaque.
+fn solid_fill(color: ResolvedColor) -> String {
+    let Rgb { r, g, b } = color.rgb;
+    format!(r#"<a:solidFill><a:srgbClr val="{r:02X}{g:02X}{b:02X}"/></a:solidFill>"#)
+}
+
+/// `one`, which states its colour where a series of `chart_type` draws in it: in its line where it draws one
+/// ([`ChartType::draws_lines`]), else in its fill. One that states a look of its own keeps that.
+pub(crate) fn stated_in(mut one: ChartSeries<'_>, chart_type: ChartType) -> ChartSeries<'_> {
+    if one.color_stated && one.look == ShapeLook::default() {
+        one.look = if chart_type.draws_lines(false, None) {
+            ruled_in(one.color)
+        } else {
+            filled_in(one.color)
+        };
+    }
+    one
+}
+
+/// Takes the look of `one` from it, whose colour then is its automatic one.
+pub(crate) fn unstate(one: &mut ChartSeries<'_>) {
+    one.color_stated = false;
+    one.automatic = one.color;
+    one.look = ShapeLook::default();
+}
+
+/// A chart of `chart_type` over the categories A, B and C, whose series state their colours
+/// ([`stated_in`]).
+pub(crate) fn chart_data<'a>(chart_type: ChartType, series: Vec<ChartSeries<'a>>) -> ChartData<'a> {
+    let series = series.into_iter().map(|one| {
+        let kind = one.sub_chart_type.unwrap_or(chart_type);
+        ChartSeries {
+            across: Some(&*CATEGORIES),
+            ..stated_in(one, kind)
+        }
+    });
+    let series = series.collect();
     dealt(ChartData {
         chart_type,
         series,
         categories: vec!["A".to_owned(), "B".to_owned(), "C".to_owned()],
         ..ChartData::default()
     })
+}
+
+/// A filled radar chart of `series`, whose colours are those of their areas.
+pub(crate) fn filled_radar<'a>(series: Vec<ChartSeries<'a>>) -> ChartData<'a> {
+    let filled = series
+        .into_iter()
+        .map(|one| stated_in(one, ChartType::Area));
+    ChartData {
+        radar_style: Some(RadarStyle::Filled),
+        ..chart_data(ChartType::Radar, filled.collect())
+    }
 }
 
 /// `chart` with the automatic colour of its place under its theme and its style given to every series.
@@ -212,6 +284,18 @@ impl Rig {
         }
     }
 
+    /// A rig whose document's theme is the Office theme with plain formats, their lines `emu` wide.
+    pub(crate) fn with_lines(emu: u32) -> Self {
+        Self::with_dark("000000", emu)
+    }
+
+    /// [`Self::with_lines`] under a theme whose `dk1` is `dark`.
+    pub(crate) fn with_dark(dark: &str, emu: u32) -> Self {
+        let of = |dark: &str| format!(r#"<a:dk1><a:srgbClr val="{dark}"/></a:dk1>"#);
+        let theme = office_theme(&plain_formats(emu)).replace(&of("000000"), &of(dark));
+        Self::with_theme(&theme)
+    }
+
     /// A rig whose document's theme is `theme`, a whole `a:theme` part.
     pub(crate) fn with_theme(theme: &str) -> Self {
         Self {
@@ -264,7 +348,7 @@ impl Rig {
             linked: None,
             pictures: &pictures,
         };
-        let style = StyleLook::read(data, &paints, schemes.formats).expect("a style");
+        let style = StyleLook::read(data, &paints, &schemes).expect("a style");
         let theme = chart_theme(data, &style, &palette).expect("a theme");
         let env = Env {
             palette,

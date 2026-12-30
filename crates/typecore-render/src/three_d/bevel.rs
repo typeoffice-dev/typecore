@@ -29,7 +29,7 @@ const MITRE_LIMIT: f64 = 4.0;
 
 /// The width of the stroke each strip is outlined with in its own paint,
 /// which closes the anti-aliased seams between neighbouring strips.
-const SEAM: f64 = 0.5;
+pub(super) const SEAM: f64 = 0.5;
 
 /// What drawing a bevel needs besides the outline.
 pub(crate) struct BevelLight<'a> {
@@ -315,7 +315,7 @@ pub(crate) fn raised_bevel(
 }
 
 /// The point `f` of the way from `a` to `b`.
-fn lerp(a: (f64, f64), b: (f64, f64), f: f64) -> (f64, f64) {
+pub(super) fn lerp(a: (f64, f64), b: (f64, f64), f: f64) -> (f64, f64) {
     (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
 }
 

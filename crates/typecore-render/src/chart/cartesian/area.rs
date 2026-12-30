@@ -11,7 +11,6 @@ use super::grid::{CategorySlots, plot_scale};
 use super::line::{upright_axis_labels, upright_grid};
 use super::points::{category_points, numbers_along, point_x};
 use super::{Parts, category_label};
-use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::blanks::held;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::values::Stacking;
@@ -217,7 +216,7 @@ pub(crate) fn area_parts(
         // at `bl` and leaning right from the area's foot, and none of a flipped one at `b`, which stands
         // below the plot.
         let dresses = Dresses::of(chart, s)?;
-        let area = chart.cast(dresses.whole(), Figure::Closed(path))?;
+        let area = chart.cast(dresses.whole(), Figure::Path(path))?;
         let shadow = chart.mark_within((s_idx, None, "h"), area.shadow, held_in)?;
         let shape = chart.mark_within((s_idx, None, ""), area.shape, held_in)?;
         shadows.extend(shadow);
@@ -227,8 +226,7 @@ pub(crate) fn area_parts(
         shadows.extend(areas);
         out.extend(chart.within(shadows, held_in)?);
         if let Some(lines) = &chart.drop_lines {
-            let (color, px) = (unstated_line_color(chart), unstated_line_px(chart));
-            let lines = drop_lines(chart, lines, &points, baseline, color, px)?;
+            let lines = drop_lines(chart, lines, &points, baseline)?;
             out.extend(within(lines, held_in)?);
         }
         out.extend(errors);

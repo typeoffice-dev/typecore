@@ -97,6 +97,7 @@ pub fn read<'a>(
         .map(|name| scheme_rgb(&palette, name))
         .collect::<Result<Vec<_>, _>>()?;
     let theme_text = scheme_rgb(&palette, "tx1")?;
+    let theme_dark = scheme_rgb(&palette, "dk1")?;
     let style = chart_style(space);
     let series_count: usize = groups.iter().map(|g| g.series.len()).sum();
     // The automatic colours are dealt out to as many places as the greatest `c:idx` leaves room for:
@@ -115,7 +116,7 @@ pub fn read<'a>(
             let slot = tokens::unsigned(raw.idx).unwrap_or(counter);
             let automatic = ResolvedColor::opaque(styled_chart_color(
                 &theme_accents,
-                theme_text,
+                theme_dark,
                 style,
                 slot as usize,
                 places,
@@ -223,6 +224,7 @@ pub fn read<'a>(
         vary_colors: flag(first.vary_colors),
         theme_accents,
         theme_text_color: Some(theme_text),
+        theme_dark_color: Some(theme_dark),
         theme_minor_font: fonts
             .and_then(|f| f.latin.as_deref())
             .and_then(|l| face_name(l.typeface.as_deref()))
@@ -233,13 +235,6 @@ pub fn read<'a>(
             .filter(|face| !face.is_empty())
             .map(str::to_owned),
         theme_minor_script_fonts: fonts.map(minor_scripts).unwrap_or_default(),
-        theme_line_width: theme
-            .formats
-            .and_then(|f| f.ln_style_lst.as_deref())
-            .and_then(|l| l.ln.first())
-            .and_then(|ln| ln.w)
-            .map(|w| w.0)
-            .filter(|w| *w > 0),
         gap_width: percent(first.gap_width.and_then(|v| v.val)),
         overlap: percent(first.overlap.and_then(|v| v.val)),
         gap_depth: percent(first.gap_depth.and_then(|v| v.val)),

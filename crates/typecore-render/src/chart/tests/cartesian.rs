@@ -12,7 +12,8 @@ use crate::chart::cartesian::grid::plot_scale;
 use crate::chart::cartesian::line::line_chart;
 use crate::chart::radial::pie::pie_chart;
 use crate::chart::rig::{
-    Rig, chart_data, effects, fills, groups, hex, near, numbers, paths, series, stroked,
+    Drawn, Rig, chart_data, effects, fills, groups, hex, near, numbers, paths, series, stated_in,
+    stroked,
 };
 use crate::chart::scale::ScaleRoom;
 
@@ -172,7 +173,7 @@ fn bars_draw_in_their_series_style_fill() {
 }
 
 /// A style's shadows go under every bar of the plot and inside it, cut at the plot, and a
-/// style's top bevel lays four strips over each bar, over its lit face.
+/// style's top bevel lays strips along the sides of each bar, over its lit face.
 #[test]
 fn style_shadows_go_under_every_bar_and_bevels_over_each() {
     let items = styled_bars(26, "");
@@ -194,12 +195,30 @@ fn style_shadows_go_under_every_bar_and_bevels_over_each() {
         groups(&items).clipped >= 1,
         "the shadows are cut at the plot"
     );
-    // Six bars, four strips each.
-    let strips = drawn
+    // The bevel of each of the six bars lies along its four sides.
+    let edges = |d: &Drawn| {
+        let b = d.bounds;
+        [b.x, b.y, b.x + b.width, b.y + b.height]
+    };
+    let (faces, strips): (Vec<_>, Vec<_>) = drawn[first_bar..]
         .iter()
-        .filter(|d| d.linear && (d.bounds.width < 20.0 || d.bounds.height < 20.0))
-        .count();
-    assert_eq!(strips, 24);
+        .filter(|d| d.linear)
+        .partition(|d| d.bounds.width.min(d.bounds.height) > 20.0);
+    assert_eq!(faces.len(), 6);
+    for face in faces {
+        let face = edges(face);
+        for (side, edge) in face.iter().enumerate() {
+            let along = |strip: &&Drawn| {
+                let [left, top, right, foot] = edges(strip);
+                let within = left > face[0] - 0.5
+                    && top > face[1] - 0.5
+                    && right < face[2] + 0.5
+                    && foot < face[3] + 0.5;
+                within && near([left, top, right, foot][side], *edge, 0.5)
+            };
+            assert!(strips.iter().any(along), "{face:?} {side}");
+        }
+    }
 }
 
 /// A series' own effects, as PowerPoint 16.113.2 drew them: a column series' shadow and glow
@@ -248,7 +267,7 @@ fn a_series_own_effects_draw_under_every_bar_and_on_each() {
         r#"<a:effectLst><a:outerShdw blurRad="101600" dist="127000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="60000"/></a:srgbClr></a:outerShdw></a:effectLst>"#,
     );
     let mut line = line_of(&[10.0, 20.0, 15.0]);
-    line.series[0] = series(&[10.0, 20.0, 15.0], "123456");
+    line.series[0] = stated_in(series(&[10.0, 20.0, 15.0], "123456"), ChartType::Line);
     line.series[0].look.effects = Some(Effects::List(&shadow));
     let items = Rig::default().with(&line, |chart| {
         line_chart(chart, (0.0, 0.0, 400.0, 200.0), (400.0, 200.0)).expect("a line")

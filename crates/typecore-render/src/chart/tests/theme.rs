@@ -10,18 +10,18 @@ use typecore_model::schema::a;
 
 use super::{named, shown_axis};
 use crate::chart::rig::{
-    Rig, chart_data, colour, effects, fills, groups, hex, line, near, paths, runs_of,
+    Rig, chart_data, colour, effects, filled_in, fills, groups, hex, line, near, paths, runs_of,
 };
 use crate::test_support::xml;
 
 const W: f64 = 960.0;
 const H: f64 = 540.0;
 
-/// The colours and widths of the unfilled lines of `c`.
-fn lines(c: &ChartData<'_>) -> Vec<(String, f64)> {
-    paths(&Rig::default().draw(c, W, H))
+/// The colours and widths of the straight lines `rig` draws of `c`.
+fn lines(rig: &Rig, c: &ChartData<'_>) -> Vec<(String, f64)> {
+    paths(&rig.draw(c, W, H))
         .iter()
-        .filter(|d| d.fill.is_none())
+        .filter(|d| d.fill.is_none() && d.points.len() == 2)
         .filter_map(|d| {
             d.stroke.map(|(c, w)| {
                 (
@@ -47,7 +47,8 @@ fn unstated_tick_labels_and_axis_lines_take_the_theme_text() {
         ..shown_axis()
     });
     c.category_axis = Some(shown_axis());
-    let items = Rig::default().draw_text(&c, W, H);
+    let rig = Rig::with_dark("C00000", 9_525);
+    let items = rig.draw_text(&c, W, H);
     for label in ["A", "3"] {
         let run = &runs_of(&items, label)[0];
         assert_eq!(
@@ -57,9 +58,9 @@ fn unstated_tick_labels_and_axis_lines_take_the_theme_text() {
         );
         assert!(near(run.size, 13.33, 0.01), "{label}");
     }
-    let drawn = lines(&c);
+    let drawn = lines(&rig, &c);
     assert!(
-        !drawn.is_empty() && drawn.iter().all(|l| l.0 == "C00000"),
+        !drawn.is_empty() && drawn.iter().all(|l| *l == ("C00000".to_owned(), 1.0)),
         "{drawn:?}"
     );
     let body: a::TextBody = xml(
@@ -68,7 +69,7 @@ fn unstated_tick_labels_and_axis_lines_take_the_theme_text() {
     if let Some(axis) = c.value_axis.as_mut() {
         axis.text_properties = Some(&body);
     }
-    let items = Rig::default().draw_text(&c, W, H);
+    let items = rig.draw_text(&c, W, H);
     let run = &runs_of(&items, "3")[0];
     assert!(near(run.size, 18.67, 0.01));
     assert_eq!(run.fill.map(|f| f.rgb), Some(Rgb::new(0xC0, 0, 0)));
@@ -76,7 +77,8 @@ fn unstated_tick_labels_and_axis_lines_take_the_theme_text() {
 
 /// Measured in PowerPoint 16.113.2 under a theme whose `dk1` was `7F0000` and whose first
 /// line style was 2 pt: the gridlines, axis lines and tick marks stating no `c:spPr` drew
-/// `7F0000` 2 pt under every `c:style` from 1 to 48, as under none.
+/// `7F0000` 2 pt under every `c:style` from 1 to 48, as under none, the minor tick marks too (16.114,
+/// `testing/powerpoint-probes/chart-styles`, `left`).
 #[test]
 fn every_chart_style_draws_unstated_lines_in_the_theme_text() {
     for style in [
@@ -91,31 +93,23 @@ fn every_chart_style_draws_unstated_lines_in_the_theme_text() {
     ] {
         let mut c = chart_data(ChartType::Bar, vec![named("One", &[3.0], "FF0000")]);
         c.style = style;
-        c.theme_text_color = Some(Rgb::new(0x7F, 0x00, 0x00));
-        c.theme_line_width = Some(25_400);
         c.value_axis = Some(ChartAxis {
             major_gridlines: true,
             ..shown_axis()
         });
         c.category_axis = Some(shown_axis());
-        let drawn = lines(&c);
+        let drawn = lines(&Rig::with_dark("7F0000", 25_400), &c);
         assert!(
-            drawn.len() > 5 && drawn.iter().all(|l| l.0 == "7F0000"),
-            "{style:?}: {drawn:?}"
-        );
-        // Minor tick marks keep their thinner stroke.
-        assert!(
-            drawn.iter().any(|l| l.1 == 2.67) && drawn.iter().all(|l| l.1 == 2.67 || l.1 == 0.75),
+            drawn.len() > 5 && drawn.iter().all(|l| *l == ("7F0000".to_owned(), 2.67)),
             "{style:?}: {drawn:?}"
         );
     }
 }
 
-/// A minor gridline stating no outline in a chart whose theme states no format scheme is
-/// the Office 2007 answer, B7B7B7 one pixel wide; the major gridlines stay in the text
-/// colour.
+/// A minor gridline stating no outline in a chart whose theme states no format scheme is a line one pixel
+/// wide in the text colour at a 50% tint; the major gridlines stay in the text colour.
 #[test]
-fn an_unstated_minor_gridline_is_the_office_2007_line() {
+fn an_unstated_minor_gridline_is_half_as_dark_as_a_major_one() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[3.0], "FF0000")]);
     c.value_axis = Some(ChartAxis {
         major_gridlines: true,
@@ -125,9 +119,10 @@ fn an_unstated_minor_gridline_is_the_office_2007_line() {
         ..shown_axis()
     });
     c.category_axis = Some(shown_axis());
-    let minor: Vec<_> = lines(&c).into_iter().filter(|l| l.0 != "000000").collect();
+    let drawn = lines(&Rig::default(), &c);
+    let minor: Vec<_> = drawn.into_iter().filter(|l| l.0 != "000000").collect();
     assert!(
-        minor.len() > 3 && minor.iter().all(|l| l.0 == "B7B7B7" && l.1 == 1.0),
+        minor.len() > 3 && minor.iter().all(|l| l.0 == "BCBCBC" && l.1 == 1.0),
         "{minor:?}"
     );
 }
@@ -161,7 +156,10 @@ fn a_data_points_own_effects_draw_around_its_bar_alone() {
     let shadowed = ChartDataPoint {
         idx: 2,
         color: Some(colour("70AD47")),
-        look: Some(look(&shadow)),
+        look: Some(ShapeLook {
+            effects: Some(Effects::List(&shadow)),
+            ..filled_in(colour("70AD47"))
+        }),
         ..ChartDataPoint::default()
     };
     c.series[0].data_points = vec![glowing, shadowed];

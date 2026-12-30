@@ -90,7 +90,7 @@ pub(crate) fn line_or_area_chart(
         let row_depth = box3d.space.depth([0.0, 0.0, f64::midpoint(z0, z1)]);
         let order = |k: f64| (row_depth, -k, 0.0);
         let fill = Some(s.color);
-        let line = chart.env.outline(s.look.line)?.and_then(|o| o.spec());
+        let line = chart.env.outline(s.look.line)?.and_then(|o| o.over(None));
         let mut series_faces = Vec::new();
         // The strips along a line, or along the side of an area the viewer sees: its top, which is
         // its base where its values run down from it. Each is two-sided, and none runs past a blank.
@@ -118,7 +118,7 @@ pub(crate) fn line_or_area_chart(
                         k + 1
                     };
                     let edge = match s.data_point(end as u32).and_then(|p| p.look) {
-                        Some(own) => chart.env.outline(own.line)?.and_then(|o| o.spec()),
+                        Some(own) => chart.env.outline(own.line)?.and_then(|o| o.over(None)),
                         None => line.clone(),
                     };
                     faces.push(face(

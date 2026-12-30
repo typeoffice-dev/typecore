@@ -43,7 +43,7 @@ const SECOND_RUN: usize = 534;
 const SECOND_RUN_LOWER: f64 = 0.62;
 
 /// The width of the first line style of the deck's theme, EMU.
-const THEME_LINE: i64 = 6_350;
+const THEME_LINE: u32 = 6_350;
 
 /// The height of the deck's slides, pt, below which the PDF holds nothing, and that of a filled
 /// rectangle of no height in it.
@@ -361,11 +361,10 @@ fn every_legend_stands_where_powerpoint_drew_it() {
     let slides: Vec<Value> = serde_json::from_str(READINGS).expect("the readings");
     let mut misses = Vec::new();
     for (i, slide) in slides.iter().enumerate() {
-        let rig = Rig::default();
+        let rig = Rig::with_lines(THEME_LINE);
         let space = Rig::chart_space(&chart_part(slide));
         let mut data = rig.read(&space);
         settled(&mut data);
-        data.theme_line_width = Some(THEME_LINE);
         let [_, _, w, h] = numbers(&slide["frame"]).map(pt_px);
         let second = i + 1 >= SECOND_RUN;
         let mut check = Check {

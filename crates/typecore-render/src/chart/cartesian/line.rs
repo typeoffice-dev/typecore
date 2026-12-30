@@ -58,7 +58,8 @@ pub(crate) fn point_span(
     (x, w, divisor)
 }
 
-/// A line or area chart's gridlines, those of the value axis, then of the category axis.
+/// A line or area chart's gridlines, those of the value axis, then of the category axis, with the border of
+/// its plot area over them.
 pub(crate) fn upright_grid(
     chart: &Chart<'_, '_>,
     plot: &PlotScale,
@@ -70,7 +71,7 @@ pub(crate) fn upright_grid(
     let mut out = value_axis_grid(&plot.scale, (x, y, h), axis)?;
     let grid = CategoryGrid::of(chart, w, cat_count);
     out.extend(grid.items(chart, plot_rect, false)?);
-    Ok(out)
+    Ok(chart.bordered(out))
 }
 
 /// The labels of the axes of a column, line or area chart: the values, and the names of the categories and

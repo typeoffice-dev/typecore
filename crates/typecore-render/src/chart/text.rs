@@ -625,8 +625,8 @@ pub(crate) fn chart_theme(
     style: &StyleLook,
     palette: &Palette,
 ) -> Result<ChartTheme, RenderError> {
-    let text_color = match style.look.as_ref().and_then(|l| l.text_color) {
-        Some(color) => color,
+    let text_color = match &style.look {
+        Some(look) => look.text_color,
         None => match data.theme_text_color {
             Some(rgb) => ResolvedColor::opaque(rgb),
             None => scheme(palette, "tx1")?,

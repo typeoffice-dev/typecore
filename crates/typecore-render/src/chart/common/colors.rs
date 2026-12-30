@@ -79,12 +79,13 @@ pub(crate) fn pie_slice_color(index: usize, chart: &ChartData<'_>) -> ResolvedCo
 }
 
 /// The automatic colour of entry `index` out of `count` under the chart's style, from the
-/// accents and the text colour of the theme the chart was read under. `count` is the
-/// number of points that vary, which decides how far each entry is shaded or tinted.
+/// accents and the dark colour of the theme the chart was read under. `count` is the
+/// number of points that vary, which decides how far each entry is shaded or tinted, and entry `count`
+/// the slice of a pie of a pie that stands for its second plot.
 pub(crate) fn automatic_color(chart: &ChartData<'_>, index: usize, count: usize) -> ResolvedColor {
     ResolvedColor::opaque(styled_chart_color(
         &chart.theme_accents,
-        chart.theme_text_color.unwrap_or(Rgb::new(0, 0, 0)),
+        chart.theme_dark_color.unwrap_or(Rgb::new(0, 0, 0)),
         chart.style,
         index,
         count,

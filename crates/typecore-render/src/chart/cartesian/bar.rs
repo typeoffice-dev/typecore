@@ -15,13 +15,14 @@ use super::points::{category_points, numbers_along};
 use super::{Parts, category_label};
 use crate::chart::common::axis::{axis_text, value_axis_grid, value_axis_labels};
 use crate::chart::common::blanks::{held, not_available};
+use crate::chart::common::effects::without_preset;
 use crate::chart::common::labels::{
     hidden_over_max, label_anchor, resolve_point_label, resolve_series_data_labels,
 };
 use crate::chart::common::values::{Stacking, stacking};
 use crate::chart::common::within::series_box;
 use crate::chart::context::Chart;
-use crate::chart::dress::{Dresses, Figure, Shape};
+use crate::chart::dress::{Dress, Dresses, Figure, Shape};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
 use crate::chart::layout::sides::{axis_sides, labels_along_side};
@@ -31,7 +32,6 @@ use crate::chart::scale::Rect;
 use crate::chart::trendline::{Fitted, trendlines};
 use crate::error::RenderError;
 use crate::spec::FillSpec;
-use crate::spec::line::LineFill;
 
 /// A bar, column or stacked bar chart in the plot `(x, y, w, h)` of a frame `frame` px.
 pub(crate) fn bar_chart(
@@ -82,6 +82,7 @@ pub(crate) fn bar_parts(
         out.extend(value_axis_grid(&plot.scale, (x, y, h), axis)?);
         let grid = CategoryGrid::of(chart, if horizontal { h } else { w }, cat_count);
         out.extend(grid.items(chart, plot_rect, horizontal)?);
+        out = chart.bordered(out);
     }
     let (series, words) = if parts.series || parts.labels {
         bars.drawn()?
@@ -124,11 +125,12 @@ struct Bar<'s, 'e> {
     index: u32,
     turned: bool,
     place: PictureBar,
-    /// The box a gradient in the border of its series runs over.
-    border_over: Option<Rect>,
+    /// The box round the bars of its series that it is drawn as one with.
+    among: Option<Rect>,
 }
 
-/// What one bar draws: its shadow under the bars of every series, its glow, its body and its border.
+/// What one bar draws: its shadow under the bars of every series, its preset shadow and its glow under those
+/// of its own, its body and its border.
 struct DrawnBar {
     shadow: Vec<Item>,
     glow: Vec<Item>,
@@ -136,14 +138,16 @@ struct DrawnBar {
     border: Vec<Item>,
 }
 
-/// The bars of one series in the order they are drawn in: each bar in a dress of its own, one after the
-/// other with its glow under it and its border over it, then the bars that share the dress of the series,
-/// the glows of all of them, their bodies and over those their borders.
+/// The bars of one series in the order they are drawn in: each bar in a dress of its own or in one whose
+/// shapes are painted in turn ([`Dress::in_turn`]), one after the other with its glow under it and its border
+/// over it, then the bars that share the dress of the series, the preset shadows and the glows of all of
+/// them, their bodies and over those their borders.
 ///
 /// PowerPoint 16.114 for Mac: `testing/powerpoint-probes/chart-drawing`, `layers`, columns and bars with a
 /// line round them, side by side and stacked; `testing/powerpoint-probes/chart-styles`, columns whose
-/// points vary (`told-1`), one of which states a look (`parts-1`), some of them turned (`parts-2`), and two
-/// series with a glow over each other (`lit`).
+/// points vary (`told-1`), one of which states a look (`parts-1`), some of them turned (`parts-2`), filled
+/// with gradients and pictures (`further`), two series with a glow over each other and one with a preset
+/// shadow (`lit`).
 #[derive(Default)]
 struct SeriesBars {
     apart: Vec<Item>,
@@ -182,13 +186,23 @@ impl Bars<'_, '_, '_> {
         };
         let figure = Figure::Rect(bar.place.rect);
         let shadow = chart.shadow(&dress, &figure)?;
-        let glow = chart.glow(&dress, &figure)?;
+        let mut glow = chart.preset_shadow(&dress, &figure)?;
+        let dress = if glow.is_empty() {
+            dress
+        } else {
+            let dress = dress.into_owned();
+            Cow::Owned(Dress {
+                effects: dress.effects.and_then(without_preset),
+                ..dress
+            })
+        };
+        glow.extend(chart.glow(&dress, &figure)?);
         let drawn = chart.dressed(
             &dress,
             Shape {
                 figure,
                 copies,
-                border_over: bar.border_over,
+                among: bar.among,
             },
         )?;
         Ok(DrawnBar {
@@ -199,10 +213,10 @@ impl Bars<'_, '_, '_> {
         })
     }
 
-    /// The box round the bars of the series at `s_idx` that share its dress, its values `values`, over
-    /// which a gradient in their border runs: PowerPoint 16.114 for Mac strokes them together, from the
-    /// first colour at the first bar to the last at the last (`testing/powerpoint-probes/chart-styles`,
-    /// `beside`).
+    /// The box round the bars of the series at `s_idx` that share its dress, its values `values`: PowerPoint
+    /// 16.114 for Mac strokes them together, a gradient in their border from its first colour at the first
+    /// bar to its last at the last, and turns them as one solid
+    /// (`testing/powerpoint-probes/chart-styles`, `beside` and `modelled`).
     fn round_bars(
         &self,
         s_idx: usize,
@@ -215,12 +229,7 @@ impl Bars<'_, '_, '_> {
             let bar = self.places.bar(s_idx, self.chart.slot_of(c), ends);
             (!bar.empty).then_some(bar.rect)
         });
-        bars.reduce(|all, bar| {
-            let (left, top) = (all.x.min(bar.x), all.y.min(bar.y));
-            let right = (all.x + all.w).max(bar.x + bar.w);
-            let foot = (all.y + all.h).max(bar.y + bar.h);
-            Rect::new(left, top, right - left, foot - top)
-        })
+        bars.reduce(Rect::round_both)
     }
 
     /// Whether the bar of point `index` of the series at `s_idx`, whose value is `value`, is drawn as one
@@ -289,11 +298,11 @@ impl Bars<'_, '_, '_> {
             let labels = resolve_series_data_labels(chart, s);
             let values = held(&s.values);
             let dresses = Dresses::of(chart, s)?;
-            let border_over = match &dresses.whole().border {
-                Some(border) if matches!(border.fill, LineFill::Gradient(_)) => {
-                    self.round_bars(s_idx, &values, &dresses)
-                }
-                _ => None,
+            let in_turn = dresses.whole().in_turn();
+            let among = if dresses.whole().runs_on() {
+                self.round_bars(s_idx, &values, &dresses)
+            } else {
+                None
             };
             let mut ends = Vec::with_capacity(values.len());
             let mut bars = SeriesBars::default();
@@ -321,13 +330,13 @@ impl Bars<'_, '_, '_> {
                             grows_forward: place.grows_forward,
                             px_per_unit: places.px_per_unit(),
                         },
-                        border_over: border_over.filter(|_| shares),
+                        among: among.filter(|_| shares),
                     };
                     let mut bar = self.bar(&dresses, bar)?;
                     let mark =
                         |part, items| chart.mark_within((s_idx, Some(c), part), items, cut_at);
                     shadows.extend(mark("h", bar.shadow)?);
-                    if shares {
+                    if shares && !in_turn {
                         bars.glows.extend(mark("g", bar.glow)?);
                         bars.bodies.extend(mark("", bar.body)?);
                         bars.borders.extend(mark("o", bar.border)?);

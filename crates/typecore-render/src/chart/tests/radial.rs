@@ -8,7 +8,7 @@ use typecore_model::chart::{
 
 use crate::chart::common::colors::pie_slice_color;
 use crate::chart::radial::of_pie::{of_pie_chart, of_pie_geometry, of_pie_split};
-use crate::chart::rig::{Rig, colour, fills, hex, near, segments};
+use crate::chart::rig::{Rig, colour, filled_in, fills, hex, near, segments};
 
 fn of_pie<'a>(values: &[f64]) -> ChartData<'a> {
     ChartData {
@@ -65,10 +65,14 @@ fn a_custom_split_colours_points_by_their_own_index() {
     c.split_type = Some(OfPieSplitType::Custom);
     c.custom_split = vec![1, 3, 5];
     c.series[0].data_points = (0..7u8)
-        .map(|i| ChartDataPoint {
-            idx: u32::from(i),
-            color: Some(colour(&format!("{:02X}0000", 0x10 * (i + 1)))),
-            ..ChartDataPoint::default()
+        .map(|i| {
+            let color = colour(&format!("{:02X}0000", 0x10 * (i + 1)));
+            ChartDataPoint {
+                idx: u32::from(i),
+                color: Some(color),
+                look: Some(filled_in(color)),
+                ..ChartDataPoint::default()
+            }
         })
         .collect();
     let slices = Rig::default().with(&c, |chart| {

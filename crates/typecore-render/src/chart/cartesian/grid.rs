@@ -352,24 +352,21 @@ impl CategoryGrid {
             (&self.minor, minor_gridline(chart, axis)?),
             (&self.major, major_gridline(chart, axis)?),
         ] {
+            let mut paths = Vec::new();
             for &at in positions {
                 let at = Self::on_page(chart, plot, vertical, at);
                 if covered.is_some_and(|line| (line - at).abs() < 1e-6) {
                     continue;
                 }
-                let (x1, y1, x2, y2) = if vertical {
+                paths.push(if vertical {
                     let at = snap::along_y(at, y, y + h);
-                    (x, at, x + w, at)
+                    segment(x, at, x + w, at)?
                 } else {
                     let at = snap::along_x(at, x, x + w);
-                    (at, y, at, y + h)
-                };
-                out.extend(
-                    chart
-                        .env
-                        .path_item(segment(x1, y1, x2, y2)?, None, line.as_ref())?,
-                );
+                    segment(at, y, at, y + h)?
+                });
             }
+            out.extend(chart.env.stroked_at_once(paths, line.as_ref())?);
         }
         Ok(out)
     }
