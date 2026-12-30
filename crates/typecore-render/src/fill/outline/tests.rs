@@ -120,13 +120,32 @@ fn outline_gradient_is_laid_over_the_paths_box() {
         (1.0, opaque("0000FF")),
     ]));
     assert!(matches!(drawn(&o, 1.0).paint, Paint::Linear(_)));
-    // A horizontal line has no area for a gradient laid over its box.
-    let line = Path::new(vec![
-        PathEl::MoveTo(Point::new(0.0, 5.0)),
-        PathEl::LineTo(Point::new(10.0, 5.0)),
+    // A level line bounds nothing: its gradient is laid over the box of the line itself, a pixel
+    // wide where it states no width.
+    let level = Path::new(vec![
+        PathEl::MoveTo(Point::new(2.0, 5.0)),
+        PathEl::LineTo(Point::new(12.0, 5.0)),
     ])
     .expect("a line");
-    assert_eq!(stroke(&o, &line, 1.0, 1.0, None, &ROUND_JOINS), Ok(None));
+    for (width, half) in [(o.width, o.width / 2.0), (0.0, 0.5)] {
+        o.width = width;
+        let drawn = stroke(&o, &level, 1.0, 1.0, None, &ROUND_JOINS)
+            .expect("valid")
+            .expect("a stroke");
+        let Paint::Linear(gradient) = &drawn.paint else {
+            panic!("a gradient: {:?}", drawn.paint);
+        };
+        for (corner, want) in [
+            ((0.0, 0.0), (2.0, 5.0 - half)),
+            ((1.0, 1.0), (12.0, 5.0 + half)),
+        ] {
+            let at = gradient.transform.apply(Point::new(corner.0, corner.1));
+            assert!(
+                (at.x - want.0).abs() < 1e-9 && (at.y - want.1).abs() < 1e-9,
+                "{at:?} for {want:?}"
+            );
+        }
+    }
 }
 
 #[test]

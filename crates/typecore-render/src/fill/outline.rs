@@ -1,7 +1,9 @@
 //! A line (`a:ln`) as a display list stroke: its paint, width, dashes, caps
 //! and corners as PowerPoint draws them.
 
-use typecore_draw::{Affine, Coverage, Dash, DrawError, LineCap, LineJoin, Paint, Path, Stroke};
+use typecore_draw::{
+    Affine, Coverage, Dash, DrawError, LineCap, LineJoin, Paint, Path, Rect, Stroke,
+};
 use typecore_model::resolve::DrawingDefaults;
 
 use super::gradient::gradient_paint;
@@ -77,7 +79,7 @@ pub fn stroke(
     }
     let paint = match &outline.fill {
         LineFill::Solid(c) => Paint::Solid(*c),
-        LineFill::Gradient(g) => match gradient_paint(g, tight_bounds(path), None)? {
+        LineFill::Gradient(g) => match gradient_paint(g, gradient_box(path, drawn_width), None)? {
             Some(paint) => paint,
             None => return Ok(None),
         },
@@ -111,6 +113,22 @@ pub fn stroke(
         Some(Cap::Butt) | None => LineCap::Butt,
     };
     Ok(Some(with_join(stroke, outline, defaults)?))
+}
+
+/// The box the gradient of a line along `path`, drawn `width` wide, is laid over: the path's own,
+/// and as high or as wide as the line where the path is level or upright.
+fn gradient_box(path: &Path, width: f64) -> Rect {
+    let bounds = tight_bounds(path);
+    // One of width 0 is drawn a pixel wide.
+    let drawn = if width > 0.0 { width } else { 1.0 };
+    let across = |span: f64| if span > 0.0 { 0.0 } else { drawn };
+    let (dx, dy) = (across(bounds.width), across(bounds.height));
+    Rect::new(
+        bounds.x - dx / 2.0,
+        bounds.y - dy / 2.0,
+        bounds.width + dx,
+        bounds.height + dy,
+    )
 }
 
 /// `stroke` counted by the area it covers, as a line split or stopped by a mask and the arms of an
