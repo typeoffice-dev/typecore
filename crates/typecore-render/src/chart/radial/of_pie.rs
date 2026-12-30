@@ -9,9 +9,9 @@ use typecore_model::chart::{ChartData, OfPieSplitType, OfPieType};
 use super::wedge;
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::blanks::total;
-use crate::chart::common::colors::pie_slice_color;
 use crate::chart::context::Chart;
-use crate::chart::paint::{line_or, rect_path, segment};
+use crate::chart::dress::{Dresses, Figure};
+use crate::chart::paint::{line_or, segment};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -165,37 +165,27 @@ pub(crate) fn of_pie_chart(
     // 98.7 degrees).
     let other_sweep = (secondary_total / total) * 2.0 * PI;
     let start = other_sweep / 2.0;
-    let mut out = Vec::new();
+    let dresses = Dresses::of(chart, series)?;
+    let (mut shadows, mut out) = (Vec::new(), Vec::new());
+    // One piece in the dress of point `index`, a part of point `mark` in a build.
+    let mut piece =
+        |index: usize, mark: Option<usize>, figure: Figure| -> Result<(), RenderError> {
+            let drawn = chart.cast(&*dresses.point(index as u32)?, figure)?;
+            let Some(point) = mark else {
+                shadows.extend(drawn.shadow);
+                out.extend(drawn.shape);
+                return Ok(());
+            };
+            shadows.extend(chart.env.mark(0, Some(point), "h", drawn.shadow)?);
+            out.extend(chart.env.mark(0, Some(point), "", drawn.shape)?);
+            Ok(())
+        };
     let mut angle = start;
     for &(i, val) in &primary {
         let sweep = (val / total) * 2.0 * PI;
-        let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
-        let slice = chart.env.path_item(
-            wedge(g.cx, g.cy, g.radius, angle, sweep)?,
-            Some(&fill),
-            None,
-        )?;
-        out.extend(
-            chart
-                .env
-                .mark(0, Some(i), "", slice.into_iter().collect())?,
-        );
+        let slice = wedge(g.cx, g.cy, g.radius, angle, sweep)?;
+        piece(i, Some(i), Figure::Closed(slice))?;
         angle += sweep;
-    }
-    if secondary_total > 0.0 {
-        // The other slice takes the colour of the point after the last one: PowerPoint drew
-        // it in accent 5 behind four points.
-        let rest = series.values.len();
-        let fill = chart.point_fill(series, rest as u32, pie_slice_color(rest, chart))?;
-        let other = chart.env.path_item(
-            wedge(g.cx, g.cy, g.radius, angle, other_sweep)?,
-            Some(&fill),
-            None,
-        )?;
-        // The other slice is the chart's background in a build: PowerPoint 16.114 drew it at
-        // the background step of a pie of pie built by category
-        // (`testing/vrt/cases/playback-graphics`).
-        out.extend(other);
     }
     let second_cx = g.second_x + g.second_w / 2.0;
     let second_r = g.second_w / 2.0;
@@ -207,35 +197,28 @@ pub(crate) fn of_pie_chart(
             } else {
                 0.0
             };
-            let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
-            let bar = chart.env.path_item(
-                rect_path(Rect::new(g.second_x, bar_y, g.second_w, bar_h))?,
-                Some(&fill),
-                None,
-            )?;
-            out.extend(chart.env.mark(0, Some(i), "", bar.into_iter().collect())?);
+            let bar = Rect::new(g.second_x, bar_y, g.second_w, bar_h);
+            piece(i, Some(i), Figure::Rect(bar))?;
             bar_y += bar_h;
         }
     } else if secondary_total > 0.0 {
         let mut angle = start;
         for &(i, val) in &secondary {
             let sweep = (val / secondary_total) * 2.0 * PI;
-            let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
-            let slice = chart.env.path_item(
-                wedge(second_cx, g.cy, second_r, angle, sweep)?,
-                Some(&fill),
-                None,
-            )?;
-            out.extend(
-                chart
-                    .env
-                    .mark(0, Some(i), "", slice.into_iter().collect())?,
-            );
+            let slice = wedge(second_cx, g.cy, second_r, angle, sweep)?;
+            piece(i, Some(i), Figure::Closed(slice))?;
             angle += sweep;
         }
     }
-
-    // `c:serLines` joins the other slice to the second plot, under both: from each of the
+    if secondary_total > 0.0 {
+        // The other slice takes the look of the point after the last one, PowerPoint drew it in accent 5
+        // behind four points, and is the chart's background in a build: PowerPoint 16.114 drew it at the
+        // background step of a pie of pie built by category (`testing/vrt/cases/playback-graphics`). It is
+        // drawn after the pieces of the second plot (`testing/powerpoint-probes/chart-styles`, `told-2`).
+        let other = wedge(g.cx, g.cy, g.radius, angle, other_sweep)?;
+        piece(series.values.len(), None, Figure::Closed(other))?;
+    }
+    // `c:serLines` joins the other slice to the second plot, under both and over their shadows: from each of the
     // other slice's two corners on the first pie's rim to the bar's corner on that side, or
     // along the line from the corner that touches the second pie
     // (`SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slides 1 to 6 and 27 to 30, where
@@ -269,16 +252,14 @@ pub(crate) fn of_pie_chart(
                 ),
             ]
         };
-        let mut drawn = Vec::new();
         for (a, b) in pairs {
-            drawn.extend(
-                chart
-                    .env
-                    .path_item(segment(a.0, a.1, b.0, b.1)?, None, line.as_ref())?,
-            );
+            shadows.extend(chart.env.path_item(
+                segment(a.0, a.1, b.0, b.1)?,
+                None,
+                line.as_ref(),
+            )?);
         }
-        drawn.extend(out);
-        return Ok(drawn);
     }
-    Ok(out)
+    shadows.extend(out);
+    Ok(shadows)
 }

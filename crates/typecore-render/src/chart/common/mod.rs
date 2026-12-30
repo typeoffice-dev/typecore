@@ -2,11 +2,11 @@
 //! colours, the legend and data labels (SlideGlance 1's chart `common.rs`).
 
 pub(crate) mod axis;
-pub(crate) mod bars;
 pub(crate) mod blanks;
 pub(crate) mod breaks;
 pub(crate) mod colors;
 pub(crate) mod drawn_label;
+pub(crate) mod effects;
 pub(crate) mod label_key;
 pub(crate) mod labels;
 pub(crate) mod legend;

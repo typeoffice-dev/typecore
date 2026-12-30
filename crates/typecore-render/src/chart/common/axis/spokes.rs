@@ -4,8 +4,8 @@ use typecore_draw::Item;
 use typecore_text::drawn::label::Anchor;
 
 use super::names::{AxisText, turned_extent};
-use crate::chart::common::bars::clipped_to;
 use crate::chart::common::breaks::NameLine;
+use crate::chart::common::effects::clipped_to;
 use crate::chart::context::Chart;
 use crate::chart::scale::Rect;
 use crate::error::RenderError;

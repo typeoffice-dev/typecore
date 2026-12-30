@@ -16,7 +16,7 @@ use crate::chart::series::{
     ChartDataPoint, ChartErrorBars, ChartMarker, ChartTrendline, ChartTrendlineLabel,
 };
 use crate::resolve::{ColorError, Fill, Palette};
-use crate::schema::{c, c15};
+use crate::schema::{c, c14, c15};
 
 use super::cache::{held, num_data, numbers, rich};
 use super::tokens::{
@@ -216,6 +216,7 @@ pub(super) fn data_points<'a>(
             formatted: p.sp_pr.is_some() || p.marker.is_some(),
             explosion: unsigned(p.explosion.as_deref()).map(f64::from),
             invert_if_negative: flag(p.invert_if_negative.as_deref()),
+            inverted: inverted(point_inverted(p), palette)?,
             bubble_3d: flag(p.bubble3_d.as_deref()),
             marker: p.marker.as_deref().map(marker),
             bar_shape: None,
@@ -225,6 +226,28 @@ pub(super) fn data_points<'a>(
     }
     out.sort_by_key(|point| point.idx);
     Ok(out)
+}
+
+/// The `c14:invertSolidFillFmt` the extensions of a point state.
+fn point_inverted(point: &c::DPt) -> Option<&c14::InvertSolidFillFmt> {
+    let list = point.ext_lst.as_deref()?;
+    let mut content = list.ext.iter().flat_map(|ext| &ext.content);
+    content.find_map(|content| match content {
+        c::ExtensionContentChoice::InvertSolidFillFmt(format) => Some(&**format),
+        _ => None,
+    })
+}
+
+/// The colour of the solid fill `format` states.
+pub(super) fn inverted(
+    format: Option<&c14::InvertSolidFillFmt>,
+    palette: &Palette,
+) -> Result<Option<ResolvedColor>, ColorError> {
+    let look = ShapeLook::of(format.and_then(|format| format.sp_pr.as_deref()));
+    match look.fill {
+        Some(Fill::Solid(fill)) if fill.choice.is_some() => palette.solid(fill, None).map(Some),
+        _ => Ok(None),
+    }
 }
 
 /// The error amounts a series states by point; a blank is none.

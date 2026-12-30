@@ -11,6 +11,7 @@ use crate::chart::frame::chart_items;
 use crate::chart::layout::chart_layout;
 use crate::chart::rig::parts::{numbers, text};
 use crate::chart::rig::{Drawn, Letters, Rig, paths};
+use crate::chart::scale::Rect;
 
 mod deck;
 mod one_series;
@@ -161,15 +162,17 @@ impl Check {
         let mut drawn: Vec<Shape> = Vec::new();
         for seat in &legend.seats {
             let entry = &entries[seat.entry].key;
-            let key = legend_key(chart, &legend.text, entry).expect("a key");
+            let text = &legend.text;
+            let column = (text.key, text.lines);
+            let key = entry.drawn(chart, text.line, column).expect("a key");
             let mut group = Group::new(key);
             group.transform = Affine::translate(
                 legend.placed.x + seat.x + legend.text.key / 2.0,
                 legend.placed.y + seat.middle,
             );
             let (marked, own_dash) = match entry {
-                LegendKey::Fill(..) => (false, false),
-                LegendKey::Line(line, _) => {
+                Key::Fill { .. } => (false, false),
+                Key::Line(line, _) => {
                     let own = line.as_ref().is_some_and(|line| line.custom_dash.is_some());
                     (true, own)
                 }

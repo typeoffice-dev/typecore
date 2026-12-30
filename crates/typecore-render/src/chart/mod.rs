@@ -15,6 +15,7 @@ mod common;
 mod context;
 mod dates;
 mod decor;
+mod dress;
 mod error_bars;
 mod frame;
 
@@ -325,6 +326,7 @@ pub(crate) fn chart_env<'e>(
         solids,
         words,
         points,
+        monochrome,
         ..
     } = r;
     Env {
@@ -337,6 +339,7 @@ pub(crate) fn chart_env<'e>(
         rels,
         schemes,
         style,
+        monochrome: *monochrome,
         theme,
         measurer,
         equations: text.as_ref().map(|state| &state.equations),

@@ -330,25 +330,59 @@ fn tile(sx: f64, sy: f64, flip: Mirror, align: (f64, f64)) -> TileSpec {
     }
 }
 
+/// A path that is the whole of its shape is filled as a shape of its size is, wherever it stands: a
+/// gradient at its true angle, a true circle, rectangles about the point the gradient states and tiles at
+/// the picture's own size, all laid over the path's own box.
 #[test]
-fn a_tile_without_the_box_is_laid_as_a_share_of_it() {
-    let pattern = pattern_of(painted(
-        &picture(Some(tile(0.5, 0.5, Mirror::default(), (0.0, 0.0))), 1.0),
-        &square(10.0),
-        None,
-        0.0,
-    ));
-    assert_eq!(pattern.tile(), Rect::new(0.0, 0.0, 0.5, 0.5));
-    // A tile a million boxes across is seen once: the cell stops at the
-    // box and the picture keeps its size inside it.
-    let huge = pattern_of(painted(
-        &picture(Some(tile(1.0e6, 1.0e6, Mirror::default(), (0.0, 0.0))), 1.0),
-        &square(10.0),
-        None,
-        0.0,
-    ));
-    assert_eq!(huge.tile(), Rect::new(0.0, 0.0, 1.0, 1.0));
-    assert_eq!(pictures(&huge)[0].dest(), Rect::new(0.0, 0.0, 1.0e6, 1.0e6));
+fn a_path_that_is_its_whole_shape_is_filled_as_a_shape_of_its_size() {
+    let (w, h) = (80.0, 20.0);
+    let path_of = |kind: GradientKind, center: Option<(f64, f64)>| {
+        let mut g = red_to_blue();
+        (g.kind, g.center) = (kind, center);
+        FillSpec::Gradient(g)
+    };
+    let mut slanted = red_to_blue();
+    slanted.angle = 45.0;
+    let tiled = |align: (f64, f64)| {
+        let tile = tile(3.0, 6.0, Mirror { x: true, y: false }, align);
+        picture(Some(tile), 1.0)
+    };
+    for fill in [
+        FillSpec::Gradient(slanted),
+        path_of(GradientKind::Circle, Some((0.5, 0.5))),
+        path_of(GradientKind::Circle, Some((0.0, 1.0))),
+        path_of(GradientKind::Rectangle, Some((0.5, 0.5))),
+        tiled((0.0, 0.0)),
+        tiled((1.0, 1.0)),
+    ] {
+        let at_origin = Path::rect(Rect::new(0.0, 0.0, w, h)).expect("a box");
+        let away = Path::rect(Rect::new(30.0, 40.0, w, h)).expect("a box");
+        let shape = painted(&fill, &at_origin, Some((w, h)), 0.0).expect("a paint");
+        let alone = painted(&fill, &away, None, 0.0).expect("a paint");
+        assert_eq!(
+            alone,
+            moved(shape, Affine::translate(30.0, 40.0)),
+            "{fill:?}"
+        );
+    }
+}
+
+/// A tile far larger than the path is laid once at its own size.
+#[test]
+fn a_tile_larger_than_the_path_shows_its_first_copy() {
+    let fill = picture(Some(tile(1.0e6, 1.0e6, Mirror::default(), (0.0, 0.0))), 1.0);
+    let path = Path::rect(Rect::new(30.0, 40.0, 10.0, 10.0)).expect("a box");
+    let pattern = pattern_of(painted(&fill, &path, None, 0.0));
+    let drawn = pictures(&pattern);
+    assert_eq!(drawn.len(), 1);
+    // A 2 px picture that states no resolution is 1.33 px at 144 dpi.
+    let side = 1.0e6 * 2.0 / 1.5;
+    let dest = drawn[0].dest();
+    assert!((dest.width - side).abs() < 1e-3 && (dest.height - side).abs() < 1e-3);
+    let tile = pattern.tile();
+    let corner = Point::new(tile.x + dest.x, tile.y + dest.y);
+    let corner = pattern.transform.apply(corner);
+    assert!((corner.x - 30.0).abs() < 1e-6 && (corner.y - 40.0).abs() < 1e-6);
 }
 
 #[test]

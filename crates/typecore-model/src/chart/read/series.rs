@@ -11,7 +11,7 @@ use super::cache::{
     texts_by_point,
 };
 use super::group::{Group, Series};
-use super::parts::{data_labels, data_points, error_bars, marker, shape, trendline};
+use super::parts::{data_labels, data_points, error_bars, inverted, marker, shape, trendline};
 use super::tokens::{flag, picture_options, radar_style, unsigned};
 
 /// The most `c:errBars` a series holds, one for each direction (`dml-chart.xsd`): all of them are
@@ -81,6 +81,7 @@ pub(super) fn series<'a>(
             .map(|e| error_bars(e))
             .collect(),
         invert_if_negative: flag(raw.invert_if_negative),
+        inverted: inverted(raw.inverted, palette)?,
         bubble_3d: flag(raw.bubble_3d),
         bar_shape: shape(raw.shape),
         picture_options: raw.picture_options.map(picture_options),

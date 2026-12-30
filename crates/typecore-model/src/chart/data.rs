@@ -200,6 +200,10 @@ pub struct ShapeLook<'a> {
     pub fill: Option<Fill<'a>>,
     pub line: Option<&'a a::LineProperties>,
     pub effects: Option<Effects<'a>>,
+    /// The camera and the light the element is seen under (`a:scene3d`).
+    pub scene: Option<&'a a::Scene3D>,
+    /// The bevels and the depth of the element itself (`a:sp3d`).
+    pub solid: Option<&'a a::Shape3D>,
 }
 
 macro_rules! look_from {
@@ -224,6 +228,8 @@ macro_rules! look_from {
                     fill,
                     line: sp.ln.as_deref(),
                     effects,
+                    scene: sp.scene3d.as_deref(),
+                    solid: sp.sp3d.as_deref(),
                 }
             }
         }

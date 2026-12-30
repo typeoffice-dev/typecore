@@ -22,7 +22,7 @@ use typecore_model::chart::{
 
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::pt_px;
-use crate::chart::common::within::{error_box, within};
+use crate::chart::common::within::error_box;
 use crate::chart::context::Chart;
 use crate::chart::paint::{line_or, segment};
 use crate::error::RenderError;
@@ -251,7 +251,7 @@ pub(crate) fn error_bars(
             let drawn = error_bar(chart, line.as_ref(), axis.across, from, ends, ended)?;
             own_bars.extend(chart.mark_within((index, Some(i), "e"), drawn, cut_at)?);
         }
-        out.extend(within(own_bars, cut_at)?);
+        out.extend(chart.within(own_bars, cut_at)?);
     }
     Ok(out)
 }

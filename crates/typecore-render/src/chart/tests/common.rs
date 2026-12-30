@@ -1,4 +1,4 @@
-//! What the chart's parts share: bar paint, the smoothed curve, tick marks,
+//! What the chart's parts share: the smoothed curve, tick marks,
 //! numbers, varied colours, stacking, bar slots, blanks and data label settings
 //! (SlideGlance 1's chart `common.rs` tests).
 
@@ -11,9 +11,7 @@ use typecore_draw::PathEl;
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartType, NumberFormat,
 };
-use typecore_model::resolve::Effects;
 
-use crate::chart::common::bars::style_bar_fill;
 use crate::chart::common::colors::{first_slice_angle, pie_slice_color, point_color};
 use crate::chart::common::labels::{
     compose_point_label, resolve_point_label, resolve_series_data_labels,
@@ -22,39 +20,7 @@ use crate::chart::common::smooth::line_path;
 use crate::chart::common::values::{
     Stacking, bar_slots, general_number, stack_layout, stacking, value_text,
 };
-use crate::chart::rig::{Rig, effects, groups, near};
-use crate::chart::scale::Rect;
-use crate::spec::{FillSpec, GradientSpec};
-use crate::spec::{fill::GradientKind, fill::Mirror, fill::Stop};
-
-/// A column series' own shadow that flattens and leans is drawn under the bar as a
-/// transformed copy of the bar's rectangle, as PowerPoint 16.113.2 drew it; the filter chain
-/// alone cannot map a silhouette.
-#[test]
-fn a_bars_scaled_or_skewed_shadow_is_a_copy_of_the_bar() {
-    let leaning = effects(
-        r#"<a:effectLst><a:outerShdw blurRad="76200" sy="50000" kx="-1200000" algn="bl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="60000"/></a:srgbClr></a:outerShdw></a:effectLst>"#,
-    );
-    let color = ResolvedColor::opaque(Rgb::new(0x44, 0x72, 0xC4));
-    let mut series = ChartSeries {
-        color,
-        ..ChartSeries::default()
-    };
-    series.look.effects = Some(Effects::List(&leaning));
-    let data = ChartData::default();
-    let bar = Rig::default().with(&data, |c| {
-        c.style_painted_bar(
-            &series,
-            0,
-            &color,
-            false,
-            Rect::new(10.0, 20.0, 40.0, 100.0),
-        )
-        .expect("a bar")
-        .expect("a series with effects paints its bar")
-    });
-    assert_eq!(groups(&bar.shadow).leaning, 1);
-}
+use crate::chart::rig::{Rig, near};
 
 /// PowerPoint 16.113.2's own curve through seven points of a smoothed line, read from its
 /// PDF export: every control point within 0.01 pt.
@@ -98,53 +64,6 @@ fn a_smoothed_line_takes_powerpoints_control_points() {
     // A part of it runs along the same curve.
     assert_eq!(part(2..4), drawn[2..4]);
     assert!(line_path(&points, 3..3, true).expect("no error").is_none());
-}
-
-/// A gradient of `stops`, grey levels at positions.
-fn grey_gradient(stops: &[(f64, u8)]) -> FillSpec {
-    FillSpec::Gradient(GradientSpec {
-        stops: stops
-            .iter()
-            .map(|&(position, v)| Stop {
-                position,
-                color: ResolvedColor::opaque(Rgb::new(v, v, v)),
-            })
-            .collect(),
-        angle: 270.0,
-        scaled: false,
-        kind: GradientKind::Linear,
-        center: None,
-        tile_rect: None,
-        flip: Mirror::default(),
-        rotate_with_shape: true,
-    })
-}
-
-/// A style bar's two-stop gradient, and a series' own, runs along PowerPoint's measured
-/// curve: 616161 to C5C5C5, the probe's grey bar, is AAAAAA halfway (0.7316 of the way)
-/// and 737373 at a tenth, where a shape's half cosine in linear light draws 9D9D9D and
-/// 656565. A three-stop gradient keeps its own stops.
-#[test]
-fn a_bar_gradient_runs_along_powerpoints_curve() {
-    let FillSpec::Gradient(two) = style_bar_fill(&grey_gradient(&[(0.0, 0x61), (1.0, 0xC5)]))
-    else {
-        panic!("a gradient");
-    };
-    assert_eq!(two.stops.len(), 21);
-    let at = |position: f64| {
-        two.stops
-            .iter()
-            .find(|s| near(s.position, position, 1e-9))
-            .map(|s| s.color.rgb)
-    };
-    assert_eq!(at(0.5), Some(Rgb::new(0xAA, 0xAA, 0xAA)));
-    assert_eq!(at(0.1), Some(Rgb::new(0x73, 0x73, 0x73)));
-    let FillSpec::Gradient(three) =
-        style_bar_fill(&grey_gradient(&[(0.0, 0), (0.5, 100), (1.0, 255)]))
-    else {
-        panic!("a gradient");
-    };
-    assert_eq!(three.stops.len(), 3);
 }
 
 #[test]

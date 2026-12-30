@@ -323,6 +323,7 @@ impl ElementEffects {
         let cast = Cast {
             scene,
             parts: self.parts,
+            glowless: false,
         };
         let casting = Casting::of(&body);
         let mut layers = |spec| layers(spec, casting, extent, to_page, list, notes, cast);
@@ -480,6 +481,32 @@ pub fn under<'c>(
     })
 }
 
+/// The shadows the list `spec` casts under `body`, each from the body as the rest of the list leaves it,
+/// for a caller that draws the body and its glow itself. A graph of effects casts none by itself.
+pub fn shadows<'c>(
+    spec: &EffectsSpec,
+    body: &[Item],
+    extent: impl Into<Extent<'c>>,
+    to_page: Option<Affine>,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Vec<Item>, RenderError> {
+    let alone = Cast {
+        glowless: true,
+        ..Cast::default()
+    };
+    let layers = layers(
+        spec,
+        Casting::faced(body),
+        &extent.into(),
+        to_page,
+        list,
+        notes,
+        alone,
+    )?;
+    Ok(layers.under)
+}
+
 /// The copy `stated` lays of `body`, which stands as `extent` says, its fade across that extent
 /// alone; `None` where it draws nothing.
 pub fn reflect(
@@ -510,6 +537,8 @@ struct Cast<'s> {
     scene: Option<&'s SceneShadow>,
     /// Whether parts of the element are drawn in groups of their own.
     parts: bool,
+    /// Whether the glow, from which the shadows are cast too, is its caller's to draw.
+    glowless: bool,
 }
 
 /// What an element draws, as its effects take it.
@@ -685,7 +714,9 @@ fn layers(
     }
     match filter {
         Some(filter) if apart => {
-            under.push(filtered(bare(casting.face), filter));
+            if !cast.glowless {
+                under.push(filtered(bare(casting.face), filter));
+            }
             Ok(Layers { under, over: None })
         }
         filter => Ok(Layers {

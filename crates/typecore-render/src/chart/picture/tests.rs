@@ -1,4 +1,4 @@
-//! SlideGlance 1's tests of picture fills on bars.
+//! The copies of a picture a bar stacks.
 
 use typecore_draw::Item;
 use typecore_model::chart::{ChartData, ChartPictureOptions, ChartSeries, PictureFormat};
@@ -6,8 +6,10 @@ use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
 use super::{MAX_CHART_COPIES, PictureBar};
+use crate::chart::context::Chart;
 use crate::chart::rig::{Rig, groups, near, paths};
 use crate::chart::scale::Rect;
+use crate::spec::FillSpec;
 use crate::test_support::{png, xml};
 
 /// The blip fill of the rig's picture, stretched.
@@ -47,11 +49,19 @@ fn column(h: f64) -> PictureBar {
     }
 }
 
-/// The copies `s` paints over `bar`, `None` where it states no picture.
+/// The copies of its picture `s` stacks over `bar`, `None` where it stacks none.
 fn drawn(rig: &Rig, s: &ChartSeries<'_>, bar: &PictureBar) -> Option<Vec<Item>> {
-    rig.with(&ChartData::default(), |c| {
-        c.picture_bar(s, 0, bar).expect("a picture bar")
-    })
+    rig.with(&ChartData::default(), |chart| stacked(chart, s, bar))
+}
+
+/// [`drawn`] in `chart`.
+fn stacked(chart: &Chart<'_, '_>, s: &ChartSeries<'_>, bar: &PictureBar) -> Option<Vec<Item>> {
+    let fill = chart.env.fill(s.look.fill).expect("a fill");
+    let Some(FillSpec::Picture(picture)) = fill else {
+        panic!("no picture: {fill:?}");
+    };
+    let copies = chart.stacked_picture(s, 0, &picture, bar);
+    copies.expect("the copies of a picture")
 }
 
 fn copies(items: &[Item]) -> Vec<Rect> {
@@ -62,16 +72,37 @@ fn copies(items: &[Item]) -> Vec<Rect> {
         .collect()
 }
 
+/// A bar whose options stretch the picture, state no unit to stack it by or state no format leaves the
+/// picture to its fill.
 #[test]
-fn stretch_draws_one_copy_over_the_bar() {
+fn a_bar_that_stacks_no_picture_leaves_it_to_its_fill() {
     let fill = blip();
-    let items = drawn(
-        &rig(),
-        &series(&fill, Some(PictureFormat::Stretch), None),
-        &column(100.0),
-    )
-    .expect("a picture");
-    assert_eq!(copies(&items), [Rect::new(10.0, 200.0, 40.0, 100.0)]);
+    for format in [
+        Some(PictureFormat::Stretch),
+        Some(PictureFormat::StackScale),
+        None,
+    ] {
+        let s = series(&fill, format, None);
+        assert_eq!(drawn(&rig(), &s, &column(100.0)), None, "{format:?}");
+    }
+}
+
+/// Each copy is the whole picture, whatever tile and whatever part of it the fill states.
+#[test]
+fn a_stacked_copy_is_the_whole_picture() {
+    let whole = blip();
+    let tiled: a::BlipFillProperties = xml(
+        r#"<a:blipFill><a:blip r:embed="rId1"/><a:tile tx="0" ty="0" sx="25000" sy="25000" flip="xy" algn="ctr"/></a:blipFill>"#,
+    );
+    let inset: a::BlipFillProperties = xml(
+        r#"<a:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect l="20000" r="20000"/></a:stretch></a:blipFill>"#,
+    );
+    let copies = |fill| {
+        let s = series(fill, Some(PictureFormat::Stack), None);
+        drawn(&rig(), &s, &column(100.0)).expect("copies")
+    };
+    assert_eq!(copies(&tiled), copies(&whole));
+    assert_eq!(copies(&inset), copies(&whole));
 }
 
 /// A 32 by 32 picture on a 40 px column: 40 px copies from the bottom of a 100 px bar, the
@@ -108,21 +139,15 @@ fn stack_scale_gives_each_copy_its_units() {
     );
 }
 
-/// A unit too small to stack, a zero, a negative, a NaN: one stretched copy each. A bar
-/// 1e300 px long stacks at most `MAX_COPIES`, and a stack of square copies one stretched
-/// copy; a bar of no area draws nothing.
+/// A unit too small to stack, a zero, a negative, a NaN stack no copy, and neither does a bar 1e300 px
+/// long whose copies are square; one of 1000 units stacks as many. A bar of no area stacks none.
 #[test]
 fn hostile_units_and_lengths_stay_bounded() {
     let fill = blip();
     let rig = rig();
     for unit in [1e-300, 0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let items = drawn(
-            &rig,
-            &series(&fill, Some(PictureFormat::StackScale), Some(unit)),
-            &column(100.0),
-        )
-        .expect("a picture");
-        assert_eq!(copies(&items).len(), 1, "{unit}");
+        let s = series(&fill, Some(PictureFormat::StackScale), Some(unit));
+        assert_eq!(drawn(&rig, &s, &column(100.0)), None, "{unit}");
     }
     let long = PictureBar {
         rect: Rect::new(0.0, 0.0, 40.0, 1e300),
@@ -137,31 +162,17 @@ fn hostile_units_and_lengths_stay_bounded() {
     )
     .expect("a picture");
     assert_eq!(copies(&stacked).len(), 1000);
-    let square = drawn(
-        &rig,
-        &series(&fill, Some(PictureFormat::Stack), None),
-        &long,
-    )
-    .expect("a picture");
-    assert_eq!(copies(&square).len(), 1);
+    let square = series(&fill, Some(PictureFormat::Stack), None);
+    assert_eq!(drawn(&rig, &square, &long), None);
     let nan = PictureBar {
         rect: Rect::new(0.0, 0.0, f64::NAN, 10.0),
         ..column(10.0)
     };
-    assert_eq!(
-        drawn(&rig, &series(&fill, None, None), &nan),
-        Some(Vec::new())
-    );
+    assert_eq!(drawn(&rig, &square, &nan), None);
 }
 
-#[test]
-fn a_series_without_a_picture_draws_none() {
-    assert!(drawn(&rig(), &ChartSeries::default(), &column(100.0)).is_none());
-}
-
-/// A chart's bars share one budget of copies: twenty bars that would each repeat 2,000
-/// copies draw the budget's worth and then one stretched copy each, and the budget goes
-/// with the chart.
+/// A chart's bars share one budget of copies: of twenty bars that would each repeat 2,000 copies the
+/// first draw the budget's worth and the others stack none, and the budget goes with the chart.
 #[test]
 fn a_chart_shares_one_budget_of_copies_among_its_bars() {
     let fill = blip();
@@ -173,28 +184,13 @@ fn a_chart_shares_one_budget_of_copies_among_its_bars() {
         px_per_unit: 1.0,
     };
     let rig = rig();
-    let drawn: Vec<usize> = rig.with(&ChartData::default(), |c| {
-        (0..20)
-            .map(|_| {
-                copies(
-                    &c.picture_bar(&s, 0, &long)
-                        .expect("a bar")
-                        .expect("a picture"),
-                )
-                .len()
-            })
-            .collect()
+    let repeated =
+        |chart: &Chart<'_, '_>| stacked(chart, &s, &long).map(|items| copies(&items).len());
+    let bars: Vec<Option<usize>> = rig.with(&ChartData::default(), |chart| {
+        (0..20).map(|_| repeated(chart)).collect()
     });
-    assert_eq!(drawn.iter().sum::<usize>(), MAX_CHART_COPIES + 10);
-    assert_eq!(drawn[..10], [2_000; 10]);
-    assert_eq!(drawn[10..], [1; 10]);
-    let again = rig.with(&ChartData::default(), |c| {
-        copies(
-            &c.picture_bar(&s, 0, &long)
-                .expect("a bar")
-                .expect("a picture"),
-        )
-        .len()
-    });
-    assert_eq!(again, 2_000);
+    assert_eq!(bars[..10], [Some(MAX_CHART_COPIES / 10); 10]);
+    assert_eq!(bars[10..], [None; 10]);
+    let again = rig.with(&ChartData::default(), repeated);
+    assert_eq!(again, Some(2_000));
 }

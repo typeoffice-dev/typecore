@@ -30,7 +30,7 @@ use super::gradient::{gradient_over, line_box};
 use crate::error::RenderError;
 use crate::fill::pattern::pattern_paint;
 use crate::fill::picture::picture_paint;
-use crate::fill::{Notes, Placement};
+use crate::fill::{Notes, Placement, moved};
 use crate::spec::{FillSpec, Paints};
 use crate::spec::{fill::PatternSpec, fill::PictureSpec};
 
@@ -115,11 +115,5 @@ fn picture_over(
     };
     let at_origin = Rect::new(0.0, 0.0, b.width, b.height);
     let paint = picture_paint(picture, at_origin, placement, list, notes)?;
-    Ok(paint.map(|paint| match paint {
-        Paint::Pattern(mut pattern) => {
-            pattern.transform = Affine::translate(b.x, b.y).then(pattern.transform);
-            Paint::Pattern(pattern)
-        }
-        other => other,
-    }))
+    Ok(paint.map(|paint| moved(paint, Affine::translate(b.x, b.y))))
 }

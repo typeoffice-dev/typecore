@@ -4,12 +4,14 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::ChartData;
 
+use crate::chart::dress::{Dress, Dresses};
 use crate::chart::paint::Outline;
 use crate::chart::rig::Rig;
-use crate::chart::style::{SeriesStyle, StyleLook, moved, row_and_place, series_style};
+use crate::chart::style::{StyleLook, moved, row_and_place};
 use crate::effects::spec::EffectsSpec;
 use crate::spec::FillSpec;
 use crate::spec::line::LineFill;
+use crate::units::px;
 
 /// The Office 2007 theme the probe documents were saved under.
 const THEME: &str = include_str!("office-2007-theme.xml");
@@ -35,8 +37,8 @@ fn part(style: u32, stated: bool) -> String {
     )
 }
 
-/// The chart look and each series' style of `style` under `theme`.
-fn styled(theme: &str, style: u32, stated: bool) -> (StyleLook, Vec<SeriesStyle>) {
+/// The chart look of `style` under `theme` and what the columns of each series are drawn in.
+fn styled(theme: &str, style: u32, stated: bool) -> (StyleLook, Vec<Dress>) {
     let rig = Rig::with_theme(theme);
     let space = Rig::chart_space(&part(style, stated));
     let data = rig.read(&space);
@@ -47,7 +49,7 @@ fn styled(theme: &str, style: u32, stated: bool) -> (StyleLook, Vec<SeriesStyle>
         let series = chart
             .series
             .iter()
-            .map(|s| series_style(chart, s, &paints, theme).expect("a style"))
+            .map(|s| Dresses::of(chart, s).expect("dresses").whole().clone())
             .collect();
         (look, series)
     })
@@ -66,6 +68,14 @@ fn near(color: &ResolvedColor, drew: &str, units: u8) -> bool {
         && color.rgb.b.abs_diff(b) <= units
 }
 
+/// The colour of the border of `dress`, `None` where it has none.
+fn border_hex(dress: &Dress) -> Option<String> {
+    dress.border.as_ref().map(|border| match &border.fill {
+        LineFill::Solid(color) => hex(color),
+        other => panic!("not a solid line: {other:?}"),
+    })
+}
+
 fn solid_hex(fill: Option<&FillSpec>) -> String {
     match fill {
         Some(FillSpec::Solid(c)) => hex(c),
@@ -80,9 +90,9 @@ fn line_hex(outline: Option<&Outline>) -> String {
     }
 }
 
-/// The distance, px, and the colour of a style's outer shadow.
-fn shadow_of(style: &SeriesStyle) -> Option<(f64, String)> {
-    match style.effects.as_ref()? {
+/// The distance, px, and the colour of the outer shadow of `dress`.
+fn shadow_of(dress: &Dress) -> Option<(f64, String)> {
+    match dress.effects.as_ref()? {
         EffectsSpec::List(list) => list
             .outer_shadow
             .as_ref()
@@ -150,7 +160,7 @@ fn a_minor_gridline_takes_the_first_line_style_in_tinted_text() {
 fn the_gradient_styles_fill_bars_with_the_third_fill_style() {
     for style in [18, 26, 42] {
         let (_, series) = styled(THEME, style, false);
-        let Some(FillSpec::Gradient(g)) = series[0].fill.as_ref() else {
+        let FillSpec::Gradient(g) = &series[0].fill else {
             panic!("style {style}: not a gradient");
         };
         assert_eq!(g.stops.len(), 2, "style {style}");
@@ -160,31 +170,41 @@ fn the_gradient_styles_fill_bars_with_the_third_fill_style() {
             near(&g.stops[0].color, "3D81CE", 2) && near(&g.stops[1].color, "9CC2FF", 2),
             "style {style}"
         );
-        assert!(series[0].outline.is_none(), "style {style}");
+        assert!(series[0].border.is_none(), "style {style}");
     }
     let (_, series) = styled(THEME, 17, false);
-    assert_eq!(series.iter().filter(|s| s.fill.is_some()).count(), 3);
+    let shaded = |dress: &&Dress| matches!(dress.fill, FillSpec::Gradient(_));
+    assert_eq!(series.iter().filter(shaded).count(), 3);
 }
 
-/// A series stating its own fill takes no style fill.
+/// A fill a series states takes the place of the style's fill alone: its columns keep the shadow and the
+/// bevel of the others.
 #[test]
-fn a_stated_fill_keeps_the_style_off_its_series() {
-    let (_, series) = styled(THEME, 18, true);
-    assert!(series[0].fill.is_none() && series[1].fill.is_some());
+fn a_stated_fill_takes_the_place_of_the_styles_fill_alone() {
+    for style in [18, 26, 42] {
+        let (_, series) = styled(THEME, style, true);
+        assert_eq!(solid_hex(Some(&series[0].fill)), "123456", "style {style}");
+        assert!(matches!(series[1].fill, FillSpec::Gradient(_)));
+        assert!(shadow_of(&series[0]).is_some(), "style {style}");
+        assert_eq!(series[0].effects, series[1].effects, "style {style}");
+        assert_eq!(series[0].bevel, series[1].bevel, "style {style}");
+    }
 }
 
-/// The flat styles add nothing.
+/// The first two rows leave the chart's boxes as they are and fill the columns in their colours; the
+/// second rules them in `lt1` with the first line style of the theme, which shades it 5 %.
 #[test]
-fn the_flat_styles_add_nothing() {
-    for style in [1, 2, 3, 9, 16] {
+fn the_flat_styles_fill_in_one_colour_and_the_second_row_rules_in_the_light_colour() {
+    for style in [1, 2, 3, 8, 9, 10, 16] {
         let (look, series) = styled(THEME, style, false);
         assert!(look.look.is_none(), "style {style}");
-        assert!(
-            series
-                .iter()
-                .all(|s| s.fill.is_none() && s.outline.is_none()),
-            "style {style}"
-        );
+        let ruled = (style > 8).then(|| "F9F9F9".to_owned());
+        for dress in &series {
+            assert!(matches!(dress.fill, FillSpec::Solid(_)), "style {style}");
+            assert_eq!(border_hex(dress), ruled, "style {style}");
+            let width = dress.border.as_ref().map(|border| border.width);
+            assert!(width.is_none_or(|width| (width - 1.0).abs() < 1e-9));
+        }
     }
 }
 
@@ -204,26 +224,29 @@ fn the_outlined_styles_frame_the_chart_and_outline_the_bars() {
             .is_some_and(|o| (o.width - 1.0).abs() < 1e-9)
     );
     assert_eq!(solid_hex(look.plot_area_fill.as_ref()), "E7E7E7");
-    for s in &series {
-        assert_eq!(line_hex(s.outline.as_ref()), "000000");
+    let ruled = |dress: &Dress, drew: &str| {
+        assert_eq!(border_hex(dress).as_deref(), Some(drew));
+        assert!(matches!(dress.fill, FillSpec::Solid(_)));
+    };
+    for dress in &series {
+        ruled(dress, "000000");
     }
     let (blue, series) = styled(THEME, 35, false);
     assert_eq!(
         solid_hex(blue.look.as_ref().and_then(|l| l.plot_area_fill.as_ref())),
         "4F81BD"
     );
-    for s in &series {
-        assert_eq!(line_hex(s.outline.as_ref()), "345B89");
-        assert!(s.fill.is_none());
+    for dress in &series {
+        ruled(dress, "345B89");
     }
     let (_, cycle) = styled(THEME, 34, false);
-    for (s, drew) in cycle.iter().zip(["345B89", "8B3533", "6F873C"]) {
-        assert_eq!(line_hex(s.outline.as_ref()), drew);
+    for (dress, drew) in cycle.iter().zip(["345B89", "8B3533", "6F873C"]) {
+        ruled(dress, drew);
     }
 }
 
-/// Row 3 (17 to 24) draws the theme's second effect style and rows 4 and 6 (25 to 32, 41 to
-/// 48) the third with its bevel; the flat and outlined rows draw none. A theme whose third
+/// Row 2 (9 to 16) draws the theme's first effect style, row 3 (17 to 24) its second and rows 4 and 6
+/// (25 to 32, 41 to 48) the third with its bevel; the first and the fifth row draw none. A theme whose third
 /// style is a red shadow with no 3D tells them apart, as PowerPoint's own export of it did:
 /// styles 25, 41 and 45 drew the red shadow and no bevel, styles 17 and 20 kept their black
 /// one.
@@ -231,6 +254,17 @@ fn the_outlined_styles_frame_the_chart_and_outline_the_bars() {
 fn the_styles_draw_the_theme_effects_their_row_names() {
     // 23 000 EMU is 2.41 px.
     let black = Some((2.41, "000000".to_owned()));
+    for style in [9, 10, 16] {
+        for s in &styled(THEME, style, false).1 {
+            // 20 000 EMU is 2.1 px.
+            assert_eq!(
+                shadow_of(s),
+                Some((2.1, "000000".to_owned())),
+                "style {style}"
+            );
+            assert!(s.bevel.is_none(), "style {style}");
+        }
+    }
     for style in [17, 20, 24] {
         for s in &styled(THEME, style, false).1 {
             assert_eq!(shadow_of(s), black, "style {style}");
@@ -241,7 +275,7 @@ fn the_styles_draw_the_theme_effects_their_row_names() {
         for s in &styled(THEME, style, false).1 {
             assert_eq!(shadow_of(s), black, "style {style}");
             let bevel = s.bevel.as_ref().expect("a top bevel");
-            assert_eq!(bevel.w.map(|w| w.0), Some(63_500), "style {style}");
+            assert_eq!(bevel.width, px(63_500), "style {style}");
         }
     }
     for style in [2, 33, 40] {
@@ -249,9 +283,6 @@ fn the_styles_draw_the_theme_effects_their_row_names() {
             assert!(s.effects.is_none() && s.bevel.is_none(), "style {style}");
         }
     }
-    // The first series states its fill and keeps the style's effects off.
-    assert!(styled(THEME, 26, true).1[0].effects.is_none());
-
     let third = THEME
         .split("<a:effectStyle>")
         .nth(3)

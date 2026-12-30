@@ -23,7 +23,7 @@ use crate::chart::common::within::{series_box, shows, within};
 use crate::chart::context::Chart;
 use crate::chart::error_bars::{ErrorAxis, error_bars, reach};
 use crate::chart::label_place::Host;
-use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
+use crate::chart::marker::Markers;
 use crate::chart::scale::{AxisScale, Padding, build_scale, on_axis};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
@@ -144,7 +144,6 @@ pub(crate) fn scatter_parts(
     }
     let (mut errors, mut lined, mut bare, mut words) = (vec![], vec![], vec![], vec![]);
     for (s_idx, s) in chart.series.iter().enumerate() {
-        let look = MarkerLook::of(chart, s_idx, s);
         let across = numbers_across(s);
         let placed: Vec<Option<(f64, f64)>> = held(&s.values)
             .iter()
@@ -184,7 +183,7 @@ pub(crate) fn scatter_parts(
         };
         into.extend(within(line, cut_at)?);
         let boxes = (frame, plot_rect);
-        let (markers, labels) = scatter_markers(chart, (s_idx, s), &look, &placed, boxes)?;
+        let (markers, labels) = scatter_markers(chart, (s_idx, s), &placed, boxes)?;
         into.extend(markers);
         words.extend(labels);
         // A scatter series' trendline is fitted to the points' own X values (slide 17 of
@@ -214,21 +213,20 @@ pub(crate) fn scatter_parts(
 fn scatter_markers<'e>(
     chart: &Chart<'_, 'e>,
     (s_idx, s): (usize, &ChartSeries<'e>),
-    look: &MarkerLook,
     placed: &[Option<(f64, f64)>],
     (frame, plot): ((f64, f64), (f64, f64, f64, f64)),
 ) -> Result<(Vec<Item>, Vec<Item>), RenderError> {
     let labels = resolve_series_data_labels(chart, s);
+    let markers = Markers::of(chart, s_idx, s)?;
     let mut out = Vec::new();
     let mut labels_out = Vec::new();
     for (i, slot) in placed.iter().enumerate() {
         let Some((px, py)) = *slot else {
             continue;
         };
-        let look = look.at(chart, s, i);
-        let marker = point_marker(s, i);
+        let marker = markers.point(i)?;
         if shows(plot, (px, py)) {
-            let drawn = series_marker(chart, marker.as_ref(), &look, (px, py), None)?;
+            let drawn = marker.drawn(chart, (px, py))?;
             out.extend(chart.env.mark(s_idx, Some(i), "", drawn)?);
         }
         let value = s.values.get(i).copied().unwrap_or(0.0);
@@ -256,7 +254,7 @@ fn scatter_markers<'e>(
                     Host::Point {
                         x: px,
                         y: py,
-                        radius: label_clearance(marker.as_ref(), &look),
+                        radius: marker.clearance(),
                     },
                     point_color(chart, s, i as u32),
                 ),

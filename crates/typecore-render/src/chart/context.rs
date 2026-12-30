@@ -76,6 +76,9 @@ pub(crate) struct Env<'e> {
     pub schemes: Theme<'e>,
     /// The built-in chart style's looks (`c:style`).
     pub style: StyleLook,
+    /// Whether the page is drawn in black and white alone, where the chart's style gives the shapes of the
+    /// series nothing beside their fill ([`crate::chart::monochrome`]).
+    pub monochrome: bool,
     /// What the theme and style give the chart's text.
     pub theme: ChartTheme,
     /// The measurer the chart's text is laid out and drawn by.

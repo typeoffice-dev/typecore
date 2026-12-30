@@ -206,8 +206,8 @@ impl<'a> Renderer<'a> {
             // What lies under the group is cast from what was gathered, not from the children as
             // they stand, whose own shadows and reflections cast none.
             Cast {
-                scene: None,
                 parts: true,
+                ..Cast::default()
             },
         )?;
         self.notes(key, notes)?;

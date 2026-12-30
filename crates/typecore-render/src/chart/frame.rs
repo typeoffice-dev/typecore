@@ -19,6 +19,7 @@ use crate::chart::common::legend::legend;
 use crate::chart::context::Chart;
 use crate::chart::layout::titles::title_text_anchor;
 use crate::chart::layout::{ChartLayout, chart_layout};
+use crate::chart::paint::Outline;
 use crate::chart::radial::of_pie::of_pie_chart;
 use crate::chart::radial::pie::{doughnut_chart, pie_chart};
 use crate::chart::radial::radar::radar_chart;
@@ -26,6 +27,7 @@ use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::solid;
 use crate::chart::table::{data_table, table_room};
 use crate::error::RenderError;
+use crate::spec::FillSpec;
 
 /// The radius of a chart space's rounded corners: 10 pt, fixed.
 ///
@@ -157,33 +159,44 @@ pub(crate) fn text_box(
         .collect())
 }
 
-/// Everything `chart` draws in its frame `w` by `h` px, in the frame's own coordinates.
-#[allow(clippy::too_many_lines)]
+/// Everything `chart` draws in its frame `w` by `h` px, in the frame's own coordinates: the fill of the
+/// chart space, what the chart holds, cut at the frame, and the border of the chart space over it all.
+///
+/// PowerPoint 16.114 for Mac painted them in this order, the fill and the border uncut
+/// (`testing/powerpoint-probes/chart-styles`, `lined` and `symbols`). A chart space stating no `c:spPr`
+/// draws neither: measured in PowerPoint 16.113 for Mac on a chart with no `c:spPr` on its space, with
+/// and without `c:style val="2"`, the PDF held no shape at the frame. What the space states wins; where
+/// it states nothing the chart style's look draws its frame.
 pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<Item>, RenderError> {
+    let look = chart.env.style.look.as_ref();
+    let (stated_fill, stated_border) = chart.env.look(&chart.space)?;
+    let fill = stated_fill.or_else(|| look.and_then(|l| l.space_fill.clone()));
+    let border = stated_border.or_else(|| look.and_then(|l| l.space_outline.clone()));
+    let space = |fill: Option<&FillSpec>, border: Option<&Outline>| {
+        let frame = Rect::new(0.0, 0.0, w, h);
+        chart
+            .env
+            .stated_rect(fill, border, frame, space_corner(chart))
+    };
+    let mut out = Vec::new();
+    if fill.is_some() {
+        out.extend(space(fill.as_ref(), None)?);
+    }
+    if !solid::unseen(chart) {
+        let held = held_items(chart, (w, h))?;
+        out.extend(chart.within_frame(held, (w, h))?);
+    }
+    if border.is_some() {
+        out.extend(space(None, border.as_ref())?);
+    }
+    Ok(out)
+}
+
+/// What `chart` draws between the fill and the border of its frame `w` by `h` px.
+fn held_items(chart: &Chart<'_, '_>, (w, h): (f64, f64)) -> Result<Vec<Item>, RenderError> {
     let frame = (w, h);
     let mut out = Vec::new();
-    // A chart space stating no `c:spPr` draws neither a fill nor a border: measured in
-    // PowerPoint 16.113 for Mac on a chart with no `c:spPr` on its space, with and without
-    // `c:style val="2"`, the PDF held no shape at the frame. What the space states wins;
-    // where it states nothing the chart style's look draws its frame.
     let look = chart.env.style.look.as_ref();
-    let (stated_fill, stated_outline) = chart.env.look(&chart.space)?;
-    let space_fill = stated_fill.or_else(|| look.and_then(|l| l.space_fill.clone()));
-    let space_outline = stated_outline.or_else(|| look.and_then(|l| l.space_outline.clone()));
-    if space_fill.is_some() || space_outline.is_some() {
-        // The frame the chart space states: `a:noFill` draws nothing under the chart, which
-        // then sits on the page behind it.
-        out.extend(chart.env.stated_rect(
-            space_fill.as_ref(),
-            space_outline.as_ref(),
-            Rect::new(0.0, 0.0, w, h),
-            space_corner(chart),
-        )?);
-    }
-
-    if solid::unseen(chart) {
-        return Ok(out);
-    }
     let layout = chart_layout(chart, w, h)?;
     let chart = &chart.with_scales(layout.scales);
     let (left_axis, bottom_axis) = if matches!(chart.bar_direction, Some(BarDirection::Bar)) {

@@ -84,6 +84,7 @@ impl Rig {
             rels: &[],
             schemes,
             style: StyleLook::default(),
+            monochrome: false,
             theme: ChartTheme {
                 minor_face: data.theme.minor_font.clone(),
                 minor_ea_face: data.theme.minor_font_ea.clone(),

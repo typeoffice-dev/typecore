@@ -156,36 +156,17 @@ pub fn picture_paint(
         counter_rotation(rotation, w, h)
     });
     if let Some(tile) = &fill.tile {
-        if let Some((w, h)) = placement.size {
-            let own = Rect::new(0.0, 0.0, w, h);
-            let within = placement.tiled_in.unwrap_or(own);
-            let area = upright.map_or((0.0, 0.0, w, h), |(rotation, w, h)| {
-                covering_box(rotation, w, h)
-            });
-            let natural = fill.data.natural_size();
-            let Some(pattern) = image_tile_pattern(image, tile, within, natural, area, turn)?
-            else {
-                return Ok(None);
-            };
-            return Ok(Some(Paint::Pattern(Box::new(dress_pattern(
-                pattern, fill, list, notes,
-            )?))));
-        }
-        // Without the box the tile is laid as a share of the box. A tile
-        // larger than the box is seen once, so the cell stops at the box
-        // rather than growing with the tile.
-        if !bbox.has_area() {
-            return Ok(None);
-        }
-        let (sx, sy) = (tile.sx.abs(), tile.sy.abs());
-        let Ok(picture) = Picture::new(image, Rect::new(0.0, 0.0, sx, sy), None) else {
+        let own = placement
+            .size
+            .map_or(bbox, |(w, h)| Rect::new(0.0, 0.0, w, h));
+        let within = placement.tiled_in.unwrap_or(own);
+        let area = upright.map_or((own.x, own.y, own.width, own.height), |(rotation, w, h)| {
+            covering_box(rotation, w, h)
+        });
+        let natural = fill.data.natural_size();
+        let Some(pattern) = image_tile_pattern(image, tile, within, natural, area, turn)? else {
             return Ok(None);
         };
-        let pattern = Pattern::new(
-            Rect::new(0.0, 0.0, sx.min(1.0), sy.min(1.0)),
-            bbox_map(bbox).then(turn),
-            vec![Item::Picture(picture)],
-        )?;
         return Ok(Some(Paint::Pattern(Box::new(dress_pattern(
             pattern, fill, list, notes,
         )?))));

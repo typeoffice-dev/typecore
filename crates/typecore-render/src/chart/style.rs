@@ -1,42 +1,43 @@
-//! What a built-in chart style (`c:style` 1 to 48) draws beyond the automatic colours: the
-//! fills, outlines, effects and bevel of the series that state no fill, and the frame,
-//! plot area and text colour of a chart that states none (SlideGlance 1's
-//! `chart_style.rs`).
+//! What a built-in chart style (`c:style` 1 to 48) draws beyond the automatic colours: the fill, the
+//! border, the effects and the bevel of the shapes of a chart's series, and the frame, the plot area
+//! and the text colour of a chart that states none.
 //!
-//! Measured in PowerPoint 16.113 for Mac on column charts of three and seven series under
-//! every style from 17 to 48, saved as PDF and read back as vectors, under the Office 2007
-//! theme and under a copy whose third fill style and third effect style were replaced. The
-//! 48 styles run in six rows of eight (`typecore_color::styled_chart_color` reads the
-//! place in the row):
+//! The 48 styles run in six rows of eight, of which `typecore_color::styled_chart_color` reads the
+//! place in the row; a chart that states no style, or one outside them, is drawn in style 2. Read from
+//! the pages PowerPoint 16.114 for Mac saved as PDF under themes whose three fill, line and effect
+//! styles can be told apart, and under the Office 2007 theme (`testing/powerpoint-probes/chart-styles`):
 //!
-//! - Rows 3, 4 and 6 (17 to 32, 41 to 48) fill each bar with the theme's third fill style
-//!   in the series' colour. Row 3 adds the theme's second effect style and rows 4 and 6 the
-//!   third with its 3D (a shadow, and a top bevel under the third).
-//! - Row 5 (33 to 40) fills the frame with `bg1` and borders it in the first line style in
-//!   `tx1` at a 75% tint, fills the plot with `tx1` at a 20% tint in places 1 and 2 and with
-//!   the place's accent in places 3 to 8, and outlines each bar in the first line style in
-//!   its base colour shaded by half: `tx1` in place 1, the series' colour in place 2, the
-//!   place's accent in places 3 to 8.
-//! - Row 6 (41 to 48) fills the frame with `tx1`, the plot with `tx1` at a 95% tint, and
-//!   draws unstated text in `bg1`.
+//! - A shape is filled with the theme's first fill style in its own automatic colour in rows 1, 2 and 5
+//!   and with the third in rows 3, 4 and 6 (17 to 32, 41 to 48).
+//! - Its border is the theme's first line style, in `lt1` in row 2 (9 to 16), and in row 5 (33 to 40) in
+//!   a colour shaded by half: `dk1` in place 1, the shape's own in place 2, the place's accent in places
+//!   3 to 8. The other rows give it none.
+//! - Its effects are those of the first effect style in row 2, of the second in row 3 and of the third in
+//!   rows 4 and 6, whose top bevel is drawn too. Rows 1 and 5 give it none.
+//! - Row 5 fills the frame with `bg1` and borders it in the first line style in `tx1` at a 75% tint, and
+//!   fills the plot with `tx1` at a 20% tint in places 1 and 2 and with the place's accent in places 3
+//!   to 8. Row 6 (41 to 48) fills the frame with `tx1`, the plot with `tx1` at a 95% tint, and draws
+//!   unstated text in `bg1`.
 //!
-//! Whatever the chart or a series states of its own wins; these apply only where nothing is
-//! stated.
+//! Whatever the chart or a series states of its own wins; these apply only where nothing is stated,
+//! part by part ([`crate::chart::dress`]).
 
 use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, PerMille, ResolvedColor, apply_color_transforms,
 };
-use typecore_model::chart::{ChartData, ChartSeries};
+use typecore_model::chart::ChartData;
 use typecore_model::resolve::{
     ColorError, Effects, Fill, Palette, SchemaColor, Theme, color_ref, srgb_color,
 };
 use typecore_model::schema::a;
 
-use super::paint::Outline;
-use crate::effects::spec::EffectsSpec;
+use super::paint::{Outline, outline_of};
+use crate::effects::{read as read_effects, spec::EffectsSpec};
 use crate::error::RenderError;
+use crate::spec::fill::gradient;
 use crate::spec::line::LineFill;
-use crate::spec::{FillSpec, Paints};
+use crate::spec::{FillSpec, OutlineSpec, Paints};
+use crate::three_d::spec::{BevelSpec, bevel};
 
 /// The row (1 to 6) and the place in the row (1 to 8) of a built-in style, or `None`
 /// outside 1 to 48.
@@ -76,14 +77,29 @@ pub(crate) struct ChartLook {
     pub text_color: Option<ResolvedColor>,
 }
 
-/// What the chart's style draws on a series stating no fill of its own.
+/// What the chart's style draws of one shape of a series (a bar, a slice, an area, a bubble), in the
+/// place of each part the shape's own `c:spPr` leaves out.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct SeriesStyle {
+pub(crate) struct ShapeStyle {
     pub fill: Option<FillSpec>,
-    pub outline: Option<Outline>,
+    pub border: Option<OutlineSpec>,
     pub effects: Option<EffectsSpec>,
-    /// The top bevel of the effect style's 3D, where it states a scene and a shape.
-    pub bevel: Option<a::Bevel>,
+    /// Whether the effect style states a scene, whose light falls on the shape.
+    pub scene: bool,
+    /// The top bevel the effect style draws under its scene ([`top_bevel`]).
+    pub bevel: Option<BevelSpec>,
+}
+
+/// The top bevel `solid` states, one of no width where it states none.
+pub(crate) fn top_bevel(solid: &a::Shape3D) -> BevelSpec {
+    solid.bevel_t.as_deref().map_or(
+        BevelSpec {
+            width: 0.0,
+            height: 0.0,
+            ..BevelSpec::default()
+        },
+        bevel,
+    )
 }
 
 /// The colour of scheme slot `name` under `palette`.
@@ -134,7 +150,7 @@ pub(crate) fn first_line_style(
             ..a::SolidColorFillProperties::default()
         },
     )));
-    let mut outline = super::paint::outline_of(paints, &probe)?;
+    let mut outline = outline_of(paints, &probe)?;
     let placeholder = match &ln.choice {
         Some(a::LinePropertiesChoiceChoice::SolidFill(f)) => match f.choice.as_ref() {
             Some(a::SolidColorFillPropertiesChoiceChoice::SchemeClr(c))
@@ -149,32 +165,29 @@ pub(crate) fn first_line_style(
     let folded = placeholder
         .as_ref()
         .and_then(|t| fold(color, t, tint, shade));
-    let drawn = match folded {
-        Some(c) => LineFill::Solid(c),
-        None => {
-            let base = if tint.is_none() && shade.is_none() {
-                color
-            } else {
-                moved(color, tint, shade)
-            };
-            let base_srgb = srgb_color(base.rgb);
-            match &ln.choice {
-                Some(a::LinePropertiesChoiceChoice::SolidFill(f)) => LineFill::Solid(
-                    paints
-                        .palette
-                        .solid(f, Some(SchemaColor::Srgb(&base_srgb)))?,
-                ),
-                Some(a::LinePropertiesChoiceChoice::GradFill(g)) => {
-                    LineFill::Gradient(crate::spec::fill::gradient(
-                        paints.palette,
-                        g,
-                        Some(SchemaColor::Srgb(&base_srgb)),
-                    )?)
+    let drawn =
+        match folded {
+            Some(c) => LineFill::Solid(c),
+            None => {
+                let base = if tint.is_none() && shade.is_none() {
+                    color
+                } else {
+                    moved(color, tint, shade)
+                };
+                let base_srgb = srgb_color(base.rgb);
+                match &ln.choice {
+                    Some(a::LinePropertiesChoiceChoice::SolidFill(f)) => LineFill::Solid(
+                        paints
+                            .palette
+                            .solid(f, Some(SchemaColor::Srgb(&base_srgb)))?,
+                    ),
+                    Some(a::LinePropertiesChoiceChoice::GradFill(g)) => LineFill::Gradient(
+                        gradient(paints.palette, g, Some(SchemaColor::Srgb(&base_srgb)))?,
+                    ),
+                    _ => LineFill::Solid(base),
                 }
-                _ => LineFill::Solid(base),
             }
-        }
-    };
+        };
     outline.fill = Some(drawn);
     outline.no_fill = false;
     Ok(Some(outline))
@@ -269,75 +282,74 @@ impl StyleLook {
     }
 }
 
-/// What the chart's style draws on `series` (a series stating a fill takes nothing), by the
-/// formats of `theme`, whose pictures are found where the formats are stated.
-pub(crate) fn series_style(
+/// The style a chart that states none is drawn in.
+const DEFAULT_STYLE: u32 = 2;
+
+/// What the chart's style draws of a shape whose automatic colour is `color`, by the formats of `theme`,
+/// whose pictures are found where the formats are stated.
+pub(crate) fn shape_style(
     data: &ChartData<'_>,
-    series: &ChartSeries<'_>,
+    color: ResolvedColor,
     paints: &Paints<'_>,
     theme: &Theme<'_>,
-) -> Result<SeriesStyle, RenderError> {
-    let (Some((row, place)), Some(fmt)) = (data.style.and_then(row_and_place), theme.formats)
-    else {
-        return Ok(SeriesStyle::default());
+) -> Result<ShapeStyle, RenderError> {
+    let style = data.style.and_then(row_and_place);
+    let (Some((row, place)), Some(fmt)) = (
+        style.or_else(|| row_and_place(DEFAULT_STYLE)),
+        theme.formats,
+    ) else {
+        return Ok(ShapeStyle::default());
     };
-    if series.color_stated {
-        return Ok(SeriesStyle::default());
-    }
     let paints = &paints.found_in(theme.format_rels);
-    let color = series.color;
-    let color_srgb = srgb_color(color.rgb);
-    match row {
-        3 | 4 | 6 => {
-            let fill = fmt
-                .fill_style_lst
-                .as_deref()
-                .and_then(|l| l.choice.get(2))
-                .map(|c| paints.fill(Fill::from(c), Some(SchemaColor::Srgb(&color_srgb))))
-                .transpose()?;
-            // Row 3 takes the second effect style and rows 4 and 6 the third with its 3D:
-            // with the third replaced by a red shadow and no 3D, styles 25, 41 and 45 drew
-            // the red shadow and no bevel while styles 17 and 20 kept theirs.
-            let index = if row == 3 { 1 } else { 2 };
-            let style = fmt
-                .effect_style_lst
-                .as_deref()
-                .and_then(|l| l.effect_style.get(index));
-            let placeholder =
-                a::StyleMatrixReferenceChoiceChoice::SrgbClr(Box::new(srgb_color(color.rgb)));
-            let effects = match style.and_then(|s| s.choice.as_ref()) {
-                Some(a::EffectStyleItemChoiceChoice::EffectLst(l)) => {
-                    crate::effects::read(paints, Effects::List(l), Some(&placeholder))?
-                }
-                Some(a::EffectStyleItemChoiceChoice::EffectDag(d)) => {
-                    crate::effects::read(paints, Effects::Container(d), Some(&placeholder))?
-                }
-                None => None,
-            };
-            let bevel = style
-                .filter(|s| s.scene3d.is_some())
-                .and_then(|s| s.sp3d.as_deref())
-                .and_then(|s| s.bevel_t.as_deref())
-                .cloned();
-            Ok(SeriesStyle {
-                fill,
-                outline: None,
-                effects,
-                bevel,
-            })
+    let own = srgb_color(color.rgb);
+    let fills = fmt.fill_style_lst.as_deref();
+    let fill = fills
+        .and_then(|list| {
+            list.choice
+                .get(if matches!(row, 3 | 4 | 6) { 2 } else { 0 })
+        })
+        .map(|fill| paints.fill(Fill::from(fill), Some(SchemaColor::Srgb(&own))))
+        .transpose()?;
+    let border = match (row, place) {
+        (2, _) => {
+            let light = scheme(paints.palette, "lt1")?;
+            first_line_style(paints, fmt, light, None, None)?
         }
-        5 => {
-            let text = scheme(paints.palette, "tx1")?;
+        (5, place) => {
             let base = match place {
-                1 => text,
+                1 => scheme(paints.palette, "dk1")?,
                 2 => color,
                 _ => scheme(paints.palette, &format!("accent{}", place - 2))?,
             };
-            Ok(SeriesStyle {
-                outline: first_line_style(paints, fmt, base, None, Some(50_000))?,
-                ..SeriesStyle::default()
-            })
+            first_line_style(paints, fmt, base, None, Some(50_000))?
         }
-        _ => Ok(SeriesStyle::default()),
+        _ => None,
+    };
+    let effect_styles = fmt.effect_style_lst.as_deref();
+    let effect_style = match row {
+        2 => Some(0),
+        3 => Some(1),
+        4 | 6 => Some(2),
+        _ => None,
     }
+    .and_then(|index| effect_styles?.effect_style.get(index));
+    let placeholder = a::StyleMatrixReferenceChoiceChoice::SrgbClr(Box::new(own));
+    let effects = match effect_style.and_then(|style| style.choice.as_ref()) {
+        Some(a::EffectStyleItemChoiceChoice::EffectLst(list)) => {
+            read_effects(paints, Effects::List(list), Some(&placeholder))?
+        }
+        Some(a::EffectStyleItemChoiceChoice::EffectDag(graph)) => {
+            read_effects(paints, Effects::Container(graph), Some(&placeholder))?
+        }
+        None => None,
+    };
+    let lit = effect_style.filter(|style| style.scene3d.is_some());
+    let bevel = lit.and_then(|style| style.sp3d.as_deref()).map(top_bevel);
+    Ok(ShapeStyle {
+        fill,
+        border: border.and_then(|line| line.spec()),
+        effects,
+        scene: lit.is_some(),
+        bevel,
+    })
 }

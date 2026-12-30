@@ -4,8 +4,8 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::kurbo::{Circle, RoundedRect, Shape as _};
 use typecore_draw::{
-    Affine, Coverage, EdgeMode, Fill as DrawFill, FillRule, Item, Paint, Path, PathBuilder,
-    PathItem, Point, Stroke,
+    Affine, Coverage, EdgeMode, Fill as DrawFill, FillRule, Group, Item, Paint, Path, PathBuilder,
+    PathItem, Point, Rect as DrawRect, Stroke,
 };
 use typecore_model::chart::ShapeLook;
 use typecore_model::resolve::{Applied, AppliedLine, Source};
@@ -17,8 +17,10 @@ use super::scale::Rect;
 use super::snap;
 use crate::effects::spec::EffectsSpec;
 use crate::error::RenderError;
+use crate::fill::compound::stroke_mask;
+use crate::fill::gradient::gradient_paint;
 use crate::fill::outline::stroke;
-use crate::fill::{Placement, paint};
+use crate::fill::{Placement, paint, tight_bounds};
 use crate::spec::{FillSpec, OutlineSpec, Paints};
 use crate::spec::{
     line::ArrowEnd, line::Cap, line::Compound, line::DashStyle, line::Join, line::LineFill,
@@ -327,6 +329,58 @@ impl Env<'_> {
         })))
     }
 
+    /// The border `line` of a shape of outline `path`, which its caller moves to `at` in the chart: a
+    /// gradient in it laid over `over`, the outline's own box where that is `None`, and a line of several
+    /// (`@cmpd`) as those.
+    ///
+    /// PowerPoint 16.114 for Mac drew the borders of columns, slices and their keys so
+    /// (`testing/powerpoint-probes/chart-styles`, `beside`).
+    pub(crate) fn border_item(
+        &self,
+        at: (f64, f64),
+        path: Path,
+        line: &OutlineSpec,
+        over: Option<Rect>,
+    ) -> Result<Option<Item>, RenderError> {
+        let bounds = tight_bounds(&path);
+        let split = line.compound != Compound::Single;
+        // The gaps of a line of several are cut in the frame of the outline's own box.
+        let (x, y) = if split {
+            (bounds.x, bounds.y)
+        } else {
+            (0.0, 0.0)
+        };
+        let path = path.transformed(Affine::translate(-x, -y));
+        let stands = (at.0 + x, at.1 + y);
+        let Some(mut item) = self.path_item_at(stands, path.clone(), None, Some(line))? else {
+            return Ok(None);
+        };
+        if let (LineFill::Gradient(gradient), Some(over), Item::Path(drawn)) =
+            (&line.fill, over, &mut item)
+            && let Some(stroke) = &mut drawn.stroke
+        {
+            let over = DrawRect::new(over.x - x, over.y - y, over.w, over.h);
+            if let Some(paint) = gradient_paint(gradient, over, None)? {
+                stroke.paint = paint;
+            }
+        }
+        if !split {
+            return Ok(Some(item));
+        }
+        let mut group = Group::new(vec![item]);
+        group.transform = Affine::translate(x, y);
+        group.mask = stroke_mask(
+            line,
+            &[&path],
+            line.width,
+            bounds.width,
+            bounds.height,
+            &self.drawing_defaults,
+        )?
+        .map(Box::new);
+        Ok(Some(Item::Group(group)))
+    }
+
     /// A rectangle drawn in the fill and line an element's `c:spPr` states, with corners
     /// rounded by `corner` px; an unstated fill or line draws none (SlideGlance 1's
     /// `stated_rect`).
@@ -396,11 +450,7 @@ pub(crate) fn line_or(
 
 /// The rectangle `rect` as a path.
 pub(crate) fn rect_path(rect: Rect) -> Result<Path, RenderError> {
-    // `Rect` here is the chart's own (`super::scale::Rect`); the drawing's is
-    // named in full.
-    Ok(Path::rect(typecore_draw::Rect::new(
-        rect.x, rect.y, rect.w, rect.h,
-    ))?)
+    Ok(Path::rect(DrawRect::new(rect.x, rect.y, rect.w, rect.h))?)
 }
 
 /// The rectangle `rect` with its corners rounded by `radius` px.

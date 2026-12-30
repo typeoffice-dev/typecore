@@ -4,7 +4,6 @@
 //! (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `layers`).
 
 use typecore_draw::Item;
-use typecore_model::chart::ChartSeries;
 
 use super::axes::category_reversed;
 use super::axis_lines::sided_axis_lines;
@@ -13,25 +12,19 @@ use super::line::{upright_axis_labels, upright_grid};
 use super::points::{category_points, numbers_along, point_x};
 use super::{Parts, category_label};
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
-use crate::chart::common::bars::ShadowPiece;
 use crate::chart::common::blanks::held;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
-use crate::chart::common::pt_px;
 use crate::chart::common::values::Stacking;
 use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
 use crate::chart::decor::drop_lines;
+use crate::chart::dress::{Dresses, Figure};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
-use crate::chart::paint::{plain_line, polygon};
-use crate::chart::scale::{Rect, baseline_ratio};
+use crate::chart::paint::polygon;
+use crate::chart::scale::baseline_ratio;
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
-use crate::spec::OutlineSpec;
-
-/// The width, pt, of an area series' line that states a colour and no width
-/// ([`Chart::area_stroke`]).
-const AREA_UNSTATED_LINE_PT: f64 = 0.75;
 
 /// An area chart in the plot `(x, y, w, h)` of a frame `frame` px.
 pub(crate) fn area_chart(
@@ -49,51 +42,6 @@ fn baseline_or(mode: Stacking, baseline: f64, base: f64) -> f64 {
         baseline
     } else {
         base
-    }
-}
-
-/// The box of `points`, or `None` for none.
-fn points_box(points: &[(f64, f64)]) -> Option<Rect> {
-    let first = points.first()?;
-    let (lo_x, lo_y, hi_x, hi_y) = points
-        .iter()
-        .fold((first.0, first.1, first.0, first.1), |(a, b, c, d), p| {
-            (a.min(p.0), b.min(p.1), c.max(p.0), d.max(p.1))
-        });
-    Some(Rect::new(lo_x, lo_y, hi_x - lo_x, hi_y - lo_y))
-}
-
-impl Chart<'_, '_> {
-    /// The stroke of an area's outline, or a filled radar's: the line `a:ln` states, or none.
-    ///
-    /// Measured in PowerPoint 16.113.2's PDF export on area series: one whose `c:spPr`
-    /// states no `a:ln`, or an `a:ln` holding `a:noFill`, or one stating only a width, was
-    /// filled and not stroked; one stating a colour was stroked in it, at its width (6 and
-    /// 12 pt) or at 0.75 pt where it states none. A glow runs from the stroke's outer edge:
-    /// 10 pt of glow reached 10.2 pt past the fill with no line, 13.1 pt with a 6 pt line
-    /// and 16.2 pt with a 12 pt one.
-    pub(crate) fn area_stroke(
-        &self,
-        series: &ChartSeries<'_>,
-    ) -> Result<Option<OutlineSpec>, RenderError> {
-        if self.line_hidden(series) {
-            return Ok(None);
-        }
-        let pattern = self.line_pattern(series)?;
-        let Some(color) = self
-            .line_color(series)?
-            .or_else(|| pattern.as_ref().map(|_| series.color))
-        else {
-            return Ok(None);
-        };
-        let width = self
-            .line_width(series)
-            .unwrap_or_else(|| pt_px(AREA_UNSTATED_LINE_PT));
-        let mut line = plain_line(color, width);
-        if let Some(pattern) = pattern {
-            line.fill = pattern;
-        }
-        Ok(Some(line))
     }
 }
 
@@ -165,6 +113,10 @@ pub(crate) fn area_parts(
     // Category `n` is x = n, counted from 1.
     let first = x + cats.middle(chart.empty.before);
     let along_categories = |number: f64| first + (number - 1.0) * cats.size;
+    let held_in = series_box(plot_rect);
+    // The shadows of all areas lie under every area (`testing/powerpoint-probes/chart-styles`,
+    // `shadows-1`).
+    let (mut shadows, mut areas) = (Vec::new(), Vec::new());
     // What is drawn over every area.
     let (mut points, mut errors, mut words) = (Vec::new(), Vec::new(), Vec::new());
     for (s_idx, s) in chart.series.iter().enumerate() {
@@ -203,13 +155,9 @@ pub(crate) fn area_parts(
         let bars = error_bars(chart, (s_idx, s), &places, [&axis, &along], plot_rect)?;
         errors.extend(bars);
         points.push(places);
-        let (Some(first_top), Some(last_top), Some(first_base), Some(last_base)) =
-            (tops.first(), tops.last(), bases.first(), bases.last())
-        else {
+        let (Some(&first_top), Some(&last_top)) = (tops.first(), tops.last()) else {
             continue;
         };
-        let (first_top, last_top, first_base, last_base) =
-            (*first_top, *last_top, *first_base, *last_base);
         // An area's label stands in the middle of its band at each point: from the area's
         // edge to the axis for an area alone and the lowest of a stack, and from the one below
         // it for the others (`chart-text.pptx` slide 11; PowerPoint 16.114 where the axis
@@ -249,68 +197,41 @@ pub(crate) fn area_parts(
         let boxes = (frame, plot_rect);
         let trends = trendlines(chart, &s.trendlines, &fitted, boxes, &mut to_px)?;
         words.extend(chart.env.mark(s_idx, None, "t", trends)?);
-        // An area fills at its colour's own alpha: PowerPoint 16.113 for Mac painted
-        // opaque series colours opaque, each area hiding the one behind it.
-        let fill = chart.series_fill(s, s.color)?;
-        let stroke = chart.area_stroke(s)?;
-        let mut outline_points = tops.clone();
-        if plot.mode == Stacking::None {
-            outline_points.push((last_top.0, baseline));
-            outline_points.push((first_top.0, baseline));
-        } else {
-            // A stacked band closes along the series below it rather than along the axis,
-            // so its lower edge retraces those points.
-            outline_points.extend(bases.iter().rev().copied());
-        }
-        let area: Vec<Item> = match polygon(&outline_points)? {
-            Some(path) => chart
-                .env
-                .path_item(path, Some(&fill), stroke.as_ref())?
-                .into_iter()
-                .collect(),
-            None => Vec::new(),
-        };
-        // The series' own shadow and glow go under its area, over the areas drawn before
-        // it: PowerPoint 16.113.2 drew the second series' red glow over the first series' area along
-        // their border.
-        let mut under = Vec::new();
-        // A shadow that scales or skews is a copy of the whole area on the box of its
-        // outline: PowerPoint 16.113.2 drew one flattened at `bl` and leaning right from the
-        // area's foot, and none of a flipped one at `b`, which stands below the plot.
-        let outline: Vec<(f64, f64)> = tops
-            .iter()
-            .chain(bases.iter())
-            .copied()
-            .chain([
-                (first_top.0, baseline_or(plot.mode, baseline, first_base.1)),
-                (last_top.0, baseline_or(plot.mode, baseline, last_base.1)),
-            ])
-            .collect();
-        if let Some(rect) = points_box(&outline) {
-            under.extend(chart.series_shadow_copies(
-                s,
-                &[ShadowPiece {
-                    body: area.clone(),
-                    rect,
-                }],
-            )?);
-        }
-        under.extend(chart.series_under_layer(s, &area)?);
         if !parts.series {
             continue;
         }
-        under.extend(area);
-        out.extend(
-            chart
-                .env
-                .mark(s_idx, None, "", within(under, series_box(plot_rect))?)?,
-        );
+        let mut outline = tops.clone();
+        if plot.mode == Stacking::None {
+            outline.push((last_top.0, baseline));
+            outline.push((first_top.0, baseline));
+        } else {
+            // A stacked band closes along the series below it rather than along the axis,
+            // so its lower edge retraces those points.
+            outline.extend(bases.iter().rev().copied());
+        }
+        let Some(path) = polygon(&outline)? else {
+            continue;
+        };
+        // An area is as opaque as its fill: PowerPoint 16.113 for Mac painted opaque series colours
+        // opaque, each area hiding the one behind it. Its glow lies over the areas drawn before it: 16.113.2
+        // drew the second series' red glow over the first series' area along their border. A shadow that
+        // scales or skews is a copy of the whole area on the box of its outline: 16.113.2 drew one flattened
+        // at `bl` and leaning right from the area's foot, and none of a flipped one at `b`, which stands
+        // below the plot.
+        let dresses = Dresses::of(chart, s)?;
+        let area = chart.cast(dresses.whole(), Figure::Closed(path))?;
+        let shadow = chart.mark_within((s_idx, None, "h"), area.shadow, held_in)?;
+        let shape = chart.mark_within((s_idx, None, ""), area.shape, held_in)?;
+        shadows.extend(shadow);
+        areas.extend(shape);
     }
     if parts.series {
+        shadows.extend(areas);
+        out.extend(chart.within(shadows, held_in)?);
         if let Some(lines) = &chart.drop_lines {
             let (color, px) = (unstated_line_color(chart), unstated_line_px(chart));
             let lines = drop_lines(chart, lines, &points, baseline, color, px)?;
-            out.extend(within(lines, series_box(plot_rect))?);
+            out.extend(within(lines, held_in)?);
         }
         out.extend(errors);
     }

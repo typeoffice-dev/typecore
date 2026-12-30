@@ -286,9 +286,10 @@ fn on_the_axis<'s>(
         .filter(|(_, _, ratio)| !scale.is_degenerate() && (-0.001..=1.001).contains(ratio))
 }
 
-/// The gridlines of the value axis of `scale` over a plot at `(x, y)` that is `h` high, the major ones, then
-/// the minor ones. The axis runs up the plot, or across it where `opts` says so. A deleted axis states its
-/// gridlines apart and keeps them.
+/// The gridlines of the value axis of `scale` over a plot at `(x, y)` that is `h` high, the minor ones, then
+/// the major ones over them (PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-styles`, `told-1`).
+/// The axis runs up the plot, or across it where `opts` says so. A deleted axis states its gridlines apart
+/// and keeps them.
 pub(crate) fn value_axis_grid(
     scale: &AxisScale,
     (x, y, h): (f64, f64, f64),
@@ -315,19 +316,19 @@ pub(crate) fn value_axis_grid(
     let under_axis_line =
         |tick: f64| covered && (tick - axis_value).abs() <= 1e-9 * axis_value.abs().max(1.0);
     let mut out = Vec::new();
+    if opts.axis.is_some_and(|a| a.minor_gridlines) {
+        let line = minor_gridline(chart, opts.axis)?;
+        for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
+            if let Some(path) = standing.gridline(standing.along(ratio).1)? {
+                out.extend(chart.env.path_item(path, None, line.as_ref())?);
+            }
+        }
+    }
     if opts.gridlines {
         let line = major_gridline(chart, opts.axis)?;
         for (_, tick, ratio) in on_the_axis(scale, &scale.ticks) {
             let path = standing.gridline(standing.along(ratio).1)?;
             if let Some(path) = path.filter(|_| !under_axis_line(tick)) {
-                out.extend(chart.env.path_item(path, None, line.as_ref())?);
-            }
-        }
-    }
-    if opts.axis.is_some_and(|a| a.minor_gridlines) {
-        let line = minor_gridline(chart, opts.axis)?;
-        for (_, _, ratio) in on_the_axis(scale, &scale.minor_ticks) {
-            if let Some(path) = standing.gridline(standing.along(ratio).1)? {
                 out.extend(chart.env.path_item(path, None, line.as_ref())?);
             }
         }

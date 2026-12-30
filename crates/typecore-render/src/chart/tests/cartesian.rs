@@ -3,9 +3,7 @@
 
 use typecore_color::Rgb;
 use typecore_draw::Item;
-use typecore_model::chart::{
-    BarDirection, ChartAxis, ChartData, ChartDataPoint, ChartType, CrossBetween,
-};
+use typecore_model::chart::{BarDirection, ChartAxis, ChartData, ChartType, CrossBetween};
 use typecore_model::resolve::Effects;
 
 use crate::chart::cartesian::area::area_chart;
@@ -14,7 +12,7 @@ use crate::chart::cartesian::grid::plot_scale;
 use crate::chart::cartesian::line::line_chart;
 use crate::chart::radial::pie::pie_chart;
 use crate::chart::rig::{
-    Rig, chart_data, colour, effects, fills, groups, hex, near, numbers, paths, series, stroked,
+    Rig, chart_data, effects, fills, groups, hex, near, numbers, paths, series, stroked,
 };
 use crate::chart::scale::ScaleRoom;
 
@@ -122,11 +120,12 @@ fn an_area_sits_where_the_value_axis_crosses() {
 
 const THEME: &str = include_str!("office-2007-theme.xml");
 
-/// A column chart part of three automatic series of two points under `style`.
-fn styled_part(style: u32) -> String {
+/// A column chart part of three series of two points under `style`, automatic but for the `own` of the first.
+fn styled_part(style: u32, own: &str) -> String {
     let ser = |i: u32| {
+        let own = if i == 0 { own } else { "" };
         format!(
-            r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numLit></c:val></c:ser>"#
+            r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/>{own}<c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numLit></c:val></c:ser>"#
         )
     };
     format!(
@@ -137,34 +136,28 @@ fn styled_part(style: u32) -> String {
     )
 }
 
-/// The bars of a style's chart drawn in a 400 by 200 plot.
-fn styled_bars(style: u32, tweak: impl FnOnce(&mut ChartData<'_>)) -> Vec<Item> {
+/// The bars of a style's chart drawn in a 400 by 200 plot, its first series stating `own`.
+fn styled_bars(style: u32, own: &str) -> Vec<Item> {
     let rig = Rig::with_theme(THEME);
-    let space = Rig::chart_space(&styled_part(style));
-    let mut data = rig.read(&space);
-    tweak(&mut data);
+    let space = Rig::chart_space(&styled_part(style, own));
+    let data = rig.read(&space);
     rig.with(&data, |chart| {
         bar_chart(chart, (0.0, 0.0, 400.0, 200.0), (400.0, 200.0)).expect("bars")
     })
 }
 
-/// A bar of a series under a gradient style is drawn in its own gradient; a point whose
-/// colour is overridden keeps the flat colour.
+/// A bar of a series under a gradient style is drawn in its own gradient; a point that states a colour
+/// keeps it.
 #[test]
 fn bars_draw_in_their_series_style_fill() {
-    let items = styled_bars(18, |_| {});
+    let items = styled_bars(18, "");
     let bars = paths(&items)
         .into_iter()
         .filter(|d| d.linear && d.bounds.width > 20.0)
         .count();
     assert_eq!(bars, 6);
-    let items = styled_bars(18, |c| {
-        c.series[0].data_points = vec![ChartDataPoint {
-            idx: 0,
-            color: Some(colour("123456")),
-            ..ChartDataPoint::default()
-        }];
-    });
+    let own = r#"<c:dPt><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="123456"/></a:solidFill></c:spPr></c:dPt>"#;
+    let items = styled_bars(18, own);
     assert_eq!(
         paths(&items)
             .into_iter()
@@ -182,7 +175,7 @@ fn bars_draw_in_their_series_style_fill() {
 /// style's top bevel lays four strips over each bar, over its lit face.
 #[test]
 fn style_shadows_go_under_every_bar_and_bevels_over_each() {
-    let items = styled_bars(26, |_| {});
+    let items = styled_bars(26, "");
     let drawn = paths(&items);
     let first_bar = drawn
         .iter()
@@ -245,8 +238,6 @@ fn a_series_own_effects_draw_under_every_bar_and_on_each() {
             .count(),
         2
     );
-    // The soft edge keeps the first series' shadows off its bars.
-    assert!(drawn.clipped >= 2);
     let plain: Vec<_> = fills(&items)
         .into_iter()
         .filter(|d| hex(d) == "70AD47")

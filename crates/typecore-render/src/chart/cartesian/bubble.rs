@@ -4,6 +4,8 @@
 //! the axes with their marks, the error bars of every series, the bubbles of one series over those of the one
 //! before, the data labels and the trendlines of every series, and the labels of the axes.
 
+use std::borrow::Cow;
+
 use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{BubbleSizeRepresents, ChartData, ChartSeries};
 use typecore_model::schema::{a::BevelPresetType, a::PresetMaterialType};
@@ -16,16 +18,15 @@ use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
 use crate::chart::common::pt_px;
-use crate::chart::common::within::{series_box, within};
+use crate::chart::common::within::series_box;
 use crate::chart::context::{Chart, Sink};
+use crate::chart::dress::{Cast, Dress, Dresses, Figure};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
-use crate::chart::marker::inverted_look;
 use crate::chart::paint::circle;
 use crate::chart::scale::{Padding, Rect};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
-use crate::spec::{FillSpec, OutlineSpec};
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::{BevelSpec, SceneSpec, ShapeSpec};
 use crate::three_d::{Solids, ThreeD, lit_face};
@@ -45,11 +46,6 @@ const BUBBLE_SHARE: f64 = 0.3;
 /// drawn at 50, 100 and 200 per cent, both axes alike, in a wide frame and in a square one, whichever of the
 /// points had the largest bubble.
 const CLEAR_SHARE: f64 = 1.0 / 6.0;
-
-/// How far past the edge of a bubble the outer edge of its border stands, pt: PowerPoint 16.114 for Mac,
-/// `testing/powerpoint-probes/chart-drawing`, `bubbles`, borders 0.25 to 12 pt wide round bubbles 37 to 75 pt
-/// across.
-const BORDER_OVER_PT: f64 = 0.24;
 
 /// How far past the edge of a bubble its label starts, pt.
 const LABEL_CLEAR_PT: f64 = 2.5;
@@ -130,13 +126,12 @@ fn sphere(
     chart: &Chart<'_, '_>,
     (x, y): (f64, f64),
     radius: f64,
-    fill: &FillSpec,
-    border: Option<&OutlineSpec>,
+    Dress { fill, border, .. }: &Dress,
 ) -> Result<Vec<Item>, RenderError> {
     let path = circle(radius, radius, radius)?;
     let face: Vec<Item> = chart
         .env
-        .path_item(path.clone(), Some(fill), border)?
+        .path_item(path.clone(), Some(fill), border.as_ref())?
         .into_iter()
         .collect();
     let dome = ThreeD {
@@ -169,26 +164,6 @@ fn sphere(
     Ok(vec![Item::Group(group)])
 }
 
-/// A flat bubble centred at `at`, `radius` px, its border inside its edge but for [`BORDER_OVER_PT`].
-fn disc(
-    chart: &Chart<'_, '_>,
-    (x, y): (f64, f64),
-    radius: f64,
-    fill: &FillSpec,
-    border: Option<OutlineSpec>,
-) -> Result<Vec<Item>, RenderError> {
-    let env = &chart.env;
-    let mut out: Vec<Item> = Vec::new();
-    out.extend(env.path_item(circle(x, y, radius)?, Some(fill), None)?);
-    if let Some(mut border) = border {
-        let edge = radius + pt_px(BORDER_OVER_PT);
-        border.width = border.width.min(edge);
-        let line = circle(x, y, edge - border.width / 2.0)?;
-        out.extend(env.path_item(line, None, Some(&border))?);
-    }
-    Ok(out)
-}
-
 /// A bubble chart in the plot `plot_rect` of a frame `frame` px whose title and legend leave `room`.
 pub(crate) fn bubble_chart(
     chart: &Chart<'_, '_>,
@@ -207,8 +182,12 @@ pub(crate) fn bubble_chart(
     let axes = ValueAxes::of(chart, &x_scale, &scale, plot_rect);
     let mut out = axes.grid()?;
     out.extend(axes.lines()?);
-    let (mut drawn, mut words) = (Vec::new(), Vec::new());
+    // The shadows of all bubbles lie under every bubble (`testing/powerpoint-probes/chart-styles`,
+    // `shadows-2`).
+    let cut_at = series_box(plot_rect);
+    let (mut shadows, mut drawn, mut words) = (Vec::new(), Vec::new(), Vec::new());
     for (s_idx, s) in chart.series.iter().enumerate() {
+        let dresses = Dresses::of(chart, s)?;
         let across = numbers_across(s);
         let placed: Vec<Option<(f64, f64)>> = held(&s.values)
             .iter()
@@ -232,17 +211,17 @@ pub(crate) fn bubble_chart(
             [&value_axis, &across_axis],
             plot_rect,
         )?);
-        let cut_at = series_box(plot_rect);
         let mut bubbles = Vec::new();
         for (i, at) in placed.iter().enumerate() {
             let (Some(at), Some(size)) = (*at, sizes.of_point(s, i)) else {
                 continue;
             };
-            let bubble = bubble(chart, (s, i as u32), at, size)?;
-            bubbles.extend(chart.mark_within((s_idx, Some(i), ""), bubble, cut_at)?);
+            let bubble = bubble(chart, &dresses, (s, i as u32), at, size)?;
+            shadows.extend(chart.mark_within((s_idx, Some(i), "h"), bubble.shadow, cut_at)?);
+            bubbles.extend(chart.mark_within((s_idx, Some(i), ""), bubble.shape, cut_at)?);
             words.extend(bubble_label(chart, (s_idx, s, i), at, size, frame)?);
         }
-        drawn.extend(within(bubbles, cut_at)?);
+        drawn.extend(chart.within(bubbles, cut_at)?);
         let points: Vec<(f64, f64)> = across
             .iter()
             .copied()
@@ -253,35 +232,39 @@ pub(crate) fn bubble_chart(
         let trends = trendlines(chart, &s.trendlines, &points, boxes, &mut place)?;
         words.extend(chart.env.mark(s_idx, None, "t", trends)?);
     }
+    out.extend(chart.within(shadows, cut_at)?);
     out.extend(drawn);
     out.extend(words);
     out.extend(axes.labels()?);
     Ok(out)
 }
 
-/// The bubble of point `index` of `series` at `at`, its size and its radius given.
+/// The bubble of point `index` of `series` about `center`, its size and its radius given, in what `dresses`
+/// give the point: a negative one turned, whatever its series states of `c:invertIfNegative`.
 ///
 /// A bubble is drawn at its fill's own opacity, bordered by the series' line: `chart-look.pptx` slide 23
 /// drew opaque bubbles in a 2 pt black border. PowerPoint for Mac 16.113 drew an automatic and an opaque fill
 /// opaque, and fills at 75% and 40% alpha at exactly those alphas (probes/chart-bubble.pptx slides 1 to 4).
 fn bubble(
     chart: &Chart<'_, '_>,
+    dresses: &Dresses<'_, '_, '_>,
     (series, index): (&ChartSeries<'_>, u32),
-    at: (f64, f64),
+    center: (f64, f64),
     (size, radius): (f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let border = chart.point_border(series, index)?;
-    let (fill, border) = if size < 0.0 {
-        inverted_look(chart, border)
+) -> Result<Cast, RenderError> {
+    let dress = if size < 0.0 {
+        Cow::Owned(dresses.turned(index)?)
     } else {
-        let color = point_color(chart, series, index);
-        (chart.point_fill(series, index, color)?, border)
+        dresses.point(index)?
     };
-    if draws_as_sphere(series, index) {
-        sphere(chart, at, radius, &fill, border.as_ref())
-    } else {
-        disc(chart, at, radius, &fill, border)
+    let figure = Figure::Bubble { center, radius };
+    if !draws_as_sphere(series, index) {
+        return chart.cast(&dress, figure);
     }
+    let mut shape = chart.glow(&dress, &figure)?;
+    shape.extend(sphere(chart, center, radius, &dress)?);
+    let shadow = chart.shadow(&dress, &figure)?;
+    Ok(Cast { shadow, shape })
 }
 
 /// The label of a bubble, which shows what the source asks for: its value, its size, its category or its

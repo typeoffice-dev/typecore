@@ -7,7 +7,7 @@ use typecore_model::chart::BarShape;
 use super::faces::{Budget, Face, draw, faces_viewer};
 use super::labels::SeriesLabels;
 use super::light::Light;
-use super::picture::{Picture, Pictures, part_of, point_picture};
+use super::picture::{Pictures, part_of, point_picture, series_picture};
 use super::plot::Plot3d;
 use super::shapes::solid;
 use super::space::P3;
@@ -62,9 +62,7 @@ pub(crate) fn bar_chart(
     let mut budget = Budget::new();
     let mut pictures = Pictures::default();
     'series: for (s_idx, s) in chart.series.iter().enumerate() {
-        let picture = chart
-            .picture_fill(&s.look)?
-            .map(|spec| Picture::new(spec, s.picture_options.as_ref(), &chart.env.pictures));
+        let picture = series_picture(chart, s, &mut pictures)?;
         let series_labels = SeriesLabels::of(chart, s, frame);
         let values = held(&s.values);
         for (c, slot) in values.iter().enumerate() {

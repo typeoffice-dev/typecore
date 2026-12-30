@@ -272,6 +272,18 @@ impl<'a> Pictures<'a> {
     }
 }
 
+/// The picture the points of `series` draw that state neither a `c:spPr` nor picture options.
+pub(super) fn series_picture<'a>(
+    chart: &Chart<'_, '_>,
+    series: &'a ChartSeries<'a>,
+    pictures: &mut Pictures<'a>,
+) -> Result<Option<Picture>, RenderError> {
+    match series.look.fill {
+        Some(Fill::Picture(fill)) => pictures.picture(chart, fill, series.picture_options.as_ref()),
+        _ => Ok(None),
+    }
+}
+
 /// The picture point `index` of `series` draws when the point has a `c:spPr` or picture options
 /// of its own (`None` when it has neither): its own picture fill under its options, and
 /// no picture where its fill is of another kind or it states none.

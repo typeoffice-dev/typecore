@@ -3,21 +3,25 @@
 //! A marker is drawn at every point of a line, scatter, radar or stock series. Each
 //! `ST_MarkerStyle` that names a shape is drawn as that shape; `none` draws nothing, `auto`
 //! or no symbol takes the symbol PowerPoint gives the series' place (none on a `filled`
-//! radar), and `picture` draws the marker's own `a:blipFill` picture.
+//! radar), and `picture` draws the marker's own `a:blipFill` picture as large as it is.
 
-use typecore_color::{ResolvedColor, Rgb};
+use std::borrow::Cow;
+
+use typecore_color::ResolvedColor;
 use typecore_draw::kurbo::{Circle, Shape as _};
 use typecore_draw::{Item, Path, PathBuilder};
-use typecore_model::chart::{ChartMarker, ChartSeries, MarkerSymbol};
+use typecore_model::chart::{ChartMarker, ChartSeries, MarkerSymbol, ShapeLook};
+use typecore_model::resolve::Fill;
 
-use super::common::axis::{unstated_line_color, unstated_line_px};
+use super::common::axis::unstated_line_px;
 use super::common::colors::{point_color, varies_by_point};
 use super::common::pt_px;
 use super::context::Chart;
-use super::paint::{line_or, polygon, rect_path, solid};
+use super::dress::{Dress, Figure};
+use super::paint::{line_or, polygon, solid};
 use super::scale::Rect;
 use crate::error::RenderError;
-use crate::spec::{FillSpec, OutlineSpec};
+use crate::spec::FillSpec;
 
 /// A line segment from one point to another, px.
 type Segment = ((f64, f64), (f64, f64));
@@ -179,108 +183,179 @@ fn marker_pt(marker: Option<&ChartMarker<'_>>, look: &MarkerLook) -> f64 {
 /// in a scatter chart alike (`testing/powerpoint-probes/chart-plot-area`, `scatter-labels`).
 const NONE_MARKER_PT: f64 = 5.0;
 
-/// The half-width, px, of the marker a point draws: what a label beside it keeps clear of.
-/// A series stating the symbol `none` keeps its labels clear of a [`NONE_MARKER_PT`] marker;
-/// 0 where the chart's style hides the marker a series states no symbol for.
-pub(crate) fn label_clearance(marker: Option<&ChartMarker<'_>>, look: &MarkerLook) -> f64 {
-    let size_pt = marker_pt(marker, look);
-    match marker.and_then(|m| m.symbol) {
-        None | Some(MarkerSymbol::Auto) if look.style == StyleMarkers::Hidden => 0.0,
-        Some(MarkerSymbol::None) => NONE_MARKER_PT * 96.0 / 72.0 / 2.0,
-        Some(MarkerSymbol::Picture) => size_pt / 2.0,
-        _ => size_pt * 96.0 / 72.0 / 2.0,
+/// The marker of a point of a series, ready to be drawn wherever the point stands.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Marker {
+    /// The shape it is drawn as; `None` for one that is not drawn.
+    symbol: Option<MarkerSymbol>,
+    /// Its width and its height, px; those a label keeps clear of where it is not drawn.
+    size: (f64, f64),
+    dress: Dress,
+}
+
+impl Marker {
+    /// The marker that states `stated`, with `look` in the place of what it leaves out.
+    ///
+    /// One of the symbol `picture` is its picture at the size it has when nothing scales it, whatever
+    /// `c:size` says, and nothing where it states no picture: PowerPoint 16.114 for Mac drew a picture of
+    /// 64 by 64 px at 144 dpi 32 pt across at seven sizes from 2 to 72, and ones of 16 to 256 px and of 72
+    /// to 300 dpi, wide, tall and cropped as large as they are (`testing/powerpoint-probes/chart-styles`,
+    /// `symbols`).
+    pub(crate) fn of(
+        chart: &Chart<'_, '_>,
+        stated: Option<&ChartMarker<'_>>,
+        look: &MarkerLook,
+    ) -> Result<Self, RenderError> {
+        let own = stated.and_then(|marker| marker.look).unwrap_or_default();
+        let dress = marker_dress(chart, &own, look)?;
+        let side = pt_px(marker_pt(stated, look));
+        let symbol = stated.and_then(|marker| marker.symbol);
+        let (symbol, size) = match (symbol, &dress.fill) {
+            (None | Some(MarkerSymbol::Auto), _) => match look.style {
+                StyleMarkers::Hidden => (None, (0.0, 0.0)),
+                StyleMarkers::Filled | StyleMarkers::Hollow => (Some(look.symbol), (side, side)),
+            },
+            (Some(MarkerSymbol::None), _) => {
+                let kept = pt_px(NONE_MARKER_PT);
+                (None, (kept, kept))
+            }
+            (picture @ Some(MarkerSymbol::Picture), FillSpec::Picture(spec)) => {
+                (picture, spec.data.natural_size())
+            }
+            (Some(MarkerSymbol::Picture), _) => (None, (side, side)),
+            (stated, _) => (stated, (side, side)),
+        };
+        Ok(Self {
+            symbol,
+            size,
+            dress,
+        })
+    }
+
+    /// How far from its point a label beside the marker keeps clear of it, px: half its longer side.
+    /// PowerPoint 16.114 for Mac set the labels above and beside pictures twice as wide as high and twice
+    /// as high as wide alike (`testing/powerpoint-probes/chart-styles`, `symbols`).
+    pub(crate) fn clearance(&self) -> f64 {
+        self.longer() / 2.0
+    }
+
+    fn longer(&self) -> f64 {
+        self.size.0.max(self.size.1)
+    }
+
+    /// How far the marker reaches from its point across and down, px: half of its size and of the line
+    /// round it.
+    pub(crate) fn reach(&self) -> (f64, f64) {
+        let line = self.dress.border.as_ref().map_or(0.0, |line| line.width);
+        ((self.size.0 + line) / 2.0, (self.size.1 + line) / 2.0)
+    }
+
+    /// The marker about `center`.
+    pub(crate) fn drawn(
+        &self,
+        chart: &Chart<'_, '_>,
+        center: (f64, f64),
+    ) -> Result<Vec<Item>, RenderError> {
+        match self.symbol {
+            Some(symbol) => symbol_items(chart, symbol, center, self.size, &self.dress),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The marker as a key shows it, its longer side `most` px at the longest.
+    pub(crate) fn within(mut self, most: f64) -> Self {
+        let share = most / self.longer();
+        if share < 1.0 {
+            self.size = (self.size.0 * share, self.size.1 * share);
+        }
+        self
     }
 }
 
-/// How far what [`series_marker`] draws of `marker` reaches from its point, px: half of its size and of
-/// the line round it.
-pub(crate) fn marker_reach(
+/// The markers of one series: one for the series, and one of its own for each point that differs from it.
+pub(crate) struct Markers<'a, 'd, 'e> {
+    chart: &'a Chart<'d, 'e>,
+    series: &'a ChartSeries<'e>,
+    look: MarkerLook,
+    /// Whether each point takes a symbol and a colour of its own.
+    varies: bool,
+    whole: Marker,
+}
+
+impl<'a, 'd, 'e> Markers<'a, 'd, 'e> {
+    /// The markers of `series`, the one at `place` in the series of `chart`.
+    pub(crate) fn of(
+        chart: &'a Chart<'d, 'e>,
+        place: usize,
+        series: &'a ChartSeries<'e>,
+    ) -> Result<Self, RenderError> {
+        let look = MarkerLook::of(chart, place, series);
+        Ok(Self {
+            chart,
+            series,
+            varies: varies_by_point(chart, series),
+            whole: Marker::of(chart, series.marker.as_ref(), &look)?,
+            look,
+        })
+    }
+
+    /// The marker of the series.
+    pub(crate) fn whole(&self) -> &Marker {
+        &self.whole
+    }
+
+    /// The marker of point `index`.
+    pub(crate) fn point(&self, index: usize) -> Result<Cow<'_, Marker>, RenderError> {
+        let own = self.series.data_point(index as u32);
+        if !self.varies && own.is_none_or(|point| point.marker.is_none()) {
+            return Ok(Cow::Borrowed(&self.whole));
+        }
+        let look = self.look.at(self.chart, self.series, index);
+        let stated = point_marker(self.series, index);
+        Ok(Cow::Owned(Marker::of(self.chart, stated.as_ref(), &look)?))
+    }
+}
+
+/// What a marker that states `stated` is drawn in: its own fill, whatever kind it is of, laid over the
+/// marker as over any other shape, its own line and the effects that lie on the marker itself, each in the
+/// place of what `look` gives it.
+///
+/// PowerPoint 16.114 for Mac (`testing/powerpoint-probes/chart-styles`, `own` and `lit`): square markers in
+/// gradients, patterns, stretched and tiled pictures, one with an inner shadow and one with a soft edge.
+fn marker_dress(
     chart: &Chart<'_, '_>,
-    marker: Option<&ChartMarker<'_>>,
+    stated: &ShapeLook<'_>,
     look: &MarkerLook,
-) -> Result<f64, RenderError> {
-    let stated = marker.and_then(|m| m.look).unwrap_or_default();
+) -> Result<Dress, RenderError> {
     let line = chart.env.outline(stated.line)?;
-    let line_px = line.map_or(look.outline_px, |line| line.width);
-    Ok((marker_pt(marker, look) * 96.0 / 72.0 + line_px) / 2.0)
-}
-
-/// One point's marker of a line or scatter series at `(cx, cy)`: what `marker` states, with
-/// [`MarkerLook`] filling in what it leaves out. `max_pt` caps the width (a legend key's). A marker
-/// stating `none` draws nothing, `picture` the marker's picture fill where it states one, and one
-/// stating no symbol draws nothing under a style that hides such markers.
-pub(crate) fn series_marker(
-    chart: &Chart<'_, '_>,
-    marker: Option<&ChartMarker<'_>>,
-    look: &MarkerLook,
-    center: (f64, f64),
-    max_pt: Option<f64>,
-) -> Result<Vec<Item>, RenderError> {
-    let size_pt = marker_pt(marker, look);
-    let size_pt = max_pt.map_or(size_pt, |cap| size_pt.min(cap));
-    let symbol = match marker.and_then(|m| m.symbol) {
-        None | Some(MarkerSymbol::Auto) if look.style == StyleMarkers::Hidden => {
-            return Ok(Vec::new());
+    let own = match stated.fill {
+        Some(Fill::None | Fill::Solid(_)) => chart.env.fill(stated.fill)?,
+        fill => chart.shaded(fill)?,
+    };
+    let fill = own.unwrap_or_else(|| {
+        if stated.fill.is_none() && look.style == StyleMarkers::Hollow {
+            FillSpec::None
+        } else {
+            solid(look.color)
         }
-        None | Some(MarkerSymbol::Auto) => look.symbol,
-        Some(MarkerSymbol::Picture) => {
-            return picture(chart, marker, center, size_pt);
-        }
-        Some(MarkerSymbol::None) => return Ok(Vec::new()),
-        Some(stated) => stated,
-    };
-    let base = look.color;
-    let stated = marker.and_then(|m| m.look).unwrap_or_default();
-    let stated_fill = chart.env.fill(stated.fill)?;
-    let fill = match &stated_fill {
-        Some(FillSpec::Solid(c)) => *c,
-        _ => base,
-    };
-    let stated_line = chart.env.outline(stated.line)?;
-    let stroke = line_or(stated_line.as_ref(), base, look.outline_px);
-    let fill_stated = stated_fill.is_some();
-    let shown = (fill_stated || look.style != StyleMarkers::Hollow).then_some(fill);
-    symbol_items(
-        chart,
-        symbol,
-        center,
-        size_pt * 96.0 / 72.0,
-        shown,
-        stroke.as_ref(),
-    )
+    });
+    Ok(Dress {
+        fill: covering(fill),
+        border: line_or(line.as_ref(), look.color, look.outline_px),
+        effects: chart.env.effects(stated.effects)?,
+        bevel: None,
+    })
 }
 
-/// A `picture` marker: the marker's picture stretched over a square centred on the point.
-/// PowerPoint 16 for Mac drew the 32 by 32 picture of a size 20 marker 20 px across at
-/// 96 dpi (`SlideGlance/slideglance:testing/corpus/decks/probes/chart-series.pptx` slide 26), so the size reads as
-/// pixels here rather than as the points a symbol's does.
-fn picture(
-    chart: &Chart<'_, '_>,
-    marker: Option<&ChartMarker<'_>>,
-    (cx, cy): (f64, f64),
-    size: f64,
-) -> Result<Vec<Item>, RenderError> {
-    let Some(look) = marker.and_then(|m| m.look) else {
-        return Ok(Vec::new());
-    };
-    let fill = chart.env.fill(look.fill)?;
-    let Some(fill @ FillSpec::Picture(_)) = fill else {
-        return Ok(Vec::new());
-    };
-    let rect = Rect {
-        x: cx - size / 2.0,
-        y: cy - size / 2.0,
-        w: size,
-        h: size,
-    };
-    Ok(chart
-        .env
-        .path_item(rect_path(rect)?, Some(&fill), None)?
-        .into_iter()
-        .collect())
+/// `fill` as a marker shows it: a picture covers the marker whole, one that states a tile too.
+fn covering(mut fill: FillSpec) -> FillSpec {
+    if let FillSpec::Picture(picture) = &mut fill {
+        picture.tile = None;
+    }
+    fill
 }
 
-/// One marker symbol `extent` px across, centred on `(cx, cy)`, in the shapes PowerPoint
+/// One marker symbol `size` px across and down, centred on `(cx, cy)`, in the shapes PowerPoint
 /// 16.113 for Mac drew: the x, the star and the plus as strokes (the star an x crossed by
 /// an upright), the dot a bar a fifth as tall as it is wide running from the point to half
 /// the width on its right, the dash the same bar the full width.
@@ -288,30 +363,19 @@ fn symbol_items(
     chart: &Chart<'_, '_>,
     symbol: MarkerSymbol,
     (cx, cy): (f64, f64),
-    extent: f64,
-    fill: Option<ResolvedColor>,
-    stroke: Option<&OutlineSpec>,
+    (extent, down): (f64, f64),
+    dress: &Dress,
 ) -> Result<Vec<Item>, RenderError> {
     let half = extent / 2.0;
-    let fill = fill.map(solid);
-    let shape = |path: Option<Path>| -> Result<Vec<Item>, RenderError> {
-        match path {
-            Some(p) => Ok(chart
-                .env
-                .path_item(p, fill.as_ref(), stroke)?
-                .into_iter()
-                .collect()),
-            None => Ok(Vec::new()),
-        }
+    let shape = |path: Option<Path>| match path {
+        Some(path) => chart.alone(dress, Figure::Closed(path)),
+        None => Ok(Vec::new()),
     };
-    let bar = |left: f64, width: f64| {
-        rect_path(Rect {
-            x: left,
-            y: cy - extent / 10.0,
-            w: width,
-            h: extent / 5.0,
-        })
+    let rect = |left: f64, top: f64, width: f64, height: f64| {
+        let rect = Rect::new(left, top, width, height);
+        chart.alone(dress, Figure::Rect(rect))
     };
+    let bar = |left: f64, width: f64| rect(left, cy - extent / 10.0, width, extent / 5.0);
     let lines = |segments: &[Segment]| -> Result<Vec<Item>, RenderError> {
         let mut b = PathBuilder::new();
         for ((x1, y1), (x2, y2)) in segments {
@@ -319,7 +383,7 @@ fn symbol_items(
         }
         Ok(chart
             .env
-            .path_item(b.finish()?, None, stroke)?
+            .path_item(b.finish()?, None, dress.border.as_ref())?
             .into_iter()
             .collect())
     };
@@ -341,39 +405,19 @@ fn symbol_items(
             (cx + half, cy + half),
             (cx - half, cy + half),
         ])?),
-        MarkerSymbol::Square => shape(Some(rect_path(Rect {
-            x: cx - half,
-            y: cy - half,
-            w: extent,
-            h: extent,
-        })?)),
+        MarkerSymbol::Square | MarkerSymbol::Picture => {
+            rect(cx - half, cy - down / 2.0, extent, down)
+        }
         MarkerSymbol::Circle => shape(Some(Path::from_kurbo(
             &Circle::new((cx, cy), half).to_path(0.1),
         )?)),
         MarkerSymbol::X => lines(&diagonals),
         MarkerSymbol::Star => lines(&[diagonals[0], upright, diagonals[1]]),
         MarkerSymbol::Plus => lines(&[upright, across]),
-        MarkerSymbol::Dot => shape(Some(bar(cx, half)?)),
-        MarkerSymbol::Dash => shape(Some(bar(cx - half, extent)?)),
-        MarkerSymbol::None | MarkerSymbol::Picture | MarkerSymbol::Auto => Ok(Vec::new()),
+        MarkerSymbol::Dot => bar(cx, half),
+        MarkerSymbol::Dash => bar(cx - half, extent),
+        MarkerSymbol::None | MarkerSymbol::Auto => Ok(Vec::new()),
     }
-}
-
-/// The width of the line round a negative bar and a negative bubble that state none, pt.
-const INVERTED_LINE_PT: f64 = 0.75;
-
-/// The fill and the line of a negative bar where `c:invertIfNegative` is on, and of a negative bubble
-/// whatever it is: white, in the border `stated` or, without one, in a line of its own.
-///
-/// PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-drawing`, `bubbles`: FFFFFF in a line 0.75 pt
-/// wide in 000000, whatever colour the series was filled in and though it stated no line.
-pub(crate) fn inverted_look(
-    chart: &Chart<'_, '_>,
-    stated: Option<OutlineSpec>,
-) -> (FillSpec, Option<OutlineSpec>) {
-    let white = FillSpec::Solid(ResolvedColor::opaque(Rgb::new(0xFF, 0xFF, 0xFF)));
-    let own = || line_or(None, unstated_line_color(chart), pt_px(INVERTED_LINE_PT));
-    (white, stated.or_else(own))
 }
 
 #[cfg(test)]

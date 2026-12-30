@@ -118,7 +118,7 @@ pub(crate) fn resolve_series_data_labels<'e>(
         look: ShapeLook {
             fill: series_lbl.look.fill.or(chart_lbl.look.fill),
             line: series_lbl.look.line.or(chart_lbl.look.line),
-            effects: None,
+            ..ShapeLook::default()
         },
         delete: None,
         show_range: series_lbl.show_range.or(chart_lbl.show_range),
@@ -320,7 +320,7 @@ fn merge_point_label<'e>(
         look: ShapeLook {
             fill: o.look.fill.or(base.look.fill),
             line: o.look.line.or(base.look.line),
-            effects: None,
+            ..ShapeLook::default()
         },
         delete: None,
         show_range: o.show_range.or(base.show_range),

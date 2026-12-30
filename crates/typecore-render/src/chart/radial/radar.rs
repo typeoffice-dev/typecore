@@ -18,10 +18,9 @@ use crate::chart::common::unit_divisor;
 use crate::chart::common::values::value_text;
 use crate::chart::common::within::{series_box, within};
 use crate::chart::context::Chart;
+use crate::chart::dress::{Cast, Dresses, Figure};
 use crate::chart::label_place::Host;
-use crate::chart::marker::{
-    MarkerLook, label_clearance, marker_reach, point_marker, series_marker,
-};
+use crate::chart::marker::Markers;
 use crate::chart::paint::polygon;
 use crate::chart::scale::{AutoRange, AxisScale, MAX_INTERVALS, Padding, build_scale, draws_nth};
 use crate::error::RenderError;
@@ -154,9 +153,14 @@ pub(crate) fn radar_chart(
         .collect();
     let mut out = web.rings(chart, &scale)?;
     if chart.radar_style == Some(RadarStyle::Filled) {
+        // The shadows of all areas lie under every area.
+        let mut areas = Vec::new();
         for placed in &all {
-            out.extend(placed.area(chart, plot)?);
+            let area = placed.area(chart)?;
+            out.extend(placed.shown(chart, plot, "h", area.shadow)?);
+            areas.extend(placed.shown(chart, plot, "", area.shape)?);
         }
+        out.extend(areas);
         out.extend(web.spokes(chart)?);
         for placed in &all {
             // A stated symbol is drawn on a filled radar as well.
@@ -198,23 +202,18 @@ impl<'c, 'e> Placed<'c, 'e> {
         }
     }
 
-    /// The area of a filled chart. It covers what is behind it in the series' own fill, the automatic
-    /// one where it states none, whether its points would vary or not, and only a stated line outlines
-    /// it: PowerPoint 16.114 for Mac printed four series one inside the other so, and drew the only
-    /// series of a chart in the first accent (`testing/powerpoint-probes/side-legend`).
-    fn area(
-        &self,
-        chart: &Chart<'_, '_>,
-        plot: (f64, f64, f64, f64),
-    ) -> Result<Vec<Item>, RenderError> {
+    /// The area of a filled chart. It covers what is behind it in the dress of its series, whether its
+    /// points would vary or not: PowerPoint 16.114 for Mac printed four series one inside the other so,
+    /// and drew the only series of a chart in the first accent (`testing/powerpoint-probes/side-legend`).
+    fn area(&self, chart: &Chart<'_, 'e>) -> Result<Cast, RenderError> {
         let corners: Vec<(f64, f64)> = self.places.iter().flatten().copied().collect();
-        let Some(path) = polygon(&corners)? else {
-            return Ok(Vec::new());
-        };
-        let fill = chart.series_fill(self.series, self.series.color)?;
-        let line = chart.area_stroke(self.series)?;
-        let area = chart.env.path_item(path, Some(&fill), line.as_ref())?;
-        self.shown(chart, plot, area.into_iter().collect())
+        match polygon(&corners)? {
+            Some(path) => {
+                let dresses = Dresses::of(chart, self.series)?;
+                chart.cast(dresses.whole(), Figure::Closed(path))
+            }
+            None => Ok(Cast::default()),
+        }
     }
 
     /// The line through the points of the series.
@@ -231,20 +230,21 @@ impl<'c, 'e> Placed<'c, 'e> {
         let pieces =
             SeriesLine::of(chart, self.series)?.through(chart, self.series, &runs, straight)?;
         let line = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
-        self.shown(chart, plot, line)
+        self.shown(chart, plot, "", line)
     }
 
-    /// `drawn` of the whole series as the plot shows it. PowerPoint 16.114 for Mac cut the lines and the areas
+    /// `drawn` of the whole series, its part `suffix`, as the plot shows it. PowerPoint 16.114 for Mac cut the lines and the areas
     /// of a radar chart as it cuts those of every chart, and drew the markers whole
     /// (`testing/powerpoint-probes/chart-drawing`, `radars`).
     fn shown(
         &self,
         chart: &Chart<'_, '_>,
         plot: (f64, f64, f64, f64),
+        suffix: &str,
         drawn: Vec<Item>,
     ) -> Result<Vec<Item>, RenderError> {
         let shown = within(drawn, series_box(plot))?;
-        chart.env.mark(self.index, None, "", shown)
+        chart.env.mark(self.index, None, suffix, shown)
     }
 
     /// Whether the series states a symbol for its markers.
@@ -259,19 +259,16 @@ impl<'c, 'e> Placed<'c, 'e> {
     /// the vertices of `standard` and `marker` radars whose series state no symbol (a diamond, a square
     /// and a triangle for three series, filled, outlined and sized as a line chart's), and none on a
     /// `filled` radar. A point past the rim has none, and one is cut at the sides of the frame.
-    fn markers(&self, chart: &Chart<'_, '_>, frame: (f64, f64)) -> Result<Vec<Item>, RenderError> {
-        let look = MarkerLook::of(chart, self.index, self.series);
+    fn markers(&self, chart: &Chart<'_, 'e>, frame: (f64, f64)) -> Result<Vec<Item>, RenderError> {
+        let markers = Markers::of(chart, self.index, self.series)?;
         let mut out = Vec::new();
         for (i, (place, at)) in self.places.iter().zip(&self.outs).enumerate() {
             let Some(place) = place.filter(|_| at.is_some_and(|at| at <= 1.0 + RIM_WITHIN)) else {
                 continue;
             };
-            let marker = point_marker(self.series, i);
-            let look = look.at(chart, self.series, i);
-            let reach = marker_reach(chart, marker.as_ref(), &look)?;
-            let marker = series_marker(chart, marker.as_ref(), &look, place, None)?;
-            let marker = cut_at_frame(marker, place, (reach, reach), frame)?;
-            out.extend(chart.env.mark(self.index, Some(i), "", marker)?);
+            let marker = markers.point(i)?;
+            let drawn = cut_at_frame(marker.drawn(chart, place)?, place, marker.reach(), frame)?;
+            out.extend(chart.env.mark(self.index, Some(i), "", drawn)?);
         }
         Ok(out)
     }
@@ -284,7 +281,7 @@ impl<'c, 'e> Placed<'c, 'e> {
         web: &Web,
         frame: (f64, f64),
     ) -> Result<Vec<Item>, RenderError> {
-        let look = MarkerLook::of(chart, self.index, self.series);
+        let markers = Markers::of(chart, self.index, self.series)?;
         let labels = resolve_series_data_labels(chart, self.series);
         let mut out = Vec::new();
         for (i, (place, at)) in self.places.iter().zip(&self.outs).enumerate() {
@@ -305,11 +302,10 @@ impl<'c, 'e> Placed<'c, 'e> {
             let Some(text) = text else {
                 continue;
             };
-            let marker = point_marker(self.series, i);
             let host = Host::Spoke {
                 x,
                 y,
-                radius: label_clearance(marker.as_ref(), &look),
+                radius: markers.point(i)?.clearance(),
                 out: web.at(i, at + LABELS_OUT),
             };
             let color = point_color(chart, self.series, i as u32);

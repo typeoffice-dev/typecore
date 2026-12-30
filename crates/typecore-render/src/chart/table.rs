@@ -34,9 +34,10 @@ use crate::chart::common::axis::unstated_line_px;
 use crate::chart::common::colors::series_label;
 use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
+use crate::chart::dress::{Dresses, Figure};
 use crate::chart::layout_metrics::INSET;
 use crate::chart::levels::{MAX_LEVELS, clipped_label, draws_level_rows, outer_levels};
-use crate::chart::paint::{line_or, plain_line, rect_path, segment};
+use crate::chart::paint::{line_or, plain_line, segment};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -351,11 +352,8 @@ pub(crate) fn data_table(
                 name_x = key_left + length + 0.3 * m.size;
             } else {
                 let key = Rect::new(key_left, middle - size / 2.0, size, size);
-                out.extend(chart.env.path_item(
-                    rect_path(key)?,
-                    Some(&chart.series_fill(series, series.color)?),
-                    None,
-                )?);
+                let dresses = Dresses::of(chart, series)?;
+                out.extend(chart.alone(dresses.whole(), Figure::Rect(key))?);
                 name_x = key_left + size + 0.3 * m.size;
             }
         }

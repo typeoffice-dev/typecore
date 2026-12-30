@@ -1,77 +1,15 @@
-//! The colours a chart's points, slices and lines take, and what a series' own `c:spPr`
-//! states of its fill.
+//! The colours a chart's points, slices and lines take.
 
 use std::borrow::Cow;
 use std::f64::consts::PI;
 
 use typecore_color::{ResolvedColor, Rgb, styled_chart_color};
-use typecore_model::chart::{ChartData, ChartSeries, ChartType, RadarStyle, ShapeLook};
-use typecore_model::resolve::Fill;
+use typecore_model::chart::{ChartData, ChartSeries, ChartType, RadarStyle};
 use typecore_model::schema::a;
 
 use crate::chart::context::Chart;
 use crate::chart::text::LABEL_CHARACTERS;
-use crate::error::RenderError;
-use crate::spec::{FillSpec, PictureSpec};
 use crate::ui_language::filled;
-
-impl Chart<'_, '_> {
-    /// `fill` where it is a gradient or a pattern, which stand for more than one colour.
-    fn shaded(&self, fill: Option<Fill<'_>>) -> Result<Option<FillSpec>, RenderError> {
-        self.env
-            .fill(fill.filter(|f| matches!(f, Fill::Gradient(_) | Fill::Pattern(_))))
-    }
-
-    /// What `series` fills one shape for all its points with (an area, a legend's key): its
-    /// gradient or its pattern, else `color`.
-    pub(crate) fn series_fill(
-        &self,
-        series: &ChartSeries<'_>,
-        color: ResolvedColor,
-    ) -> Result<FillSpec, RenderError> {
-        Ok(self
-            .shaded(series.look.fill)?
-            .unwrap_or(FillSpec::Solid(color)))
-    }
-
-    /// The gradient or the pattern point `index` of `series` is filled with
-    /// ([`ChartSeries::point_look`]); `None` where it is filled in one colour.
-    pub(crate) fn shaded_fill(
-        &self,
-        series: &ChartSeries<'_>,
-        index: u32,
-    ) -> Result<Option<FillSpec>, RenderError> {
-        self.shaded(series.point_look(index).fill)
-    }
-
-    /// What point `index` of `series` is filled with: its gradient or its pattern
-    /// ([`Self::shaded_fill`]), else `color`.
-    pub(crate) fn point_fill(
-        &self,
-        series: &ChartSeries<'_>,
-        index: u32,
-        color: ResolvedColor,
-    ) -> Result<FillSpec, RenderError> {
-        Ok(self
-            .shaded_fill(series, index)?
-            .unwrap_or(FillSpec::Solid(color)))
-    }
-
-    /// The picture the `c:spPr` of a series or of a point fills with, read through the chart
-    /// part's relationships; `None` where its bytes are not in the document.
-    pub(crate) fn picture_fill(
-        &self,
-        look: &ShapeLook<'_>,
-    ) -> Result<Option<Box<PictureSpec>>, RenderError> {
-        match look.fill {
-            Some(f @ Fill::Picture(_)) => match self.env.fill(Some(f))? {
-                Some(FillSpec::Picture(p)) => Ok(Some(p)),
-                _ => Ok(None),
-            },
-            _ => Ok(None),
-        }
-    }
-}
 
 /// Whether the points of `series` each take their own palette colour: those of a chart whose places
 /// vary ([`places_vary`]), unless the series states a fill, which paints every point but one with a

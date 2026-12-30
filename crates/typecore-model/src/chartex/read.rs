@@ -270,6 +270,8 @@ fn formatted<'a>(
         fill: own.fill.or(ovr.fill),
         line: own.line.or(ovr.line),
         effects: own.effects.or(ovr.effects),
+        scene: own.scene.or(ovr.scene),
+        solid: own.solid.or(ovr.solid),
     }
 }
 

@@ -173,13 +173,13 @@ fn stated_points_keep_their_places_in_black_and_white() {
 }
 
 /// In black and white a point that states no fill in a `c:spPr` of its own is filled as its place is where
-/// the points vary, else as its series would be that stated none.
+/// the points vary, else as its series would be that stated none. Such a bar is drawn before the others.
 #[test]
 fn a_point_with_a_shape_of_its_own_is_automatic_in_black_and_white() {
     let stated = SOLID.to_owned() + r#"<c:dPt><c:idx val="1"/><c:spPr/></c:dPt>"#;
     assert_eq!(paints(&pie(&stated), false, state), ["44", "FF", "44"]);
     let bars = paints(&columns(&ser(0, &stated)), false, state);
-    assert_eq!(bars, ["44", "00", "44"]);
+    assert_eq!(bars, ["00", "44", "44"]);
 }
 
 /// The lines of the series that state no colour are black.

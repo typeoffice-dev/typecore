@@ -1,10 +1,10 @@
-//! The lines of a chart's series: what the line of one, each segment of it and the border of a
-//! filled shape are drawn in, and the paths a line runs in.
+//! The lines of a chart's series: what the line of one and each segment of it are drawn in, and the
+//! paths a line runs in.
 
 use std::borrow::Cow;
 use std::ops::Range;
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 use typecore_model::schema::a;
@@ -76,58 +76,6 @@ impl Chart<'_, '_> {
         series: &ChartSeries<'_>,
     ) -> Result<ResolvedColor, RenderError> {
         Ok(self.line_color(series)?.unwrap_or(series.color))
-    }
-
-    /// The border a filled point (a bar, a slice, a bubble) is drawn with: the one its own
-    /// `c:spPr` states, which leaves it without one where it states none, else its series'
-    /// ([`Self::series_border`]).
-    ///
-    /// PowerPoint 16.114 for Mac drew no border round a column whose `c:spPr` stated a fill alone,
-    /// or a line of a width and no colour, in a series with a border
-    /// (`testing/powerpoint-probes/side-legend`).
-    pub(crate) fn point_border(
-        &self,
-        series: &ChartSeries<'_>,
-        index: u32,
-    ) -> Result<Option<OutlineSpec>, RenderError> {
-        let Some(own) = series.data_point(index).and_then(|p| p.look) else {
-            return self.series_border(series);
-        };
-        let Some(outline) = self.env.drawn_outline(own.line)? else {
-            return Ok(None);
-        };
-        Ok(line_or(
-            Some(&outline),
-            ResolvedColor::opaque(Rgb::new(0, 0, 0)),
-            1.0,
-        )
-        .filter(|_| outline.fill.is_some()))
-    }
-
-    /// The border `series` draws its shapes with: its `c:spPr/a:ln` in its colour, width, dash
-    /// and cap. `None` where it states no line or `a:noFill`; such a shape has no border
-    /// (PowerPoint for Mac 16.113 on `chart-look.pptx` slides 21 to 24: slices in 3 pt black,
-    /// columns in a 2 pt dash, bubbles in 2 pt black and an unfilled column in a 1.5 pt red
-    /// border).
-    pub(crate) fn series_border(
-        &self,
-        series: &ChartSeries<'_>,
-    ) -> Result<Option<OutlineSpec>, RenderError> {
-        let Some(stated) = self.env.drawn_outline(series.look.line)? else {
-            return Ok(None);
-        };
-        let Some(fill @ (LineFill::Solid(_) | LineFill::Pattern(_))) = stated.fill else {
-            return Ok(None);
-        };
-        // An `a:ln` that states no width is 0.75 pt, the schema's default line.
-        let width = self.line_width(series).unwrap_or(1.0);
-        Ok(Some(OutlineSpec {
-            fill,
-            dash: stated.dash,
-            custom_dash: stated.custom_dash,
-            cap: stated.cap,
-            ..plain_line(series.color, width)
-        }))
     }
 
     /// The line of a series drawn `px` wide in `color`: in the pattern and the dash its `a:ln`

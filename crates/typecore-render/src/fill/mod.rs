@@ -27,7 +27,8 @@ use crate::spec::{FillSpec, GradientKind};
 /// space to the page.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Placement {
-    /// The shape's box `w` by `h` in px, where the caller knows it.
+    /// The shape's box `w` by `h` in px at the origin of its space; `None` for a path that is
+    /// the whole of its shape, whose box is the path's own wherever that stands.
     pub size: Option<(f64, f64)>,
     /// The shape's turn in degrees; a fill that stays upright
     /// (`rotWithShape="0"`) is laid against the turned frame.
@@ -59,6 +60,17 @@ pub fn tight_bounds(path: &Path) -> Rect {
     Rect::new(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
 }
 
+/// `paint` moved with the shape it fills by `by`.
+pub(crate) fn moved(mut paint: Paint, by: Affine) -> Paint {
+    match &mut paint {
+        Paint::Solid(_) => {}
+        Paint::Linear(g) => g.transform = by.then(g.transform),
+        Paint::Radial(g) => g.transform = by.then(g.transform),
+        Paint::Pattern(p) => p.transform = by.then(p.transform),
+    }
+    paint
+}
+
 /// The paint `fill` puts on `path`; `None` for a fill that paints nothing.
 pub fn paint(
     fill: &FillSpec,
@@ -68,6 +80,27 @@ pub fn paint(
     notes: &mut Notes,
 ) -> Result<Option<Paint>, RenderError> {
     let bbox = tight_bounds(path);
+    let laid = matches!(fill, FillSpec::Gradient(_) | FillSpec::Picture(_));
+    if placement.size.is_some() || !laid {
+        return paint_in(fill, bbox, placement, list, notes);
+    }
+    let own = Rect::new(0.0, 0.0, bbox.width, bbox.height);
+    let placement = Placement {
+        size: Some((bbox.width, bbox.height)),
+        ..placement
+    };
+    let paint = paint_in(fill, own, placement, list, notes)?;
+    Ok(paint.map(|paint| moved(paint, Affine::translate(bbox.x, bbox.y))))
+}
+
+/// The paint `fill` puts on a path whose tight box is `bbox`.
+fn paint_in(
+    fill: &FillSpec,
+    bbox: Rect,
+    placement: Placement,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Option<Paint>, RenderError> {
     match fill {
         FillSpec::None => Ok(None),
         // A shape's picture fill whose file no reader recognises paints nothing; a picture

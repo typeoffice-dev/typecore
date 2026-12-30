@@ -53,6 +53,9 @@ pub struct ChartSeries<'a> {
     pub marker: Option<ChartMarker<'a>>,
     pub error_bars: Vec<ChartErrorBars<'a>>,
     pub invert_if_negative: Option<bool>,
+    /// The colour its bars below nought are filled in in place of white where `c:invertIfNegative`
+    /// turns them and its `c:spPr` states a solid fill (`c14:invertSolidFillFmt`).
+    pub inverted: Option<ResolvedColor>,
     pub bubble_3d: Option<bool>,
     pub bar_shape: Option<BarShape>,
     pub picture_options: Option<ChartPictureOptions>,
@@ -114,6 +117,7 @@ impl Default for ChartSeries<'_> {
             marker: None,
             error_bars: Vec::new(),
             invert_if_negative: None,
+            inverted: None,
             bubble_3d: None,
             bar_shape: None,
             picture_options: None,
@@ -212,6 +216,8 @@ pub struct ChartDataPoint<'a> {
     pub formatted: bool,
     pub explosion: Option<f64>,
     pub invert_if_negative: Option<bool>,
+    /// Its own [`ChartSeries::inverted`].
+    pub inverted: Option<ResolvedColor>,
     pub bubble_3d: Option<bool>,
     pub marker: Option<ChartMarker<'a>>,
     pub bar_shape: Option<BarShape>,

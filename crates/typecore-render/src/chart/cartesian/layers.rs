@@ -16,8 +16,8 @@ use super::category_label;
 use super::grid::PlotScale;
 use super::points::{category_points, numbers_along};
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
-use crate::chart::common::bars::ShadowPiece;
 use crate::chart::common::blanks::{joined, runs};
+use crate::chart::common::effects::ShadowPiece;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_box, line_is_smooth};
 use crate::chart::common::stroke::{LineShape, SeriesLine};
@@ -26,7 +26,7 @@ use crate::chart::context::Chart;
 use crate::chart::decor::{BarsAcross, drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::error_bars::{ErrorAxis, error_bars};
 use crate::chart::label_place::Host;
-use crate::chart::marker::{MarkerLook, label_clearance, point_marker, series_marker};
+use crate::chart::marker::Markers;
 use crate::chart::scale::Rect;
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
@@ -168,22 +168,20 @@ impl LinePlot<'_> {
     /// The markers of one series: one stating no symbol takes the automatic ones. PowerPoint 16.113
     /// for Mac drew a four-series stock chart whose series state no `c:marker` with a diamond, a
     /// square, a triangle and an x, 6.72 pt across on 2.25 pt lines.
-    fn markers(
+    fn markers<'e>(
         &self,
-        chart: &Chart<'_, '_>,
+        chart: &Chart<'_, 'e>,
         index: usize,
-        series: &ChartSeries<'_>,
+        series: &ChartSeries<'e>,
         places: &[Option<(f64, f64)>],
     ) -> Result<Vec<Item>, RenderError> {
-        let look = MarkerLook::of(chart, index, series);
+        let markers = Markers::of(chart, index, series)?;
         let mut out = Vec::new();
         for (i, place) in places.iter().enumerate() {
             let Some(place) = place.filter(|place| shows(self.rect, *place)) else {
                 continue;
             };
-            let marker = point_marker(series, i);
-            let look = look.at(chart, series, i);
-            let marker = series_marker(chart, marker.as_ref(), &look, place, None)?;
+            let marker = markers.point(i)?.drawn(chart, place)?;
             out.extend(chart.env.mark(index, Some(i), "", marker)?);
         }
         Ok(out)
@@ -219,7 +217,7 @@ impl LinePlot<'_> {
     ) -> Result<Vec<Item>, RenderError> {
         let (_, top, _, h) = self.rect;
         let labels = resolve_series_data_labels(chart, series);
-        let look = MarkerLook::of(chart, index, series);
+        let markers = Markers::of(chart, index, series)?;
         let mut out = Vec::new();
         for (i, (place, value)) in places.iter().zip(&series.values).enumerate() {
             let Some((x, y)) = *place else {
@@ -228,8 +226,7 @@ impl LinePlot<'_> {
             if hidden_over_max(chart, &self.plot.scale, (top + h - y) / h) {
                 continue;
             }
-            let marker = point_marker(series, i);
-            let radius = label_clearance(marker.as_ref(), &look.at(chart, series, i));
+            let radius = markers.point(i)?.clearance();
             let host = Host::Point { x, y, radius };
             let label =
                 category_label(chart, labels.as_ref(), series, i, *value, host, self.frame)?;

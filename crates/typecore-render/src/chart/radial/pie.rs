@@ -1,71 +1,19 @@
 //! Pie and doughnut charts: each point a slice, a doughnut's series each a ring.
 
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::PI;
 
-use typecore_draw::{FillRule, Item, Path, PathBuilder};
+use typecore_draw::{Item, Path, PathBuilder};
 use typecore_model::chart::ChartSeries;
 
 use super::slice_labels::{Slice, Taken, slice_labels};
 use super::wedge;
-use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::blanks::total;
-use crate::chart::common::colors::{
-    first_slice_angle, pie_slice_color, point_color, point_explosion,
-};
+use crate::chart::common::colors::{first_slice_angle, point_explosion};
 use crate::chart::context::Chart;
+use crate::chart::dress::{Dresses, Figure};
 use crate::chart::label_place::Host;
 use crate::chart::paint::pt;
-use crate::chart::scale::Rect;
 use crate::error::RenderError;
-
-/// The box of a pie or doughnut slice about `centre` between the radii `(inner, radius)`
-/// px (`inner` 0 for a pie), from angle `start` through `sweep` radians (clockwise on the
-/// page): the ends of its inner arc (the centre, for a pie), the ends of its outer arc and
-/// every quarter point the outer arc passes. A whole pie's or ring's one slice is the
-/// circle's box.
-fn slice_box(centre: (f64, f64), radii: (f64, f64), start: f64, sweep: f64, whole: bool) -> Rect {
-    let (cx, cy) = centre;
-    let (inner, radius) = radii;
-    if whole {
-        return Rect::new(cx - radius, cy - radius, 2.0 * radius, 2.0 * radius);
-    }
-    let on = |rad: f64, a: f64| (cx + rad * libm::cos(a), cy + rad * libm::sin(a));
-    let at = |a: f64| on(radius, a);
-    let mut points = vec![
-        on(inner, start),
-        on(inner, start + sweep),
-        at(start),
-        at(start + sweep),
-    ];
-    // Whole quarter turns, small by the angles' range.
-    let first_quarter = (start / FRAC_PI_2).ceil() as i64;
-    let last_quarter = ((start + sweep) / FRAC_PI_2).floor() as i64;
-    for q in first_quarter..=last_quarter {
-        points.push(at(q as f64 * FRAC_PI_2));
-    }
-    let (lo_x, lo_y, hi_x, hi_y) = points.iter().fold(
-        (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
-        |(a, b, c, d), p| (a.min(p.0), b.min(p.1), c.max(p.0), d.max(p.1)),
-    );
-    Rect::new(lo_x, lo_y, hi_x - lo_x, hi_y - lo_y)
-}
-
-/// The series' own shadow copies of `pieces`, cut at the chart's frame, and its shadow and
-/// glow under `slices`: what goes under a pie or a doughnut. A slice's copy is cut at the
-/// chart's frame, not at the plot: PowerPoint 16.113.2 drew a flipped slice shadow down to
-/// the frame's bottom, past the pie's.
-fn under_slices(
-    chart: &Chart<'_, '_>,
-    series: &ChartSeries<'_>,
-    slices: &[Item],
-    pieces: &[ShadowPiece],
-    frame: (f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let copies = chart.series_shadow_copies(series, pieces)?;
-    let mut out = clipped_to(copies, Rect::new(0.0, 0.0, frame.0, frame.1))?;
-    out.extend(chart.series_under_layer(series, slices)?);
-    Ok(out)
-}
 
 /// A pie chart in the plot `(x, y, w, h)` of a frame `frame` px that holds `taken` too.
 pub(crate) fn pie_chart(
@@ -91,10 +39,8 @@ pub(crate) fn pie_chart(
     let mut labelled = Vec::with_capacity(series.values.len());
     let mut current_angle = first_slice_angle(chart);
     let mut out = Vec::new();
-    // The slices alone, for the series' own shadow and glow drawn under the whole pie, and
-    // each with its box for a shadow that scales or skews, which is drawn slice by slice.
-    let mut slices = Vec::new();
-    let mut pieces = Vec::new();
+    let dresses = Dresses::of(chart, series)?;
+    let mut shadows = Vec::new();
     let single = series.values.len() == 1;
     for (i, val) in series.values.iter().enumerate() {
         if val.is_nan() {
@@ -102,7 +48,6 @@ pub(crate) fn pie_chart(
         }
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
-        let color = pie_slice_color(i, chart);
         let explosion_pct = point_explosion(series, index);
         let offset = if explosion_pct > 0.0 {
             radius * (explosion_pct / 100.0)
@@ -117,19 +62,9 @@ pub(crate) fn pie_chart(
         } else {
             wedge(ox, oy, radius, current_angle, slice_angle)?
         };
-        let border = chart.point_border(series, index)?;
-        let fill = chart.point_fill(series, index, color)?;
-        let slice: Vec<Item> = chart
-            .env
-            .path_item(path, Some(&fill), border.as_ref())?
-            .into_iter()
-            .collect();
-        slices.extend(slice.iter().cloned());
-        pieces.push(ShadowPiece {
-            body: slice.clone(),
-            rect: slice_box((ox, oy), (0.0, radius), current_angle, slice_angle, single),
-        });
-        out.extend(chart.env.mark(0, Some(i), "", slice)?);
+        let slice = chart.cast(&*dresses.point(index)?, Figure::Closed(path))?;
+        shadows.extend(chart.env.mark(0, Some(i), "h", slice.shadow)?);
+        out.extend(chart.env.mark(0, Some(i), "", slice.shape)?);
         labelled.push(Slice {
             index: i,
             value: *val,
@@ -147,9 +82,8 @@ pub(crate) fn pie_chart(
     for (i, label) in slice_labels(chart, series, (labelled, total), taken, frame)? {
         out.extend(chart.env.mark(0, Some(i), "l", label)?);
     }
-    let mut drawn = under_slices(chart, series, &slices, &pieces, frame)?;
-    drawn.extend(out);
-    Ok(drawn)
+    shadows.extend(out);
+    Ok(shadows)
 }
 
 /// A doughnut chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -174,40 +108,36 @@ pub(crate) fn doughnut_chart(
         .enumerate()
         .filter(|(_, s)| total(&s.values) > 0.0)
         .collect();
-    let Some(series) = rings.first().map(|(_, s)| *s) else {
+    if rings.is_empty() {
         return Ok(Vec::new());
-    };
+    }
     let band = (outer_r - hole_r) / rings.len() as f64;
-    let mut out = Vec::new();
-    // The labels, drawn over the rings and outside their shadow.
-    let mut labels = Vec::new();
-    // Each slice with its box, for a shadow that scales or skews.
-    let mut pieces = Vec::new();
+    let mut drawn = Rings::default();
     for (ring, (place, ring_series)) in rings.iter().enumerate() {
         let inner_r = hole_r + band * ring as f64;
-        let ring_outer = inner_r + band;
+        let radii = (inner_r, inner_r + band);
         draw_ring(
             chart,
             (*place, ring_series),
             (cx, cy),
-            (inner_r, ring_outer),
+            radii,
             frame,
-            (&mut out, &mut pieces, &mut labels),
+            &mut drawn,
         )?;
     }
-    // The series' own shadow and glow go under the whole ring, as a pie's go under the
-    // whole pie: PowerPoint 16.113.2 drew a doughnut series' shadow outside the ring and
-    // inside its hole alike. A shadow that scales or skews is one copy per slice on that
-    // slice's own box, cut at the chart's frame, as a pie's is: PowerPoint 16.113.2 drew a
-    // doughnut's flipped slice shadows down to the frame's bottom and its scaled ones as
-    // slices standing inside the hole.
-    // The slices as drawn, outside the groups a chart build draws them in, so a copy under
-    // the rings carries no key of a point.
-    let bodies: Vec<Item> = pieces.iter().flat_map(|p| p.body.iter().cloned()).collect();
-    let mut drawn = under_slices(chart, series, &bodies, &pieces, frame)?;
-    drawn.extend(out);
-    drawn.extend(labels);
-    Ok(drawn)
+    let mut out = drawn.shadows;
+    out.extend(drawn.slices);
+    out.extend(drawn.labels);
+    Ok(out)
+}
+
+/// What the rings of a doughnut draw: the shadows of all of them under every slice, the slices, and the
+/// labels over them.
+#[derive(Default)]
+struct Rings {
+    shadows: Vec<Item>,
+    slices: Vec<Item>,
+    labels: Vec<Item>,
 }
 
 /// One doughnut slice about `centre` between the radii `(inner, outer)` px from `start`
@@ -232,29 +162,29 @@ fn ring_slice(
     Ok(b.finish()?)
 }
 
-/// A whole ring about `centre` between the radii `(inner, outer)` px as one path, its hole
-/// left open (even-odd), so an inner ring shows through it.
+/// A whole ring about `centre` between the radii `(inner, outer)` px as one path. Its hole runs the other
+/// way round than its rim, which leaves it open, so an inner ring shows through it.
 fn ring_path(centre: (f64, f64), (inner, outer): (f64, f64)) -> Result<Path, RenderError> {
     let (cx, cy) = centre;
     let mut b = PathBuilder::new();
-    for rad in [outer, inner] {
+    for (rad, clockwise) in [(outer, true), (inner, false)] {
         b.move_to(cx - rad, cy)
-            .arc_to((rad, rad), 0.0, true, false, pt(cx + rad, cy))
-            .arc_to((rad, rad), 0.0, true, false, pt(cx - rad, cy));
+            .arc_to((rad, rad), 0.0, true, clockwise, pt(cx + rad, cy))
+            .arc_to((rad, rad), 0.0, true, clockwise, pt(cx - rad, cy));
         b.close();
     }
     Ok(b.finish()?)
 }
 
-/// One doughnut ring: `series`' slices about `centre` between `radii` px, appended to the
-/// slices, each with its box pushed to the pieces, and its labels to the labels.
+/// One doughnut ring: `series`' slices about `centre` between `radii` px and their labels, added to
+/// `drawn`.
 fn draw_ring<'e>(
     chart: &Chart<'_, 'e>,
     (place, series): (usize, &ChartSeries<'e>),
     centre: (f64, f64),
     radii: (f64, f64),
     frame: (f64, f64),
-    (out, pieces, labels_out): (&mut Vec<Item>, &mut Vec<ShadowPiece>, &mut Vec<Item>),
+    drawn: &mut Rings,
 ) -> Result<(), RenderError> {
     let (cx, cy) = centre;
     let (inner_r, outer_r) = radii;
@@ -262,46 +192,22 @@ fn draw_ring<'e>(
     let mut current_angle = first_slice_angle(chart);
     let single = series.values.len() == 1;
     let mut labelled = Vec::with_capacity(series.values.len());
+    let dresses = Dresses::of(chart, series)?;
     for (i, val) in series.values.iter().enumerate() {
         if val.is_nan() {
             continue;
         }
-        let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
-        let color = point_color(chart, series, i as u32);
-        let border = chart.point_border(series, index)?;
-        let fill = chart.point_fill(series, index, color)?;
-        let mut slice: Vec<Item> = if single {
-            chart
-                .env
-                .path_item(ring_path(centre, radii)?, Some(&fill), border.as_ref())?
-                .into_iter()
-                .collect()
+        let path = if single {
+            ring_path(centre, radii)?
         } else {
-            chart
-                .env
-                .path_item(
-                    ring_slice(centre, radii, current_angle, slice_angle)?,
-                    Some(&fill),
-                    border.as_ref(),
-                )?
-                .into_iter()
-                .collect()
+            ring_slice(centre, radii, current_angle, slice_angle)?
         };
-        if single {
-            for item in &mut slice {
-                if let Item::Path(p) = item
-                    && let Some(fill) = p.fill.as_mut()
-                {
-                    fill.rule = FillRule::EvenOdd;
-                }
-            }
-        }
-        pieces.push(ShadowPiece {
-            body: slice.clone(),
-            rect: slice_box(centre, radii, current_angle, slice_angle, single),
-        });
-        out.extend(chart.env.mark(place, Some(i), "", slice)?);
+        let slice = chart.cast(&*dresses.point(i as u32)?, Figure::Closed(path))?;
+        let shadow = chart.env.mark(place, Some(i), "h", slice.shadow)?;
+        drawn.shadows.extend(shadow);
+        let slice = chart.env.mark(place, Some(i), "", slice.shape)?;
+        drawn.slices.extend(slice);
         labelled.push(Slice {
             index: i,
             value: *val,
@@ -318,7 +224,8 @@ fn draw_ring<'e>(
     }
     // A ring's labels stand on their slices, whatever else the frame holds.
     for (i, label) in slice_labels(chart, series, (labelled, total), [None; 2], frame)? {
-        labels_out.extend(chart.env.mark(place, Some(i), "l", label)?);
+        let label = chart.env.mark(place, Some(i), "l", label)?;
+        drawn.labels.extend(label);
     }
     Ok(())
 }

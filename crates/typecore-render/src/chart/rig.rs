@@ -44,6 +44,7 @@ use crate::ui_language::UiLanguage;
 
 pub(crate) mod against;
 mod letters;
+pub(crate) mod painted;
 pub(crate) mod parts;
 
 /// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
@@ -157,6 +158,10 @@ pub(crate) struct Rig {
     pub rels: Vec<Relationship>,
     /// The language of the text the chart provides itself.
     pub ui_language: UiLanguage,
+    /// Whether the page is drawn in black and white alone.
+    pub monochrome: bool,
+    /// Whether the points of a chart are drawn apart, as a build shows them one by one.
+    pub apart: bool,
     /// The characters the page has for the chart's text, where not all of a page's.
     pub words: Option<u64>,
     /// The points the page has for its charts, where not all of a page's.
@@ -250,11 +255,12 @@ impl Rig {
             rels: &self.rels,
             schemes,
             style,
+            monochrome: self.monochrome,
             theme,
             measurer,
             equations,
             ui_language: self.ui_language,
-            marks: None,
+            marks: self.apart.then(|| "chart".to_owned()),
             places: RefCell::default(),
             sink: RefCell::new(Sink {
                 list: &mut list,

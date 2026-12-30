@@ -9,7 +9,7 @@ use typecore_model::chart::{
 };
 
 use super::named;
-use crate::chart::common::legend::{LegendKey, legend_entries};
+use crate::chart::common::legend::{Key, legend_entries};
 use crate::chart::rig::{Rig, chart_data, fills, hex, line, near, numbers, paths, runs_of, typed};
 use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, OutlineSpec};
@@ -29,17 +29,20 @@ fn non_office_theme() -> Vec<Rgb> {
 }
 
 /// The colour of what `key` draws.
-fn key_colour(key: &LegendKey<'_>) -> String {
-    let (LegendKey::Fill(FillSpec::Solid(colour), _)
-    | LegendKey::Line(
-        Some(OutlineSpec {
-            fill: LineFill::Solid(colour),
-            ..
-        }),
-        _,
-    )) = key
-    else {
-        panic!("a key of no one colour");
+fn key_colour(key: &Key) -> String {
+    let colour = match key {
+        Key::Fill { dress, .. } => match &dress.fill {
+            FillSpec::Solid(colour) => colour,
+            other => panic!("a key in {other:?}"),
+        },
+        Key::Line(
+            Some(OutlineSpec {
+                fill: LineFill::Solid(colour),
+                ..
+            }),
+            _,
+        ) => colour,
+        Key::Line(..) => panic!("a key of no one colour"),
     };
     format!(
         "{:02X}{:02X}{:02X}",

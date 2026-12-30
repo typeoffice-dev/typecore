@@ -8,10 +8,14 @@ use typecore_model::chart::{
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::{MarkerLook, auto_marker_pt, point_marker, series_marker};
+use super::{Marker, MarkerLook, auto_marker_pt, point_marker};
 use crate::chart::common::colors::automatic_color;
+use crate::chart::common::pt_px;
+use crate::chart::context::Chart;
 use crate::chart::rig::{Rig, colour, dealt, fills, hex, line, near, paths};
-use crate::test_support::{png, xml};
+use crate::test_support::xml;
+
+mod pictures;
 
 fn marker<'a>(symbol: MarkerSymbol, size: Option<u32>) -> ChartMarker<'a> {
     ChartMarker {
@@ -36,6 +40,20 @@ fn chart<'a>(count: usize, line_emu: i64) -> ChartData<'a> {
     })
 }
 
+/// What `read` finds of the automatic marker of series `index` of `c`, or of the one `stated`.
+fn of_marker<T>(
+    rig: &Rig,
+    c: &ChartData<'_>,
+    index: usize,
+    stated: Option<&ChartMarker<'_>>,
+    read: impl FnOnce(&Chart<'_, '_>, Marker) -> T,
+) -> T {
+    rig.with(c, |chart| {
+        let look = MarkerLook::of(chart, index, &chart.series[index]);
+        read(chart, Marker::of(chart, stated, &look).expect("a marker"))
+    })
+}
+
 /// The automatic marker of series `index` of `c` at (100, 100), or the one `stated`.
 fn drawn(
     rig: &Rig,
@@ -43,9 +61,8 @@ fn drawn(
     index: usize,
     stated: Option<&ChartMarker<'_>>,
 ) -> Vec<Item> {
-    rig.with(c, |chart| {
-        let look = MarkerLook::of(chart, index, &chart.series[index]);
-        series_marker(chart, stated, &look, (100.0, 100.0), None).expect("a marker")
+    of_marker(rig, c, index, stated, |chart, marker| {
+        marker.drawn(chart, (100.0, 100.0)).expect("a marker")
     })
 }
 
@@ -351,39 +368,38 @@ fn a_stated_series_index_picks_the_symbol_and_colour() {
 #[test]
 fn a_legend_key_caps_the_marker() {
     let c = chart(2, 12_700);
-    let items = Rig::default().with(&c, |chart| {
-        let look = MarkerLook::of(chart, 1, &ChartSeries::default());
-        series_marker(chart, None, &look, (0.0, 0.0), Some(6.0)).expect("a marker")
-    });
-    assert!(near(fills(&items)[0].bounds.width, 8.0, 0.01));
+    let width = |most: f64| {
+        let items = of_marker(&Rig::default(), &c, 1, None, |chart, marker| {
+            marker
+                .within(most)
+                .drawn(chart, (0.0, 0.0))
+                .expect("a marker")
+        });
+        fills(&items)[0].bounds.width
+    };
+    assert!(near(width(8.0), 8.0, 0.01));
+    assert!(near(width(100.0), pt_px(auto_marker_pt(3.0)), 0.01));
 }
 
-/// A picture marker draws its picture size pixels across, a hostile size held to the
-/// schema's 72.
+/// A marker with `a:noFill` shows its outline alone, and its series' line within it: PowerPoint 16.114 for
+/// Mac under no style and under styles 18 and 34 (`testing/powerpoint-probes/chart-styles`, `unfilled`).
 #[test]
-fn a_picture_marker_draws_its_picture_size_pixels_across() {
-    let fill = xml::<a::BlipFillProperties>(
-        r#"<a:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>"#,
-    );
-    let rig = Rig::with_picture(png(32, 32, 8, 2, None));
-    let mut picture = marker(MarkerSymbol::Picture, Some(20));
-    picture.look = Some(ShapeLook {
-        fill: Some(Fill::Picture(&fill)),
-        ..ShapeLook::default()
-    });
-    let at = |m: &ChartMarker<'_>| {
-        let items = rig.with(&ChartData::default(), |chart| {
-            let look = MarkerLook::of(chart, 0, &ChartSeries::default());
-            series_marker(chart, Some(m), &look, (100.0, 50.0), None).expect("a marker")
-        });
-        paths(&items)
-            .into_iter()
-            .find(|d| d.pattern)
-            .map(|d| d.bounds)
-            .expect("a picture")
+fn a_marker_without_a_fill_keeps_its_outline() {
+    let stated = ChartMarker {
+        look: Some(ShapeLook {
+            fill: Some(Fill::None),
+            ..ShapeLook::default()
+        }),
+        ..marker(MarkerSymbol::Square, Some(24))
     };
-    let b = at(&picture);
-    assert!(near(b.x, 90.0, 1e-9) && near(b.y, 40.0, 1e-9) && near(b.width, 20.0, 1e-9));
-    picture.size = Some(u32::MAX);
-    assert!(near(at(&picture).width, 72.0, 1e-9));
+    let items = drawn(&Rig::default(), &chart(1, 9_525), 0, Some(&stated));
+    assert!(fills(&items).is_empty());
+    let outlines: Vec<_> = paths(&items)
+        .iter()
+        .filter_map(|path| path.stroke)
+        .collect();
+    let [(color, width)] = outlines[..] else {
+        panic!("one outline: {outlines:?}");
+    };
+    assert_eq!((color.rgb, width), (Rgb::new(0xAA, 0xAA, 0xAA), 1.0));
 }

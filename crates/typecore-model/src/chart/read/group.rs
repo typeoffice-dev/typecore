@@ -3,7 +3,7 @@
 //! asks the same questions of all of them.
 
 use crate::chart::data::ChartType;
-use crate::schema::{a, c, c15};
+use crate::schema::{a, c, c14, c15};
 
 /// One `c:*Chart` of a plot area, its fields as the kind declares them.
 #[derive(Default)]
@@ -70,6 +70,8 @@ pub(super) struct Series<'a> {
     pub smooth: Option<&'a c::Boolean>,
     pub explosion: Option<&'a c::UnsignedInt>,
     pub invert_if_negative: Option<&'a c::Boolean>,
+    /// `c14:invertSolidFillFmt`: the solid fill of its bars below nought.
+    pub inverted: Option<&'a c14::InvertSolidFillFmt>,
     pub shape: Option<&'a c::Shape>,
     pub bubble_3d: Option<&'a c::Boolean>,
     /// `c15:datalabelsRange`: the cells its labels may show.
@@ -82,6 +84,17 @@ macro_rules! label_range {
         $s.ext_lst
             .as_deref()
             .and_then(|l| l.ext.iter().find_map(|e| e.datalabels_range.as_deref()))
+    };
+}
+
+/// The `c14:invertSolidFillFmt` the first extension of a series' list holding one states.
+macro_rules! inverted {
+    ($s:expr) => {
+        $s.ext_lst.as_deref().and_then(|l| {
+            l.ext
+                .iter()
+                .find_map(|e| e.invert_solid_fill_fmt.as_deref())
+        })
     };
 }
 
@@ -298,6 +311,7 @@ fn bar(s: &c::BarSer) -> Series<'_> {
         cat: s.cat.as_deref(),
         val: s.val.as_deref(),
         invert_if_negative: s.invert_if_negative.as_deref(),
+        inverted: inverted!(s),
         shape: s.shape.as_deref(),
         label_range: label_range!(s),
         ..Series::default()
@@ -424,6 +438,7 @@ fn bubble(s: &c::BubbleSer) -> Series<'_> {
         y_val: s.y_val.as_deref(),
         bubble_size: s.bubble_size.as_deref(),
         invert_if_negative: s.invert_if_negative.as_deref(),
+        inverted: inverted!(s),
         bubble_3d: s.bubble3_d.as_deref(),
         label_range: label_range!(s),
         ..Series::default()
